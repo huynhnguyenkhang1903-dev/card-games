@@ -5,94 +5,403 @@ public class GoblinKingBossAI : MonoBehaviour
 {
     [Header("Unit & Health Bars")]
     public BattleUnit Unit;
+    public StatusEffectController StatusController;
     public int Phase = 1;
-    public int Phase1MaxHP = 300;
-    public int Phase2MaxHP = 450;
+    public int MaxHealthBars = 2;
+    public int Phase1MaxHP = GameBalanceConfig.Phase1HP;
+    public int Phase2MaxHP = GameBalanceConfig.Phase2HP;
     public int CurrentBossHP;
+    public bool HasRoyalAuthority = false;
+
+    public int CurrentPhase
+    {
+        get => Phase;
+        set => Phase = value;
+    }
+
+    [Header("Default Position (Ô B2 = Row 1, Col 1)")]
+    public int DefaultRow = 1;
+    public int DefaultColumn = 1;
 
     [Header("Minions Management")]
     public List<BattleUnit> ActiveMinions = new List<BattleUnit>();
     public GameObject GoblinMinionPrefab;
 
+    private bool hasSummonedPhase1Minions = false;
+    private bool eventsBound = false;
+
     private void Awake()
     {
-        Unit = GetComponent<BattleUnit>();
+        if (Unit == null) Unit = GetComponent<BattleUnit>();
+        if (StatusController == null) StatusController = GetComponent<StatusEffectController>();
+    }
+
+    private void OnEnable()
+    {
+        if (Unit == null) Unit = GetComponent<BattleUnit>();
+        if (StatusController == null) StatusController = GetComponent<StatusEffectController>();
+
+        if (!eventsBound)
+        {
+            eventsBound = true;
+            if (Unit != null)
+            {
+                Unit.OnBeforeUnitDeath += HandleBossBeforeDeath;
+            }
+            DamagePipeline.OnUnitDeath += OnMinionDied;
+        }
+    }
+
+    private void OnDestroy()
+    {
+        if (eventsBound)
+        {
+            eventsBound = false;
+            if (Unit != null)
+            {
+                Unit.OnBeforeUnitDeath -= HandleBossBeforeDeath;
+            }
+            DamagePipeline.OnUnitDeath -= OnMinionDied;
+        }
     }
 
     /// <summary>
-    /// US-048: Tạo Prefab cấu hình 2 thanh máu tách biệt
+    /// US-060: Boss Vua Goblin chuẩn GDD (800 HP x 2 thanh máu = 1600 HP, 90 ATK, 30 DEF Phase 1, ô B2).
     /// </summary>
     public void SetupBoss()
     {
+        if (Unit == null) Unit = GetComponent<BattleUnit>();
+        if (StatusController == null) StatusController = GetComponent<StatusEffectController>();
+
+        Phase1MaxHP = GameBalanceConfig.Phase1HP;
+        Phase2MaxHP = GameBalanceConfig.Phase2HP;
+        MaxHealthBars = 2;
+        CurrentPhase = 1;
+        HasRoyalAuthority = false;
+
         if (Unit != null)
         {
             Unit.UnitName = "Vua Goblin (Boss)";
             Unit.MaxHP = Phase1MaxHP;
             Unit.CurrentHP = Phase1MaxHP;
-            Unit.CurrentATK = 28;
-            Unit.CurrentDEF = 30;
+            Unit.CurrentATK = GameBalanceConfig.BossATK;
+            Unit.CurrentDEF = GameBalanceConfig.BossPhase1DEF;
             Unit.IsPlayerSide = false;
+            Unit.Row = DefaultRow;
+            Unit.Column = DefaultColumn;
         }
-        Phase = 1;
+
         CurrentBossHP = Phase1MaxHP;
-        Debug.Log("[Boss] Vua Goblin xuất hiện với Phase 1: 300 HP!");
+        hasSummonedPhase1Minions = false;
+        Debug.Log($"[Boss] Vua Goblin xuất hiện tại B2 ({DefaultRow}, {DefaultColumn}) - Phase 1: {Phase1MaxHP} HP, {GameBalanceConfig.BossATK} ATK, {GameBalanceConfig.BossPhase1DEF} DEF!");
+    }
+
+    public void RegisterExistingMinionsFromGrid()
+    {
+        if (GridManager.Instance == null) return;
+        ActiveMinions.Clear();
+        BattleUnit[,] enemyGrid = GridManager.Instance.GetGrid(false);
+        for (int r = 0; r < GridManager.ROWS; r++)
+        {
+            for (int c = 0; c < GridManager.COLS; c++)
+            {
+                BattleUnit u = enemyGrid[r, c];
+                if (u != null && !u.IsDead && u != Unit)
+                {
+                    ActiveMinions.Add(u);
+                }
+            }
+        }
+        if (ActiveMinions.Count > 0)
+        {
+            hasSummonedPhase1Minions = true;
+        }
+    }
+
+    private bool HandleBossBeforeDeath(BattleUnit dyingUnit)
+    {
+        if (dyingUnit != Unit || CurrentPhase != 1)
+        {
+            return false;
+        }
+
+        TriggerPhase2();
+        return Unit != null && !Unit.IsDead;
     }
 
     /// <summary>
-    /// US-049: Phase 1 - Đánh Blast vào ô giữa và gọi 3 đệ Goblin
+    /// US-061: Phase 1 - Triệu hồi 3 Goblin đầu trận (nếu chưa gọi) và đánh Blast hướng về phe người chơi vào cột giữa.
     /// </summary>
-    public void ExecutePhase1Action(BattleUnit centerTarget)
+    public void ExecutePhase1Action(BattleUnit centerTarget = null)
     {
         if (Unit == null || Unit.IsDead) return;
+        if (StatusController == null) StatusController = GetComponent<StatusEffectController>();
 
-        Debug.Log("[Boss Phase 1] Vua Goblin đánh Blast ô giữa và triệu hồi 3 đệ Goblin!");
-        if (centerTarget != null)
+        if (StatusController != null && StatusController.IsStunned())
         {
-            DamagePipeline.ApplyDamage(centerTarget, Unit.CurrentATK);
-            GridManager.Instance?.ApplyBlastDamage(centerTarget.Row, centerTarget.Column, Mathf.RoundToInt(Unit.CurrentATK * 0.7f));
+            Debug.Log("[Boss Phase 1] Vua Goblin đang bị Choáng (Stun), bỏ qua lượt.");
+            return;
         }
 
-        SummonMinions(3);
+        StatusController?.TriggerBleedOnAction();
+        if (Unit.IsDead) return;
+
+        if (StatusController != null && StatusController.CheckBlindMiss())
+        {
+            TurnManager.Instance?.NotifyCombatLog($"{Unit.UnitName} bị Mù → Đòn Blast Phase 1 TRƯỢT!");
+            return;
+        }
+
+        if (!hasSummonedPhase1Minions)
+        {
+            RegisterExistingMinionsFromGrid();
+            if (!hasSummonedPhase1Minions)
+            {
+                SummonMinionsIntoEmptySlots(3);
+                hasSummonedPhase1Minions = true;
+            }
+        }
+
+        Debug.Log("[Boss Phase 1] Vua Goblin tung đòn Blast vào cột giữa đội hình người chơi!");
+
+        if (GridManager.Instance != null)
+        {
+            int targetCol = 1;
+            int targetRow = ResolveTargetRowForPlayerSide();
+            GridManager.Instance.ApplyBlastDamage(targetRow, targetCol, Unit.CurrentATK, targetPlayerSide: true, secondaryRatio: 0.5f);
+        }
+        else if (centerTarget != null && !centerTarget.IsDead)
+        {
+            DamagePipeline.ApplyDamage(centerTarget, Unit.CurrentATK);
+        }
     }
 
     /// <summary>
-    /// US-050: Phase 2 - Cộng 120 DEF, gỡ bỏ thanh máu 1, gọi 5 đệ Goblin
+    /// US-062: Phase 2 - Chuyển sang thanh máu 2 (800 HP), dọn Goblin Phase 1, gọi 5 Goblin vào 5 ô trống, bật Uy Quyền Nhà Vua (150 DEF + CC Immunity).
     /// </summary>
     public void TriggerPhase2()
     {
-        Phase = 2;
+        if (Unit == null || CurrentPhase >= 2) return;
+        if (StatusController == null) StatusController = GetComponent<StatusEffectController>();
+
+        CurrentPhase = 2;
+        HasRoyalAuthority = true;
+
+        ClearPhase1Minions();
+
         Unit.MaxHP = Phase2MaxHP;
         Unit.CurrentHP = Phase2MaxHP;
-        Unit.CurrentDEF += 120; // Siêu Giáp Phase 2
-        Debug.Log($"[Boss Phase 2] VUA GOBLIN THỨC TỈNH! Máu mới: {Phase2MaxHP}, Giáp tăng vọt lên: {Unit.CurrentDEF}! Triệu hồi 5 đệ bảo vệ!");
+        Unit.CurrentATK = GameBalanceConfig.BossATK;
+        Unit.CurrentDEF = GameBalanceConfig.BossPhase2DEF;
+        CurrentBossHP = Phase2MaxHP;
 
-        SummonMinions(5);
+        StatusController?.AddStatus(StatusEffectType.CCImmunity, duration: 99);
+
+        SummonMinionsIntoEmptySlots(5);
+
+        string msg = "VUA GOBLIN SANG PHASE 2! Gọi 5 Goblin & kích hoạt UY QUYỀN NHÀ VUA (150 DEF + Miễn CC)!";
+        Debug.Log($"[Boss Phase 2] {msg}");
+        DamagePipeline.NotifyStatusText(Unit, "PHASE 2: UY QUYỀN!");
+        TurnManager.Instance?.NotifyCombatLog(msg);
+        TurnManager.Instance?.NotifyTurnStateUpdated();
     }
 
     /// <summary>
-    /// US-051: Logic gỡ buff Phase 2 - Khi toàn bộ đệ tử bị tiêu diệt thì đưa DEF về 30
+    /// US-062/063: Phase 2 Action - Đòn Blast nhắm giữa Tiền Tuyến (hoặc Hậu Tuyến nếu trống) + 30% gắn Stun 1 lượt.
     /// </summary>
-    public void OnMinionDied(BattleUnit minion)
+    public void ExecutePhase2Action(BattleUnit centerTarget = null)
     {
-        ActiveMinions.Remove(minion);
-        Debug.Log($"[Boss] Một đệ tử bị hạ gục! Còn lại: {ActiveMinions.Count} đệ.");
+        if (Unit == null || Unit.IsDead) return;
+        if (StatusController == null) StatusController = GetComponent<StatusEffectController>();
 
-        if (Phase == 2 && ActiveMinions.Count == 0)
+        if (StatusController != null && StatusController.IsStunned())
         {
-            Unit.CurrentDEF = 30;
-            Debug.Log("[Boss] TOÀN BỘ ĐỆ TỬ ĐÃ CHẾT! Lớp phòng ngự Siêu Giáp bị phá vỡ! DEF Boss giảm về 30!");
+            Debug.Log("[Boss Phase 2] Vua Goblin đang bị Choáng (Stun), bỏ qua lượt.");
+            return;
+        }
+
+        StatusController?.TriggerBleedOnAction();
+        if (Unit.IsDead) return;
+
+        if (StatusController != null && StatusController.CheckBlindMiss())
+        {
+            TurnManager.Instance?.NotifyCombatLog($"{Unit.UnitName} bị Mù → Đòn Blast Phase 2 TRƯỢT!");
+            return;
+        }
+
+        if (GridManager.Instance != null)
+        {
+            int targetCol = 1;
+            int targetRow = ResolveTargetRowForPlayerSide();
+            List<BattleUnit> targets = GridManager.Instance.GetBlastTargets(true, targetRow, targetCol);
+
+            GridManager.Instance.ApplyBlastDamage(targetRow, targetCol, Unit.CurrentATK, targetPlayerSide: true, secondaryRatio: 0.5f);
+
+            int stunnedCount = 0;
+            foreach (BattleUnit t in targets)
+            {
+                if (t != null && !t.IsDead && Random.value < 0.30f)
+                {
+                    StatusEffectController targetStatus = t.GetComponent<StatusEffectController>();
+                    if (targetStatus != null)
+                    {
+                        targetStatus.AddStatus(StatusEffectType.Stun, duration: 1);
+                        if (targetStatus.IsStunned())
+                        {
+                            DamagePipeline.NotifyStatusText(t, "CHOÁNG 1L!");
+                            stunnedCount++;
+                        }
+                    }
+                }
+            }
+
+            if (stunnedCount > 0)
+            {
+                TurnManager.Instance?.NotifyCombatLog($"[Boss Phase 2] Đòn trọng kích làm {stunnedCount} Tướng bị Choáng (1 lượt)!");
+            }
+        }
+        else if (centerTarget != null && !centerTarget.IsDead)
+        {
+            DamagePipeline.ApplyDamage(centerTarget, Unit.CurrentATK);
+            if (!centerTarget.IsDead && Random.value < 0.30f)
+            {
+                centerTarget.GetComponent<StatusEffectController>()?.AddStatus(StatusEffectType.Stun, duration: 1);
+            }
         }
     }
 
-    private void SummonMinions(int count)
+    /// <summary>
+    /// US-063: Phá giáp Phase 2 - Khi toàn bộ 5 đệ bị tiêu diệt thì gỡ Uy Quyền Nhà Vua, hạ DEF về 30 và gỡ CC Immunity.
+    /// </summary>
+    public void OnMinionDied(BattleUnit minion)
     {
-        for (int i = 0; i < count; i++)
+        if (minion == null || minion == Unit || minion.IsPlayerSide) return;
+
+        bool removed = ActiveMinions.Remove(minion);
+        if (!removed && CurrentPhase != 2) return;
+
+        ActiveMinions.RemoveAll(m => m == null || m.IsDead);
+        Debug.Log($"[Boss] Một đệ tử bị hạ gục! Còn lại: {ActiveMinions.Count} đệ.");
+
+        if (CurrentPhase == 2 && HasRoyalAuthority && ActiveMinions.Count == 0 && Unit != null && !Unit.IsDead)
         {
-            GameObject obj = new GameObject($"Goblin_Minion_{i + 1}");
-            var minion = obj.AddComponent<BattleUnit>();
-            minion.SetupUnit($"Đệ Goblin {i + 1}", hp: 40, atk: 12, def: 2, ap: 0);
-            minion.IsPlayerSide = false;
-            ActiveMinions.Add(minion);
+            HasRoyalAuthority = false;
+            Unit.CurrentDEF = GameBalanceConfig.BossPhase1DEF;
+            if (StatusController == null) StatusController = GetComponent<StatusEffectController>();
+            StatusController?.RemoveStatus(StatusEffectType.CCImmunity);
+
+            string breakMsg = "ĐÃ PHÁ GIÁP UY QUYỀN NHÀ VUA! DEF Boss giảm về 30!";
+            Debug.Log($"[Boss] {breakMsg}");
+            DamagePipeline.NotifyStatusText(Unit, "PHÁ GIÁP UY QUYỀN!");
+            TurnManager.Instance?.NotifyCombatLog(breakMsg);
+            TurnManager.Instance?.NotifyTurnStateUpdated();
         }
+    }
+
+    private int ResolveTargetRowForPlayerSide()
+    {
+        if (GridManager.Instance == null) return (int)GridRow.Frontline;
+        BattleUnit[,] playerGrid = GridManager.Instance.GetGrid(true);
+        for (int c = 0; c < GridManager.COLS; c++)
+        {
+            if (playerGrid[(int)GridRow.Frontline, c] != null && !playerGrid[(int)GridRow.Frontline, c].IsDead)
+            {
+                return (int)GridRow.Frontline;
+            }
+        }
+        return (int)GridRow.Backline;
+    }
+
+    private void ClearPhase1Minions()
+    {
+        if (GridManager.Instance != null)
+        {
+            BattleUnit[,] enemyGrid = GridManager.Instance.GetGrid(false);
+            for (int r = 0; r < GridManager.ROWS; r++)
+            {
+                for (int c = 0; c < GridManager.COLS; c++)
+                {
+                    BattleUnit existing = enemyGrid[r, c];
+                    if (existing != null && existing != Unit)
+                    {
+                        enemyGrid[r, c] = null;
+                        Destroy(existing.gameObject);
+                    }
+                }
+            }
+        }
+
+        for (int i = 0; i < ActiveMinions.Count; i++)
+        {
+            if (ActiveMinions[i] != null && ActiveMinions[i] != Unit)
+            {
+                Destroy(ActiveMinions[i].gameObject);
+            }
+        }
+        ActiveMinions.Clear();
+    }
+
+    private void SummonMinionsIntoEmptySlots(int maxCount)
+    {
+        int spawned = 0;
+
+        if (GridManager.Instance != null)
+        {
+            BattleUnit[,] enemyGrid = GridManager.Instance.GetGrid(false);
+            for (int r = 0; r < GridManager.ROWS && spawned < maxCount; r++)
+            {
+                for (int c = 0; c < GridManager.COLS && spawned < maxCount; c++)
+                {
+                    if (Unit != null && r == Unit.Row && c == Unit.Column) continue;
+                    if (enemyGrid[r, c] != null && !enemyGrid[r, c].IsDead) continue;
+
+                    BattleUnit minion = CreateMinionUnit(spawned + 1);
+                    GridManager.Instance.PlaceUnit(minion, false, r, c);
+                    ActiveMinions.Add(minion);
+                    spawned++;
+                }
+            }
+        }
+        else
+        {
+            for (int i = 0; i < maxCount; i++)
+            {
+                ActiveMinions.Add(CreateMinionUnit(i + 1));
+            }
+        }
+    }
+
+    private BattleUnit CreateMinionUnit(int index)
+    {
+        Transform parentTransform = Unit != null ? Unit.transform.parent : null;
+        GameObject obj = GoblinMinionPrefab != null
+            ? Instantiate(GoblinMinionPrefab, parentTransform)
+            : new GameObject($"Goblin_Minion_P{CurrentPhase}_{index}");
+
+        if (parentTransform != null)
+        {
+            obj.transform.SetParent(parentTransform, false);
+        }
+
+        SpriteRenderer[] renderers = obj.GetComponentsInChildren<SpriteRenderer>(true);
+        for (int i = 0; i < renderers.Length; i++)
+        {
+            renderers[i].enabled = false;
+        }
+
+        BattleUnit minion = obj.GetComponent<BattleUnit>();
+        if (minion == null) minion = obj.AddComponent<BattleUnit>();
+
+        GoblinEnemyAI minionAI = obj.GetComponent<GoblinEnemyAI>();
+        if (minionAI == null) minionAI = obj.AddComponent<GoblinEnemyAI>();
+
+        StatusEffectController minionStatus = obj.GetComponent<StatusEffectController>();
+        if (minionStatus == null) minionStatus = obj.AddComponent<StatusEffectController>();
+
+        minionAI.Unit = minion;
+        minionAI.StatusController = minionStatus;
+        minionAI.SetupGoblin();
+        minion.UnitName = $"Đệ Goblin #{index}";
+        return minion;
     }
 }

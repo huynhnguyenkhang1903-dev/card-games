@@ -14,7 +14,7 @@ GameObject:
   - component: {fileID: 5980309325198245011}
   - component: {fileID: 4030444805544801756}
   - component: {fileID: 7607675058882895021}
-  - component: {fileID: 4501038809159177954}
+  - component: {fileID: 4976222027700528395}
   m_Layer: 0
   m_Name: MagmaGolem
   m_TagString: Untagged
@@ -210,7 +210,7 @@ MonoBehaviour:
   CurrentATK: 35
   CurrentDEF: 100
   APContribution: 4
---- !u!114 &4501038809159177954
+--- !u!114 &4976222027700528395
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -219,6 +219,6 @@ MonoBehaviour:
   m_GameObject: {fileID: 2334557595103976684}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 0}
+  m_Script: {fileID: 11500000, guid: ab08b03cb1317374fa404df00381ef6a, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::StatusEffectController

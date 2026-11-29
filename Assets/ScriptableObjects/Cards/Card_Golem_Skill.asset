@@ -1,0 +1,26 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 053650a20659e5f49b15806987246a75, type: 3}
+  m_Name: Card_Golem_Skill
+  m_EditorClassIdentifier: Assembly-CSharp::CardData
+  CardID: CARD_GOLEM_SKILL
+  CardName: "Tr\xF3i Dung Nham"
+  CardType: 1
+  TargetRange: 0
+  CardCost: 2
+  Cooldown: 2
+  CurrentCooldown: 0
+  DamageMultiplier: 0.7
+  FlatDamage: 0
+  ArmorPenetration: 0
+  ShieldMultiplier: 1.2
+  Description: "G\xE2y 70% ATK, Tr\xF3i ch\xE2n (Root, 2 l\u01B0\u1EE3t) kh\xF3a m\u1ECDi d\u1ECBch chuy\u1EC3n v\xE0 t\u1EF1 t\u1EA1o 120% DEF Khi\xEAn."

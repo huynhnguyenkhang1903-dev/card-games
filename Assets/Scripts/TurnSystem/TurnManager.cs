@@ -1,3 +1,5 @@
+using System;
+using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -14,11 +16,26 @@ public class TurnManager : MonoBehaviour
     [Header("Turn Settings")]
     public int TurnCount = 0;
     public int TotalTurnCost = 0;
+    public int MaxTurnCost = 0;
+
+    [Header("Runtime Combat State")]
+    public float PlayerTurnDamageBuffPercent = 0f;
+    public List<CardData> RegisteredCards = new List<CardData>();
+
+    public bool IsBattleEnded { get; private set; } = false;
+    public bool IsEnemyTurnExecuting { get; private set; } = false;
+    public bool IsPlayerTurn => CurrentState is PlayerTurnState && !IsBattleEnded;
+
+    public event Action OnTurnStateUpdated;
+    public event Action<string> OnCombatLog;
+    public event Action<bool> OnBattleEnded;
+
+    private Coroutine enemyTurnCoroutine;
 
     public int CurrentAP
     {
         get => TotalTurnCost;
-        set => TotalTurnCost = value;
+        set => TotalTurnCost = Mathf.Max(0, value);
     }
 
     private void Awake()
@@ -37,33 +54,86 @@ public class TurnManager : MonoBehaviour
 
     private void Start()
     {
-        ChangeState(InitState);
+        // Chỉ tự khởi chạy nếu trên GridManager đã có sẵn đơn vị; nếu TacticalCombatUI spawn sau sẽ gọi BeginBattleLoop().
+        if (GridManager.Instance != null)
+        {
+            int players = GridManager.Instance.GetAllLivingUnits(true).Count;
+            int enemies = GridManager.Instance.GetAllLivingUnits(false).Count;
+            if (players > 0 || enemies > 0)
+            {
+                BeginBattleLoop();
+            }
+        }
     }
 
     private void Update()
     {
-        CurrentState?.UpdateState(this);
+        if (!IsBattleEnded)
+        {
+            CurrentState?.UpdateState(this);
+        }
+    }
+
+    private void OnDestroy()
+    {
+        if (enemyTurnCoroutine != null)
+        {
+            StopCoroutine(enemyTurnCoroutine);
+            enemyTurnCoroutine = null;
+        }
+        if (Instance == this)
+        {
+            Instance = null;
+        }
+    }
+
+    public void BeginBattleLoop()
+    {
+        if (enemyTurnCoroutine != null)
+        {
+            StopCoroutine(enemyTurnCoroutine);
+            enemyTurnCoroutine = null;
+        }
+        IsBattleEnded = false;
+        IsEnemyTurnExecuting = false;
+        PlayerTurnDamageBuffPercent = 0f;
+        TurnCount = 0;
+        ChangeState(InitState);
+    }
+
+    public void RegisterCombatCards(IEnumerable<CardData> cards)
+    {
+        RegisteredCards.Clear();
+        if (cards == null) return;
+        foreach (CardData c in cards)
+        {
+            if (c != null && !RegisteredCards.Contains(c))
+            {
+                RegisteredCards.Add(c);
+            }
+        }
     }
 
     public void ChangeState(ITurnState newState)
     {
-        if (newState == null)
-            return;
+        if (newState == null || IsBattleEnded) return;
 
         CurrentState?.ExitState(this);
+        if (IsBattleEnded) return;
+
         CurrentState = newState;
         CurrentState.EnterState(this);
     }
 
     /// <summary>
-    /// US-021: Logic Đầu Lượt - Tự động cập nhật lại Total Turn Cost dựa vào số tướng đang sống sót.
+    /// US-026: Logic Đầu Lượt - Tự động cập nhật Total Turn Cost dựa vào tổng APContribution của các tướng còn sống.
     /// </summary>
     public void RecalculateTurnCost(IEnumerable<BattleUnit> livingUnits)
     {
         int sumAP = 0;
         if (livingUnits != null)
         {
-            foreach (var u in livingUnits)
+            foreach (BattleUnit u in livingUnits)
             {
                 if (u != null && !u.IsDead)
                 {
@@ -72,43 +142,41 @@ public class TurnManager : MonoBehaviour
             }
         }
         TotalTurnCost = sumAP;
+        MaxTurnCost = sumAP;
         Debug.Log($"[TurnManager] Cập nhật Total Turn Cost đầu lượt: {TotalTurnCost} AP.");
     }
 
     /// <summary>
-    /// US-022: Logic Đầu Lượt - Viết hàm tự động giảm thời gian Cooldown của các thẻ bài kỹ năng.
+    /// US-027: Logic Đầu Lượt - Giảm Cooldown các thẻ kỹ năng đi 1 lượt.
     /// </summary>
     public void ReduceSkillCooldowns(IEnumerable<CardData> handCards)
     {
-        if (handCards != null)
+        if (handCards == null) return;
+        foreach (CardData card in handCards)
         {
-            foreach (var card in handCards)
+            if (card != null && card.CurrentCooldown > 0)
             {
-                if (card != null && card.CurrentCooldown > 0)
-                {
-                    card.CurrentCooldown--;
-                    Debug.Log($"[TurnManager] Giảm Cooldown thẻ '{card.CardName}', còn: {card.CurrentCooldown}.");
-                }
+                card.CurrentCooldown--;
+                Debug.Log($"[TurnManager] Giảm Cooldown thẻ '{card.CardName}', còn: {card.CurrentCooldown}.");
             }
         }
     }
 
     /// <summary>
-    /// US-027: Tự động reset lớp Shield (Giáp ảo) về 0 khi kích hoạt pha End Turn.
+    /// US-032: Tự động reset lớp Shield (Giáp ảo) về 0 khi kết thúc lượt.
     /// </summary>
     public void ResetShieldsOnEndTurn(IEnumerable<BattleUnit> allUnits)
     {
-        if (allUnits != null)
+        if (allUnits == null) return;
+        foreach (BattleUnit u in allUnits)
         {
-            foreach (var u in allUnits)
-            {
-                DamagePipeline.ResetTurnShield(u);
-            }
+            DamagePipeline.ResetTurnShield(u);
         }
     }
 
     public void EndPlayerTurn()
     {
+        if (IsBattleEnded || IsEnemyTurnExecuting) return;
         if (CurrentState is PlayerTurnState)
         {
             ChangeState(EnemyState);
@@ -117,10 +185,224 @@ public class TurnManager : MonoBehaviour
 
     public void EndEnemyTurn()
     {
+        if (IsBattleEnded) return;
         if (CurrentState is EnemyTurnState)
         {
             TurnCount++;
             ChangeState(PlayerState);
+        }
+    }
+
+    public void StartEnemyTurnRoutine()
+    {
+        if (enemyTurnCoroutine != null)
+        {
+            StopCoroutine(enemyTurnCoroutine);
+        }
+        enemyTurnCoroutine = StartCoroutine(ExecuteEnemyTurnCoroutine());
+    }
+
+    private IEnumerator ExecuteEnemyTurnCoroutine()
+    {
+        IsEnemyTurnExecuting = true;
+        NotifyCombatLog("LƯỢT PHE ĐỊCH - Quái vật đang chuẩn bị hành động...");
+        NotifyTurnStateUpdated();
+
+        if (GridManager.Instance != null)
+        {
+            // 1. Đầu lượt địch: chạy OnTurnStartTick() (giảm Duration-- Buff/Debuff/CC + kích hoạt Poison & Burn)
+            List<BattleUnit> initialEnemies = GridManager.Instance.GetAllLivingUnits(false);
+            foreach (BattleUnit enemy in initialEnemies)
+            {
+                if (enemy != null && !enemy.IsDead)
+                {
+                    enemy.GetComponent<StatusEffectController>()?.OnTurnStartTick();
+                }
+            }
+            NotifyTurnStateUpdated();
+            if (CheckBattleEnd())
+            {
+                IsEnemyTurnExecuting = false;
+                enemyTurnCoroutine = null;
+                yield break;
+            }
+
+            // 2. Coroutine hành động tuần tự từng quái/Boss (cách nhau ~0.6s)
+            foreach (BattleUnit enemy in initialEnemies)
+            {
+                if (IsBattleEnded) break;
+                if (enemy == null || enemy.IsDead) continue;
+
+                StatusEffectController status = enemy.GetComponent<StatusEffectController>();
+                if (status != null && status.IsStunned())
+                {
+                    NotifyCombatLog($"{enemy.UnitName} đang bị Choáng (Stun) → Bỏ qua lượt!");
+                    yield return new WaitForSeconds(0.5f);
+                    continue;
+                }
+
+                yield return new WaitForSeconds(0.6f);
+                if (IsBattleEnded || enemy == null || enemy.IsDead) continue;
+
+                List<BattleUnit> livingPlayers = GridManager.Instance.GetAllLivingUnits(true);
+                if (livingPlayers.Count == 0)
+                {
+                    CheckBattleEnd();
+                    break;
+                }
+
+                GoblinKingBossAI bossAI = enemy.GetComponent<GoblinKingBossAI>();
+                GoblinEnemyAI goblinAI = enemy.GetComponent<GoblinEnemyAI>();
+
+                if (bossAI != null)
+                {
+                    if (bossAI.CurrentPhase >= 2)
+                    {
+                        bossAI.ExecutePhase2Action();
+                        NotifyCombatLog($"{enemy.UnitName} [PHASE 2] giáng đòn Blast ({enemy.CurrentATK} ATK + 30% Choáng)!");
+                    }
+                    else
+                    {
+                        bossAI.ExecutePhase1Action();
+                        NotifyCombatLog($"{enemy.UnitName} [PHASE 1] tung đòn Blast ({enemy.CurrentATK} ATK) vào đội hình phe ta!");
+                    }
+                }
+                else if (goblinAI != null)
+                {
+                    goblinAI.ExecuteAITurn(livingPlayers.ToArray());
+                    NotifyCombatLog($"{enemy.UnitName} tập kích mục tiêu yếu máu nhất ({enemy.CurrentATK} ATK)!");
+                }
+                else
+                {
+                    status?.TriggerBleedOnAction();
+                    if (!enemy.IsDead)
+                    {
+                        if (status != null && status.CheckBlindMiss())
+                        {
+                            NotifyCombatLog($"{enemy.UnitName} bị Mù → Đòn đánh TRƯỢT!");
+                        }
+                        else
+                        {
+                            BattleUnit fallbackTarget = FindFallbackTarget(enemy, livingPlayers);
+                            if (fallbackTarget != null)
+                            {
+                                DamagePipeline.ApplyDamage(fallbackTarget, enemy.CurrentATK);
+                                NotifyCombatLog($"{enemy.UnitName} tấn công {fallbackTarget.UnitName} ({enemy.CurrentATK} ATK)!");
+                            }
+                        }
+                    }
+                }
+
+                NotifyTurnStateUpdated();
+                if (CheckBattleEnd())
+                {
+                    IsEnemyTurnExecuting = false;
+                    enemyTurnCoroutine = null;
+                    yield break;
+                }
+            }
+
+            // 3. Cuối lượt địch: Reset Shield, lây lan Burn & Decay Stack DoT phe địch
+            List<BattleUnit> remainingEnemies = GridManager.Instance.GetAllLivingUnits(false);
+            ResetShieldsOnEndTurn(remainingEnemies);
+            foreach (BattleUnit enemy in remainingEnemies)
+            {
+                if (enemy != null && !enemy.IsDead)
+                {
+                    enemy.GetComponent<StatusEffectController>()?.OnTurnEndDecay(GridManager.Instance);
+                }
+            }
+
+            // 4. Hiệu ứng môi trường Ải 2 (Hầm lửa Rực cháy): cuối mỗi vòng gắn +1 tầng Thiêu đốt (Burn) cho 1 đơn vị ngẫu nhiên
+            if (!IsBattleEnded && BattleSessionData.StageIndex == 1)
+            {
+                TriggerStage2FireEnvironment();
+            }
+        }
+
+        IsEnemyTurnExecuting = false;
+        enemyTurnCoroutine = null;
+
+        if (!CheckBattleEnd())
+        {
+            EndEnemyTurn();
+        }
+    }
+
+    private void TriggerStage2FireEnvironment()
+    {
+        if (GridManager.Instance == null) return;
+
+        List<BattleUnit> allLiving = new List<BattleUnit>();
+        allLiving.AddRange(GridManager.Instance.GetAllLivingUnits(true));
+        allLiving.AddRange(GridManager.Instance.GetAllLivingUnits(false));
+        if (allLiving.Count == 0) return;
+
+        BattleUnit victim = allLiving[UnityEngine.Random.Range(0, allLiving.Count)];
+        StatusEffectController status = victim.GetComponent<StatusEffectController>();
+        if (status != null)
+        {
+            status.AddStatus(StatusEffectType.Burn, duration: 2, stack: 1);
+            DamagePipeline.NotifyStatusText(victim, "+1 THIÊU ĐỐT (Ải)");
+            NotifyCombatLog($"[Hầm Lửa Rực Cháy] Tàn lửa rơi trúng {victim.UnitName}, gắn +1 tầng Thiêu Đốt (Burn)!");
+            NotifyTurnStateUpdated();
+        }
+    }
+
+    private BattleUnit FindFallbackTarget(BattleUnit attacker, List<BattleUnit> livingPlayers)
+    {
+        if (GridManager.Instance == null) return livingPlayers.Count > 0 ? livingPlayers[0] : null;
+        foreach (BattleUnit p in livingPlayers)
+        {
+            if (GridManager.Instance.IsValidSingleTarget(attacker, p, ignoreFrontline: false))
+            {
+                return p;
+            }
+        }
+        return livingPlayers.Count > 0 ? livingPlayers[0] : null;
+    }
+
+    public bool CheckBattleEnd()
+    {
+        if (IsBattleEnded) return true;
+        if (GridManager.Instance == null) return false;
+
+        int alivePlayers = GridManager.Instance.GetAllLivingUnits(true).Count;
+        int aliveEnemies = GridManager.Instance.GetAllLivingUnits(false).Count;
+
+        if (aliveEnemies == 0)
+        {
+            IsBattleEnded = true;
+            IsEnemyTurnExecuting = false;
+            NotifyCombatLog("CHIẾN THẮNG! Toàn bộ kẻ địch đã bị tiêu diệt!");
+            NotifyTurnStateUpdated();
+            OnBattleEnded?.Invoke(true);
+            return true;
+        }
+
+        if (alivePlayers == 0)
+        {
+            IsBattleEnded = true;
+            IsEnemyTurnExecuting = false;
+            NotifyCombatLog("THẤT BẠI! Toàn bộ đội hình phe ta đã gục ngã...");
+            NotifyTurnStateUpdated();
+            OnBattleEnded?.Invoke(false);
+            return true;
+        }
+
+        return false;
+    }
+
+    public void NotifyTurnStateUpdated()
+    {
+        OnTurnStateUpdated?.Invoke();
+    }
+
+    public void NotifyCombatLog(string message)
+    {
+        if (!string.IsNullOrEmpty(message))
+        {
+            OnCombatLog?.Invoke(message);
         }
     }
 }

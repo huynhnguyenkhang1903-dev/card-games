@@ -14,7 +14,7 @@ GameObject:
   - component: {fileID: 2958897171764204599}
   - component: {fileID: 4105657400428870370}
   - component: {fileID: 240855283986891947}
-  - component: {fileID: 5518361222688347760}
+  - component: {fileID: 6409522580211339201}
   m_Layer: 0
   m_Name: Mage
   m_TagString: Untagged
@@ -210,7 +210,7 @@ MonoBehaviour:
   CurrentATK: 95
   CurrentDEF: 10
   APContribution: 2
---- !u!114 &5518361222688347760
+--- !u!114 &6409522580211339201
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -219,6 +219,6 @@ MonoBehaviour:
   m_GameObject: {fileID: 6639985777637424639}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 0}
+  m_Script: {fileID: 11500000, guid: ab08b03cb1317374fa404df00381ef6a, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::StatusEffectController

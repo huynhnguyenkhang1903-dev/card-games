@@ -21,4 +21,10 @@ MonoBehaviour:
   BaseATK: 110
   BaseDEF: 20
   APContribution: 3
-  Cards: []
+  PassiveID: PASSIVE_ASSASSIN_TOXIC_BLADE
+  PassiveName: "L\u01B0\u1EE1i Dao T\u1EA9m \u0110\u1ED9c"
+  PassiveDescription: "\u0110\xF2n \u0111\xE1nh t\xEDch l\u0169y Ch\u1EA3y m\xE1u, \u0110\u1ED9c, D\u1EC5 t\u1ED5n th\u01B0\u01A1ng v\xE0 K\xEDch n\u1ED5 to\xE0n b\u1ED9 DoT."
+  Cards:
+  - {fileID: 11400000, guid: 80d6de9e6b554194ea2eef6369ddc067, type: 2}
+  - {fileID: 11400000, guid: 1270aeb4cc3fc6941a3bd310948ac0a2, type: 2}
+  - {fileID: 11400000, guid: 2f5a092ec46e3bc469b0d58eca51f463, type: 2}

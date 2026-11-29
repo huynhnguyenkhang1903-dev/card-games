@@ -13,7 +13,8 @@ public enum TargetRange
     BlastRow,
     AnyAlly,
     AllAllies,
-    Self
+    Self,
+    AllEnemies
 }
 
 public enum GridRow

@@ -1,0 +1,26 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3e4a26fa25b43214599be0f8acd3787e, type: 3}
+  m_Name: GoblinKing_Stats
+  m_EditorClassIdentifier: Assembly-CSharp::EnemyStats
+  EnemyID: BOSS_GOBLIN_KING
+  EnemyName: Vua Goblin (Boss)
+  IsBoss: 1
+  BaseHP: 800
+  MaxHealthBars: 2
+  BaseATK: 90
+  BaseDEF: 30
+  DefaultRow: 1
+  DefaultColumn: 1
+  GridSize: {x: 1, y: 1}
+  IgnoreFrontlineLock: 0
+  BehaviorDescription: "Boss 2 giai \u0111o\u1EA1n t\u1EA1i B2: Phase 1 (30 DEF) g\u1ECDi 3 Goblin & \u0111\xE1nh Blast \xF4 gi\u1EEFa. Phase 2 (c\u1EA1n thanh m\xE1u 1) g\u1ECDi 5 Goblin, nh\u1EADn Uy Quy\u1EC1n Nh\xE0 Vua (150 DEF + CC Immunity) & Blast 30% Stun; di\u1EC7t s\u1EA1ch 5 Goblin \u0111\u1EC3 gi\u1EA3m DEF v\u1EC1 30."

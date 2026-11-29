@@ -21,4 +21,10 @@ MonoBehaviour:
   BaseATK: 20
   BaseDEF: 80
   APContribution: 5
-  Cards: []
+  PassiveID: PASSIVE_PALADIN_MORNING_LIGHT
+  PassiveName: "\xC1nh S\xE1ng Ban Mai"
+  PassiveDescription: "\u1EDE \u0111\u1EA7u l\u01B0\u1EE3t, n\u1EBFu HP > 80% Max HP, t\u1EF1 \u0111\u1ED9ng t\u1EA1o 30 Shield cho \u0111\u1ED3ng minh c\xF3 HP hi\u1EC7n t\u1EA1i th\u1EA5p nh\u1EA5t."
+  Cards:
+  - {fileID: 11400000, guid: c96ca0b18c6b1f9408336932d20d4211, type: 2}
+  - {fileID: 11400000, guid: 689d1919c2dde3e4982abbba0fad47ca, type: 2}
+  - {fileID: 11400000, guid: 238c1bb03d761314db7cfa3b5333c631, type: 2}

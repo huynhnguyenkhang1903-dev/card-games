@@ -1,0 +1,26 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3e4a26fa25b43214599be0f8acd3787e, type: 3}
+  m_Name: Goblin_Stats
+  m_EditorClassIdentifier: Assembly-CSharp::EnemyStats
+  EnemyID: ENEMY_GOBLIN
+  EnemyName: Goblin
+  IsBoss: 0
+  BaseHP: 150
+  MaxHealthBars: 1
+  BaseATK: 40
+  BaseDEF: 10
+  DefaultRow: 0
+  DefaultColumn: 0
+  GridSize: {x: 1, y: 1}
+  IgnoreFrontlineLock: 1
+  BehaviorDescription: "Nh\u1EAFm \u0110i\u1EC3m Y\u1EBFu: Ph\xE1 Frontline Lock, lu\xF4n t\u1EF1 \u0111\u1ED9ng nh\u1EAFm t\u01B0\u1EDBng c\xF3 %HP th\u1EA5p nh\u1EA5t (tr\u1EEB khi c\xF3 Khi\xEAu kh\xEDch Taunt)."

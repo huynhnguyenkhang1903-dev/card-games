@@ -14,7 +14,7 @@ GameObject:
   - component: {fileID: 5136915774329875003}
   - component: {fileID: 4726678390891538681}
   - component: {fileID: 1168335323790191430}
-  - component: {fileID: 3397248928671049455}
+  - component: {fileID: 5746728120746509391}
   m_Layer: 0
   m_Name: Assassin
   m_TagString: Untagged
@@ -210,7 +210,7 @@ MonoBehaviour:
   CurrentATK: 110
   CurrentDEF: 20
   APContribution: 3
---- !u!114 &3397248928671049455
+--- !u!114 &5746728120746509391
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -219,6 +219,6 @@ MonoBehaviour:
   m_GameObject: {fileID: 1169775707224955838}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 0}
+  m_Script: {fileID: 11500000, guid: ab08b03cb1317374fa404df00381ef6a, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::StatusEffectController

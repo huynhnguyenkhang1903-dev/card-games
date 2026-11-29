@@ -3,50 +3,69 @@ using UnityEngine;
 public class GoblinEnemyAI : MonoBehaviour
 {
     public BattleUnit Unit;
+    public StatusEffectController StatusController;
 
     private void Awake()
     {
-        Unit = GetComponent<BattleUnit>();
+        if (Unit == null) Unit = GetComponent<BattleUnit>();
+        if (StatusController == null) StatusController = GetComponent<StatusEffectController>();
     }
 
     /// <summary>
-    /// US-046: Cấu hình chỉ số máu giấy cho Goblin Thường
+    /// US-058: Quái thường Goblin chuẩn GDD (150 HP, 40 ATK, 10 DEF, phá Frontline Lock).
     /// </summary>
     public void SetupGoblin()
     {
+        if (Unit == null) Unit = GetComponent<BattleUnit>();
         if (Unit != null)
         {
             Unit.UnitName = "Goblin Binh Nhì";
-            Unit.MaxHP = 45;
-            Unit.CurrentHP = 45;
-            Unit.CurrentATK = 14;
-            Unit.CurrentDEF = 3;
+            Unit.MaxHP = GameBalanceConfig.GoblinHP;
+            Unit.CurrentHP = GameBalanceConfig.GoblinHP;
+            Unit.CurrentATK = GameBalanceConfig.GoblinATK;
+            Unit.CurrentDEF = GameBalanceConfig.GoblinDEF;
             Unit.IsPlayerSide = false;
+            Unit.IgnoreFrontlineLock = true;
         }
     }
 
     /// <summary>
-    /// US-047: Vòng lặp tự động dò tìm mục tiêu có %HP thấp nhất phe ta để đánh
+    /// US-059: Goblin tự động nhắm %HP thấp nhất (ưu tiên Taunt nếu có), dừng lại nếu đang bị Stun.
     /// </summary>
     public void ExecuteAITurn(BattleUnit[] playerUnits)
     {
         if (Unit == null || Unit.IsDead || playerUnits == null || playerUnits.Length == 0) return;
 
+        if (StatusController == null) StatusController = GetComponent<StatusEffectController>();
+        if (StatusController != null && StatusController.IsStunned())
+        {
+            Debug.Log($"[Goblin AI] {Unit.UnitName} đang bị Choáng (Stun), bỏ qua lượt hành động.");
+            return;
+        }
+
+        StatusController?.TriggerBleedOnAction();
+        if (Unit.IsDead) return;
+
+        if (StatusController != null && StatusController.CheckBlindMiss())
+        {
+            TurnManager.Instance?.NotifyCombatLog($"{Unit.UnitName} bị Mù → Đòn tấn công TRƯỢT!");
+            return;
+        }
+
         BattleUnit target = null;
         float minHPRatio = 2.0f;
 
-        foreach (var p in playerUnits)
+        foreach (BattleUnit p in playerUnits)
         {
             if (p != null && !p.IsDead)
             {
-                // Ưu tiên Taunt nếu có
                 if (p.HasTaunt)
                 {
                     target = p;
                     break;
                 }
 
-                float ratio = (float)p.CurrentHP / p.MaxHP;
+                float ratio = p.MaxHP > 0 ? (float)p.CurrentHP / p.MaxHP : 1f;
                 if (ratio < minHPRatio)
                 {
                     minHPRatio = ratio;
@@ -57,7 +76,7 @@ public class GoblinEnemyAI : MonoBehaviour
 
         if (target != null)
         {
-            Debug.Log($"[Goblin AI] {Unit.UnitName} nhắm vào mục tiêu máu yếu nhất: {target.UnitName} (%HP: {minHPRatio:P0})");
+            Debug.Log($"[Goblin AI] {Unit.UnitName} nhắm vào mục tiêu: {target.UnitName} (%HP: {minHPRatio:P0})");
             DamagePipeline.ApplyDamage(target, Unit.CurrentATK);
         }
     }

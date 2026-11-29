@@ -14,8 +14,8 @@ GameObject:
   - component: {fileID: 787212936124963105}
   - component: {fileID: 1028223149723085764}
   - component: {fileID: 3062374996961141418}
-  - component: {fileID: 6094985629848695388}
   - component: {fileID: 182488729704909569}
+  - component: {fileID: 1961687151583962862}
   m_Layer: 0
   m_Name: Paladin
   m_TagString: Untagged
@@ -211,18 +211,6 @@ MonoBehaviour:
   CurrentATK: 20
   CurrentDEF: 80
   APContribution: 5
---- !u!114 &6094985629848695388
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1051837595909025783}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 0}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::StatusEffectController
 --- !u!114 &182488729704909569
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -235,5 +223,18 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: eb195f60aebe4cfd8a1caa5c8ef1cd4d, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::HeroPaladin
-  Unit: {fileID: 0}
-  StatusController: {fileID: 0}
+  Unit: {fileID: 3062374996961141418}
+  StatusController: {fileID: 1961687151583962862}
+  UnitAnimator: {fileID: 7417021077365492992}
+--- !u!114 &1961687151583962862
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1051837595909025783}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ab08b03cb1317374fa404df00381ef6a, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::StatusEffectController

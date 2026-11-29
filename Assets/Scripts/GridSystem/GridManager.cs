@@ -27,6 +27,109 @@ public class GridManager : MonoBehaviour
         InitializeGrids();
     }
 
+    private void OnEnable()
+    {
+        DamagePipeline.OnUnitDeath += HandleUnitDeath;
+    }
+
+    private void OnDestroy()
+    {
+        DamagePipeline.OnUnitDeath -= HandleUnitDeath;
+        if (Instance == this)
+        {
+            Instance = null;
+        }
+    }
+
+    private void HandleUnitDeath(BattleUnit deadUnit)
+    {
+        if (deadUnit == null) return;
+
+        ClearUnitFromGrid(PlayerGrid, deadUnit);
+        ClearUnitFromGrid(EnemyGrid, deadUnit);
+    }
+
+    private void ClearUnitFromGrid(BattleUnit[,] grid, BattleUnit target)
+    {
+        if (grid == null || target == null) return;
+        for (int r = 0; r < ROWS; r++)
+        {
+            for (int c = 0; c < COLS; c++)
+            {
+                if (grid[r, c] == target)
+                {
+                    grid[r, c] = null;
+                }
+            }
+        }
+    }
+
+    public BattleUnit GetUnitAt(bool isPlayerSide, int row, int col)
+    {
+        if (!IsValidCoordinate(row, col)) return null;
+        return GetGrid(isPlayerSide)[row, col];
+    }
+
+    public List<BattleUnit> GetAllLivingUnits(bool isPlayerSide)
+    {
+        List<BattleUnit> result = new List<BattleUnit>();
+        BattleUnit[,] grid = GetGrid(isPlayerSide);
+        for (int r = 0; r < ROWS; r++)
+        {
+            for (int c = 0; c < COLS; c++)
+            {
+                BattleUnit u = grid[r, c];
+                if (u != null && !u.IsDead)
+                {
+                    result.Add(u);
+                }
+            }
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// US-018: Tìm toàn bộ đơn vị mục tiêu hợp lệ trên lưới 2x3 cho một CardData.
+    /// </summary>
+    public List<BattleUnit> GetValidTargetsForCard(BattleUnit caster, CardData card)
+    {
+        List<BattleUnit> validTargets = new List<BattleUnit>();
+        if (caster == null || caster.IsDead || card == null) return validTargets;
+
+        switch (card.TargetRange)
+        {
+            case TargetRange.SingleFrontline:
+            case TargetRange.BlastRow:
+                foreach (BattleUnit enemy in GetAllLivingUnits(!caster.IsPlayerSide))
+                {
+                    if (IsValidSingleTarget(caster, enemy, ignoreFrontline: false))
+                    {
+                        validTargets.Add(enemy);
+                    }
+                }
+                break;
+
+            case TargetRange.PierceColumn:
+                validTargets.AddRange(GetAllLivingUnits(!caster.IsPlayerSide));
+                break;
+
+            case TargetRange.AnyAlly:
+            case TargetRange.AllAllies:
+                validTargets.AddRange(GetAllLivingUnits(caster.IsPlayerSide));
+                break;
+
+            case TargetRange.Self:
+                validTargets.Add(caster);
+                break;
+
+            case TargetRange.AllEnemies:
+                validTargets.AddRange(GetAllLivingUnits(!caster.IsPlayerSide));
+                break;
+        }
+
+        return validTargets;
+    }
+
     public void InitializeGrids()
     {
         PlayerGrid = new BattleUnit[ROWS, COLS];
@@ -69,6 +172,18 @@ public class GridManager : MonoBehaviour
         {
             Debug.LogWarning($"[GridManager] Ô ({(isPlayerSide ? "Player" : "Enemy")}, Row {row}, Col {col}) đã có '{grid[row, col].UnitName}'.");
             return false;
+        }
+
+        // Dọn ô cũ nếu unit đang nằm ở vị trí khác trên cùng lưới để tránh trùng bóng
+        for (int r = 0; r < ROWS; r++)
+        {
+            for (int c = 0; c < COLS; c++)
+            {
+                if (grid[r, c] == unit)
+                {
+                    grid[r, c] = null;
+                }
+            }
         }
 
         grid[row, col] = unit;
@@ -217,42 +332,44 @@ public class GridManager : MonoBehaviour
     }
 
     /// <summary>
-    /// Gây sát thương Blast (Nổ lan) vào các ô liền kề ngang.
+    /// Gây sát thương Blast (Nổ lan) vào các ô liền kề ngang: tâm nhận 100%, tối đa 2 ô kề nhận secondaryRatio (50%).
     /// </summary>
-    public void ApplyBlastDamage(int row, int centerCol, int damage, bool targetPlayerSide = false)
+    public void ApplyBlastDamage(int row, int centerCol, int damage, bool targetPlayerSide = false, float secondaryRatio = 0.5f, int armorPenetration = 0)
     {
         List<BattleUnit> targets = GetBlastTargets(targetPlayerSide, row, centerCol);
         foreach (BattleUnit t in targets)
         {
             if (t != null && !t.IsDead)
             {
-                DamagePipeline.ApplyDamage(t, damage);
+                bool isCenter = t.Column == centerCol;
+                int hitDamage = isCenter ? damage : Mathf.RoundToInt(damage * secondaryRatio);
+                DamagePipeline.ApplyDamage(t, hitDamage, isTrueDamage: false, vulnerabilityMultiplier: 1.0f, armorPenetration: armorPenetration);
             }
         }
     }
 
     /// <summary>
-    /// Gây sát thương Pierce (Xuyên thấu) dọc cột.
+    /// Gây sát thương Pierce (Xuyên thấu) dọc cột với hệ số Frontline/Backline và Xuyên giáp tùy chọn.
     /// </summary>
-    public void ApplyPierceDamage(int col, int damage, bool targetPlayerSide = false)
+    public void ApplyPierceDamage(int col, int damage, bool targetPlayerSide = false, float frontRatio = 1.0f, float backRatio = 0.5f, int armorPenetration = 0)
     {
         List<BattleUnit> targets = GetPierceTargets(targetPlayerSide, col);
         foreach (BattleUnit t in targets)
         {
             if (t != null && !t.IsDead)
             {
-                float ratio = GetPierceDamageRatio(t);
+                float ratio = t.Row == (int)GridRow.Frontline ? frontRatio : backRatio;
                 int finalDmg = Mathf.RoundToInt(damage * ratio);
-                DamagePipeline.ApplyDamage(t, finalDmg);
+                DamagePipeline.ApplyDamage(t, finalDmg, isTrueDamage: false, vulnerabilityMultiplier: 1.0f, armorPenetration: armorPenetration);
             }
         }
     }
 
     /// <summary>
-    /// Di chuyển chiến thuật: Nếu unit.IsRooted == false và turnManager.TotalTurnCost >= 1 thì trừ 1 Cost,
+    /// Di chuyển chiến thuật: Nếu unit.IsRooted == false và turnManager.TotalTurnCost >= moveCost thì trừ moveCost,
     /// cho phép di chuyển sang ô trống hoặc hoán đổi vị trí (Swap) với đồng minh đang đứng ở ô (targetRow, targetCol).
     /// </summary>
-    public bool TryTacticalMove(BattleUnit unit, int targetRow, int targetCol, TurnManager turnManager)
+    public bool TryTacticalMove(BattleUnit unit, int targetRow, int targetCol, TurnManager turnManager, int moveCost = 1)
     {
         if (unit == null || unit.IsDead)
         {
@@ -272,25 +389,37 @@ public class GridManager : MonoBehaviour
             return false;
         }
 
-        if (turnManager == null || turnManager.TotalTurnCost < 1)
+        int safeCost = Mathf.Max(0, moveCost);
+        if (turnManager == null || turnManager.TotalTurnCost < safeCost)
         {
-            Debug.LogWarning($"[GridManager] Không đủ Cost để di chuyển chiến thuật (TotalTurnCost hiện tại: {(turnManager != null ? turnManager.TotalTurnCost : 0)}).");
+            Debug.LogWarning($"[GridManager] Không đủ Cost để di chuyển chiến thuật (Cần {safeCost}, hiện có: {(turnManager != null ? turnManager.TotalTurnCost : 0)}).");
             return false;
         }
 
         int oldRow = unit.Row;
         int oldCol = unit.Column;
+        BattleUnit[,] grid = GetGrid(unit.IsPlayerSide);
+        if (!IsValidCoordinate(oldRow, oldCol) || grid[oldRow, oldCol] != unit)
+        {
+            Debug.LogWarning($"[GridManager] Tọa độ hiện tại ({oldRow}, {oldCol}) của '{unit.UnitName}' không hợp lệ trên lưới.");
+            return false;
+        }
+
         if (oldRow == targetRow && oldCol == targetCol)
         {
             Debug.LogWarning($"[GridManager] '{unit.UnitName}' đã đứng sẵn tại ô ({targetRow}, {targetCol}).");
             return false;
         }
 
-        BattleUnit[,] grid = GetGrid(unit.IsPlayerSide);
         BattleUnit occupant = grid[targetRow, targetCol];
+        if (occupant != null && !occupant.IsDead && occupant.IsRooted)
+        {
+            Debug.LogWarning($"[GridManager] Đồng minh '{occupant.UnitName}' đang bị Trói chân (IsRooted = true), không thể hoán đổi!");
+            return false;
+        }
 
-        // Trừ 1 Cost cho hành động di chuyển chiến thuật
-        turnManager.TotalTurnCost -= 1;
+        // Trừ Cost cho hành động di chuyển chiến thuật (1 mặc định, hoặc 0 với bị động Xạ thủ)
+        turnManager.TotalTurnCost -= safeCost;
 
         if (occupant == null || occupant.IsDead)
         {
@@ -321,6 +450,141 @@ public class GridManager : MonoBehaviour
         }
 
         return true;
+    }
+
+    private static bool IsUnitRooted(BattleUnit unit)
+    {
+        if (unit == null) return false;
+        if (unit.IsRooted) return true;
+        StatusEffectController status = unit.GetComponent<StatusEffectController>();
+        return status != null && status.IsRooted();
+    }
+
+    /// <summary>
+    /// US-024: Đẩy lùi cưỡng bức từ Tiền Tuyến (Row 0) về Hậu Tuyến (Row 1) nếu ô trống và không bị Root.
+    /// </summary>
+    public bool ForcePush(BattleUnit target)
+    {
+        if (target == null || target.IsDead) return false;
+        if (IsUnitRooted(target))
+        {
+            DamagePipeline.NotifyStatusText(target, "MIỄN ĐẨY (TRÓI)!");
+            Debug.Log($"[GridManager] ForcePush thất bại: '{target.UnitName}' đang bị Trói (Root).");
+            return false;
+        }
+
+        if (target.Row != (int)GridRow.Frontline) return false;
+
+        int destRow = (int)GridRow.Backline;
+        int col = target.Column;
+        BattleUnit[,] grid = GetGrid(target.IsPlayerSide);
+        if (!IsValidCoordinate(destRow, col)) return false;
+
+        BattleUnit occupant = grid[destRow, col];
+        if (occupant != null && !occupant.IsDead) return false;
+
+        grid[target.Row, col] = null;
+        grid[destRow, col] = target;
+        target.Row = destRow;
+        target.transform.position = GetWorldPosition(target.IsPlayerSide, destRow, col);
+        DamagePipeline.NotifyStatusText(target, "BỊ ĐẨY LÙI!");
+        Debug.Log($"[GridManager] ForcePush: '{target.UnitName}' bị đẩy từ Tiền Tuyến về Hậu Tuyến cột {col}.");
+        return true;
+    }
+
+    /// <summary>
+    /// US-024: Kéo cưỡng bức từ Hậu Tuyến (Row 1) lên Tiền Tuyến (Row 0) nếu ô trống và không bị Root.
+    /// </summary>
+    public bool ForcePull(BattleUnit target)
+    {
+        if (target == null || target.IsDead) return false;
+        if (IsUnitRooted(target))
+        {
+            DamagePipeline.NotifyStatusText(target, "MIỄN KÉO (TRÓI)!");
+            Debug.Log($"[GridManager] ForcePull thất bại: '{target.UnitName}' đang bị Trói (Root).");
+            return false;
+        }
+
+        if (target.Row != (int)GridRow.Backline) return false;
+
+        int destRow = (int)GridRow.Frontline;
+        int col = target.Column;
+        BattleUnit[,] grid = GetGrid(target.IsPlayerSide);
+        if (!IsValidCoordinate(destRow, col)) return false;
+
+        BattleUnit occupant = grid[destRow, col];
+        if (occupant != null && !occupant.IsDead) return false;
+
+        grid[target.Row, col] = null;
+        grid[destRow, col] = target;
+        target.Row = destRow;
+        target.transform.position = GetWorldPosition(target.IsPlayerSide, destRow, col);
+        DamagePipeline.NotifyStatusText(target, "BỊ KÉO LÊN!");
+        Debug.Log($"[GridManager] ForcePull: '{target.UnitName}' bị kéo từ Hậu Tuyến lên Tiền Tuyến cột {col}.");
+        return true;
+    }
+
+    /// <summary>
+    /// US-024: Hoán đổi cưỡng bức 2 đơn vị cùng phe nếu cả 2 không bị Root.
+    /// </summary>
+    public bool ForceSwap(BattleUnit a, BattleUnit b)
+    {
+        if (a == null || b == null || a.IsDead || b.IsDead || a == b) return false;
+        if (a.IsPlayerSide != b.IsPlayerSide) return false;
+        if (IsUnitRooted(a) || IsUnitRooted(b))
+        {
+            Debug.Log("[GridManager] ForceSwap thất bại vì có đơn vị đang bị Trói (Root).");
+            return false;
+        }
+
+        BattleUnit[,] grid = GetGrid(a.IsPlayerSide);
+        if (!IsValidCoordinate(a.Row, a.Column) || !IsValidCoordinate(b.Row, b.Column)) return false;
+
+        int rowA = a.Row;
+        int colA = a.Column;
+        int rowB = b.Row;
+        int colB = b.Column;
+
+        grid[rowA, colA] = b;
+        b.Row = rowA;
+        b.Column = colA;
+        b.transform.position = GetWorldPosition(b.IsPlayerSide, rowA, colA);
+
+        grid[rowB, colB] = a;
+        a.Row = rowB;
+        a.Column = colB;
+        a.transform.position = GetWorldPosition(a.IsPlayerSide, rowB, colB);
+
+        DamagePipeline.NotifyStatusText(a, "HOÁN ĐỔI!");
+        DamagePipeline.NotifyStatusText(b, "HOÁN ĐỔI!");
+        return true;
+    }
+
+    /// <summary>
+    /// Trả về các đồng đội còn sống ở ô liền kề Trên/Dưới/Trái/Phải trên cùng lưới 2x3 (lây lan Thiêu đốt).
+    /// </summary>
+    public List<BattleUnit> GetAdjacentLivingUnits(BattleUnit unit)
+    {
+        List<BattleUnit> adjacent = new List<BattleUnit>();
+        if (unit == null) return adjacent;
+
+        BattleUnit[,] grid = GetGrid(unit.IsPlayerSide);
+        int[,] dirs = { { -1, 0 }, { 1, 0 }, { 0, -1 }, { 0, 1 } };
+
+        for (int i = 0; i < 4; i++)
+        {
+            int nr = unit.Row + dirs[i, 0];
+            int nc = unit.Column + dirs[i, 1];
+            if (!IsValidCoordinate(nr, nc)) continue;
+
+            BattleUnit neighbor = grid[nr, nc];
+            if (neighbor != null && !neighbor.IsDead && neighbor != unit)
+            {
+                adjacent.Add(neighbor);
+            }
+        }
+
+        return adjacent;
     }
 
     public Vector3 GetWorldPosition(bool isPlayerSide, int row, int col)

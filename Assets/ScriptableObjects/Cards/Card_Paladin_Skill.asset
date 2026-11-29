@@ -1,0 +1,26 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 053650a20659e5f49b15806987246a75, type: 3}
+  m_Name: Card_Paladin_Skill
+  m_EditorClassIdentifier: Assembly-CSharp::CardData
+  CardID: CARD_PALADIN_SKILL
+  CardName: "T\u01B0\u1EDDng \xC1nh S\xE1ng"
+  CardType: 1
+  TargetRange: 3
+  CardCost: 3
+  Cooldown: 2
+  CurrentCooldown: 0
+  DamageMultiplier: 0
+  FlatDamage: 0
+  ArmorPenetration: 0
+  ShieldMultiplier: 1.5
+  Description: "C\u1EA5p Khi\xEAn \u1EA3o b\u1EB1ng 150% DEF (120 Shield) trong 1 l\u01B0\u1EE3t cho 1 \u0111\u1ED3ng minh ch\u1EC9 \u0111\u1ECBnh v\xE0 thanh t\u1EA9y 1 b\u1EA5t l\u1EE3i ng\u1EABu nhi\xEAn."

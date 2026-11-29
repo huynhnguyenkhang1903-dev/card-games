@@ -1,0 +1,26 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 053650a20659e5f49b15806987246a75, type: 3}
+  m_Name: Card_Tactical_AttackUp
+  m_EditorClassIdentifier: Assembly-CSharp::CardData
+  CardID: CARD_TACTICAL_ATTACK_UP
+  CardName: "C\u1ED5 V\u0169 C\xF4ng K\xEDch"
+  CardType: 3
+  TargetRange: 4
+  CardCost: 2
+  Cooldown: 2
+  CurrentCooldown: 0
+  DamageMultiplier: 0
+  FlatDamage: 0
+  ArmorPenetration: 0
+  ShieldMultiplier: 0
+  Description: "Th\u1EBB ph\u1EE5 tr\u1EE3: T\u0103ng 25% s\xE1t th\u01B0\u01A1ng (+Buff%) cho to\xE0n \u0111\u1ED9i trong l\u01B0\u1EE3t h\xE0nh \u0111\u1ED9ng."

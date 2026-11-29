@@ -1,0 +1,26 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 053650a20659e5f49b15806987246a75, type: 3}
+  m_Name: Card_Mage_Ult
+  m_EditorClassIdentifier: Assembly-CSharp::CardData
+  CardID: CARD_MAGE_ULT
+  CardName: "B\xE3o L\u1EEDa Thi\xEAn Th\u1EA1ch"
+  CardType: 2
+  TargetRange: 6
+  CardCost: 4
+  Cooldown: 4
+  CurrentCooldown: 0
+  DamageMultiplier: 1.3
+  FlatDamage: 0
+  ArmorPenetration: 0
+  ShieldMultiplier: 0
+  Description: "G\xE2y 130% ATK s\xE1t th\u01B0\u01A1ng l\xEAn to\xE0n b\u1ED9 k\u1EBB \u0111\u1ECBch v\xE0 g\u1EAFn 2 t\u1EA7ng Thi\xEAu \u0110\u1ED1t (Burn, 2 l\u01B0\u1EE3t)."

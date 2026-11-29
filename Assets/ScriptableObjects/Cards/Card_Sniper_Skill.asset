@@ -1,0 +1,26 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 053650a20659e5f49b15806987246a75, type: 3}
+  m_Name: Card_Sniper_Skill
+  m_EditorClassIdentifier: Assembly-CSharp::CardData
+  CardID: CARD_SNIPER_SKILL
+  CardName: "M\u0169i T\xEAn Ch\u1EA5n \u0110\u1ED9ng"
+  CardType: 1
+  TargetRange: 0
+  CardCost: 3
+  Cooldown: 3
+  CurrentCooldown: 0
+  DamageMultiplier: 0.8
+  FlatDamage: 0
+  ArmorPenetration: 0
+  ShieldMultiplier: 0
+  Description: "G\xE2y 80% ATK (112 s\xE1t th\u01B0\u01A1ng). N\u1EBFu tr\u1EEB tr\u1EF1c ti\u1EBFp v\xE0o HP \u0111\u1ECBch (v\u01B0\u1EE3t qua Shield), g\xE2y Cho\xE1ng (Stun) 1 l\u01B0\u1EE3t."

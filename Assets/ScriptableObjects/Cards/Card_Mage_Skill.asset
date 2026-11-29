@@ -1,0 +1,26 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 053650a20659e5f49b15806987246a75, type: 3}
+  m_Name: Card_Mage_Skill
+  m_EditorClassIdentifier: Assembly-CSharp::CardData
+  CardID: CARD_MAGE_SKILL
+  CardName: "S\u01B0\u01A1ng M\xF9 H\u1ED7n Lo\u1EA1n"
+  CardType: 1
+  TargetRange: 2
+  CardCost: 2
+  Cooldown: 3
+  CurrentCooldown: 0
+  DamageMultiplier: 0.6
+  FlatDamage: 0
+  ArmorPenetration: 0
+  ShieldMultiplier: 0
+  Description: "N\u1ED5 lan theo h\xE0ng (60% t\xE2m / 30% \xF4 k\u1EC1), g\u1EAFn M\xF9 (50% \u0111\xE1nh tr\u01B0\u1EE3t) v\xE0 C\xE2m L\u1EB7ng (2 l\u01B0\u1EE3t)."

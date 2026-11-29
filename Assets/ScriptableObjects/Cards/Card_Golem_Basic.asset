@@ -1,0 +1,26 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 053650a20659e5f49b15806987246a75, type: 3}
+  m_Name: Card_Golem_Basic
+  m_EditorClassIdentifier: Assembly-CSharp::CardData
+  CardID: CARD_GOLEM_BASIC
+  CardName: "C\xFA \u0110\u1EA5m \u0110\u1ECBa Ch\u1EA5n"
+  CardType: 0
+  TargetRange: 0
+  CardCost: 2
+  Cooldown: 0
+  CurrentCooldown: 0
+  DamageMultiplier: 1
+  FlatDamage: 0
+  ArmorPenetration: 0
+  ShieldMultiplier: 0
+  Description: "G\xE2y 100% ATK v\xE0 \u0110\u1EA9y l\xF9i c\u01B0\u1EE1ng b\u1EE9c (ForcePush) m\u1EE5c ti\xEAu Ti\u1EC1n Tuy\u1EBFn v\u1EC1 H\u1EADu Tuy\u1EBFn n\u1EBFu \xF4 sau tr\u1ED1ng."

@@ -18,15 +18,34 @@ public class CardData : ScriptableObject
     [Tooltip("Hệ số sát thương theo % ATK (ví dụ: 1.0 = 100% ATK)")]
     public float DamageMultiplier = 1.0f;
     public int FlatDamage;
+    public int ArmorPenetration;
 
-    [Tooltip("Hệ số tạo khiên theo % DEF (ví dụ: 0.8 = 80% DEF)")]
+    [Tooltip("Hệ số tạo khiên theo % DEF (ví dụ: 1.5 = 150% DEF)")]
     public float ShieldMultiplier;
 
     [Header("Description")]
     [TextArea(2, 4)]
     public string Description;
 
-    // Giữ thuộc tính tương thích ngược nếu có code cũ gọi ManaCost
+    // Thuộc tính chuẩn GDD / tương thích
+    public int Cost
+    {
+        get => CardCost;
+        set => CardCost = value;
+    }
+
+    public int BaseDamage
+    {
+        get => FlatDamage;
+        set => FlatDamage = value;
+    }
+
+    public float DamageRatio
+    {
+        get => DamageMultiplier;
+        set => DamageMultiplier = value;
+    }
+
     public int ManaCost
     {
         get => CardCost;

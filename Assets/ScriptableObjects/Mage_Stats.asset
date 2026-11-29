@@ -21,4 +21,10 @@ MonoBehaviour:
   BaseATK: 95
   BaseDEF: 10
   APContribution: 2
-  Cards: []
+  PassiveID: PASSIVE_MAGE_ETERNAL_FLAME
+  PassiveName: "Ng\u1ECDn L\u1EEDa V\u0129nh H\u1EB1ng"
+  PassiveDescription: "Ph\xE9p thu\u1EADt l\u1EEDa g\xE2y Thi\xEAu \u0111\u1ED1t l\xE2y lan \xF4 k\u1EC1, M\xF9 v\xE0 C\xE2m l\u1EB7ng di\u1EC7n r\u1ED9ng."
+  Cards:
+  - {fileID: 11400000, guid: f4715fa2da7ecfc43802d967ff49eb58, type: 2}
+  - {fileID: 11400000, guid: cec739fca19f8f344a16b3baa6e90136, type: 2}
+  - {fileID: 11400000, guid: 40514590b34327547aaca43d4aa03137, type: 2}

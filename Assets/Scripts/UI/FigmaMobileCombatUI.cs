@@ -39,6 +39,7 @@ namespace Antigravity.UI
         public Text SpellLightningUsesText;
         public Text SpellBarrierUsesText;
         public Text SpellHealUsesText;
+        public Text AvailableSpellsText;
 
         [Header("Victory / Defeat Modal")]
         public GameObject ResultModal;
@@ -59,10 +60,21 @@ namespace Antigravity.UI
         private int lightningUses = 1;
         private int barrierUses = 1;
         private int healUses = 1;
+        private Vector2 initialFloatingTextPos;
+        private bool hasInitialFloatingTextPos = false;
+        private Coroutine floatingTextCoroutine;
+        private Coroutine lightningCoroutine;
 
         private void Start()
         {
             UpdateHpBars();
+            UpdateAvailableSpellsText();
+
+            if (FloatingDamageText != null)
+            {
+                initialFloatingTextPos = FloatingDamageText.rectTransform.anchoredPosition;
+                hasInitialFloatingTextPos = true;
+            }
 
             if (SpellLightningButton != null) SpellLightningButton.onClick.AddListener(OnCastLightningSpell);
             if (SpellBarrierButton != null) SpellBarrierButton.onClick.AddListener(OnCastBarrierSpell);
@@ -146,16 +158,28 @@ namespace Antigravity.UI
         {
             if (FloatingDamageText != null)
             {
+                if (floatingTextCoroutine != null)
+                {
+                    StopCoroutine(floatingTextCoroutine);
+                }
+                if (hasInitialFloatingTextPos)
+                {
+                    FloatingDamageText.rectTransform.anchoredPosition = initialFloatingTextPos;
+                }
                 FloatingDamageText.gameObject.SetActive(true);
                 FloatingDamageText.text = $"-{damage}";
                 FloatingDamageText.color = isEnemyTarget ? new Color(1f, 0.85f, 0.2f) : new Color(1f, 0.3f, 0.3f);
-                StartCoroutine(FadeOutFloatingText(FloatingDamageText));
+                floatingTextCoroutine = StartCoroutine(FadeOutFloatingText(FloatingDamageText));
             }
 
             if (LightningLineRect != null && isEnemyTarget)
             {
+                if (lightningCoroutine != null)
+                {
+                    StopCoroutine(lightningCoroutine);
+                }
                 LightningLineRect.gameObject.SetActive(true);
-                StartCoroutine(HideLightning());
+                lightningCoroutine = StartCoroutine(HideLightning());
             }
         }
 
@@ -163,20 +187,22 @@ namespace Antigravity.UI
         {
             yield return new WaitForSeconds(0.4f);
             if (LightningLineRect != null) LightningLineRect.gameObject.SetActive(false);
+            lightningCoroutine = null;
         }
 
         private IEnumerator FadeOutFloatingText(Text txt)
         {
             float elapsed = 0f;
-            Vector3 startPos = txt.rectTransform.anchoredPosition;
+            Vector2 startPos = hasInitialFloatingTextPos ? initialFloatingTextPos : txt.rectTransform.anchoredPosition;
             while (elapsed < 1f)
             {
                 elapsed += Time.deltaTime;
-                txt.rectTransform.anchoredPosition = startPos + new Vector3(0, elapsed * 40f, 0);
+                txt.rectTransform.anchoredPosition = startPos + new Vector2(0f, elapsed * 40f);
                 yield return null;
             }
             txt.gameObject.SetActive(false);
             txt.rectTransform.anchoredPosition = startPos;
+            floatingTextCoroutine = null;
         }
 
         private void OnCastLightningSpell()
@@ -185,6 +211,7 @@ namespace Antigravity.UI
             lightningUses--;
             if (SpellLightningUsesText != null) SpellLightningUsesText.text = "0/1";
             if (SpellLightningButton != null) SpellLightningButton.interactable = false;
+            UpdateAvailableSpellsText();
 
             TriggerSkillBanner("⚡ Ấn chú: Lôi Kích", "Gây bộc phá 348 sát thương sét diện rộng!");
             ShowDamageEffect(348, true);
@@ -200,6 +227,7 @@ namespace Antigravity.UI
             barrierUses--;
             if (SpellBarrierUsesText != null) SpellBarrierUsesText.text = "0/1";
             if (SpellBarrierButton != null) SpellBarrierButton.interactable = false;
+            UpdateAvailableSpellsText();
 
             TriggerSkillBanner("🛡 Ấn chú: Kết Giới", "Tạo khiên bảo vệ toàn đội +200 Shield!");
             playerHp = Mathf.Min(100, playerHp + 10);
@@ -212,10 +240,20 @@ namespace Antigravity.UI
             healUses--;
             if (SpellHealUsesText != null) SpellHealUsesText.text = "0/1";
             if (SpellHealButton != null) SpellHealButton.interactable = false;
+            UpdateAvailableSpellsText();
 
             TriggerSkillBanner("💚 Ấn chú: Hồi Phục", "Hồi phục 250 HP cho linh thú!");
             playerHp = Mathf.Min(100, playerHp + 20);
             UpdateHpBars();
+        }
+
+        private void UpdateAvailableSpellsText()
+        {
+            if (AvailableSpellsText != null)
+            {
+                int remaining = lightningUses + barrierUses + healUses;
+                AvailableSpellsText.text = $"{remaining}/3 khả dụng";
+            }
         }
 
         private void UpdateHpBars()
