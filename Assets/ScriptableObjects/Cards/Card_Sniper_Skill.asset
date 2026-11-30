@@ -16,6 +16,7 @@ MonoBehaviour:
   CardName: "M\u0169i T\xEAn Ch\u1EA5n \u0110\u1ED9ng"
   CardType: 1
   TargetRange: 0
+  CardArtwork: {fileID: 21300000, guid: 885e4e6a01f42234dada888949387bf0, type: 3}
   CardCost: 3
   Cooldown: 3
   CurrentCooldown: 0

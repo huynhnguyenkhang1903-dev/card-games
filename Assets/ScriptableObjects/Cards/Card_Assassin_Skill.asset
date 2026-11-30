@@ -16,6 +16,7 @@ MonoBehaviour:
   CardName: "Phi Ti\xEAu \u0110\u1ED9c D\u01B0\u1EE3c"
   CardType: 1
   TargetRange: 0
+  CardArtwork: {fileID: 21300000, guid: 25b7c583cc60f0b46b56b591765ca4f1, type: 3}
   CardCost: 2
   Cooldown: 2
   CurrentCooldown: 0

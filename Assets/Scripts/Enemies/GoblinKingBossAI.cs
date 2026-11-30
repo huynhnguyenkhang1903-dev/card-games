@@ -6,6 +6,7 @@ public class GoblinKingBossAI : MonoBehaviour
     [Header("Unit & Health Bars")]
     public BattleUnit Unit;
     public StatusEffectController StatusController;
+    public Animator UnitAnimator;
     public int Phase = 1;
     public int MaxHealthBars = 2;
     public int Phase1MaxHP = GameBalanceConfig.Phase1HP;
@@ -34,6 +35,16 @@ public class GoblinKingBossAI : MonoBehaviour
     {
         if (Unit == null) Unit = GetComponent<BattleUnit>();
         if (StatusController == null) StatusController = GetComponent<StatusEffectController>();
+        if (UnitAnimator == null) UnitAnimator = GetComponent<Animator>();
+    }
+
+    public void TriggerAttackAnimation()
+    {
+        if (UnitAnimator == null) UnitAnimator = GetComponent<Animator>();
+        if (UnitAnimator != null)
+        {
+            UnitAnimator.SetTrigger("Attack");
+        }
     }
 
     private void OnEnable()
@@ -163,6 +174,7 @@ public class GoblinKingBossAI : MonoBehaviour
         }
 
         Debug.Log("[Boss Phase 1] Vua Goblin tung đòn Blast vào cột giữa đội hình người chơi!");
+        TriggerAttackAnimation();
 
         if (GridManager.Instance != null)
         {
@@ -228,6 +240,8 @@ public class GoblinKingBossAI : MonoBehaviour
             TurnManager.Instance?.NotifyCombatLog($"{Unit.UnitName} bị Mù → Đòn Blast Phase 2 TRƯỢT!");
             return;
         }
+
+        TriggerAttackAnimation();
 
         if (GridManager.Instance != null)
         {

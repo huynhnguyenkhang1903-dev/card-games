@@ -16,6 +16,7 @@ MonoBehaviour:
   CardName: "S\xF3ng Xung K\xEDch \xC1nh S\xE1ng"
   CardType: 0
   TargetRange: 2
+  CardArtwork: {fileID: 21300000, guid: 08b8ce6fcb62b784e93fe5dbcd6e8bbd, type: 3}
   CardCost: 1
   Cooldown: 0
   CurrentCooldown: 0

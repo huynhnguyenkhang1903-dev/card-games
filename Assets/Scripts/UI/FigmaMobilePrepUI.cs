@@ -43,6 +43,10 @@ namespace Antigravity.UI
         public Text InterestText;
         public Button ReadyButton;
 
+        [Header("Sell Character Feature (Bán Nhân Vật)")]
+        public Button SellUnitButton;
+        public Text SellUnitText;
+
         [Header("Navigation")]
         public string CombatSceneName = "CombatScene";
         public string LobbySceneName = "MainMenuScene";
@@ -89,6 +93,7 @@ namespace Antigravity.UI
             if (RerollShopButton != null) RerollShopButton.onClick.AddListener(OnRerollShopClicked);
             if (ReadyButton != null) ReadyButton.onClick.AddListener(OnReadyClicked);
             if (AddBenchSlotButton != null) AddBenchSlotButton.onClick.AddListener(OnAddBenchSlotClicked);
+            if (SellUnitButton != null) SellUnitButton.onClick.AddListener(OnSellUnitClicked);
 
             // Bind allied grid click (swap mechanism)
             if (AlliedGridSlots != null)
@@ -260,6 +265,15 @@ namespace Antigravity.UI
                 UpdateGoldUI();
                 if (BenchCounterText != null) BenchCounterText.text = "Hàng chờ 4/5";
             }
+        }
+
+        private void OnSellUnitClicked()
+        {
+            int refund = 2;
+            currentGold += refund;
+            UpdateGoldUI();
+            if (SellUnitText != null) SellUnitText.text = $"BÁN TƯỚNG (+{refund} Vàng)";
+            Debug.Log($"[PrepUI] Đã bán nhân vật, nhận lại {refund} Vàng!");
         }
 
         private void OnReadyClicked()

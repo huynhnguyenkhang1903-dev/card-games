@@ -8,6 +8,11 @@ public class EnemyStats : ScriptableObject
     public string EnemyName;
     public bool IsBoss;
 
+    [Header("Visuals")]
+    public Sprite Portrait;
+    public Sprite FullBody;
+    public GameObject EnemyPrefab;
+
     [Header("Base Attributes")]
     public int BaseHP = 150;
     public int MaxHealthBars = 1;

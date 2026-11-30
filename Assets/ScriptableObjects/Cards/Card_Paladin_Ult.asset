@@ -16,6 +16,7 @@ MonoBehaviour:
   CardName: "Ti\xEAn Phong B\u1EA5t T\u1EED"
   CardType: 2
   TargetRange: 4
+  CardArtwork: {fileID: 21300000, guid: f6a9832c526deba49a0715253f32b834, type: 3}
   CardCost: 5
   Cooldown: 4
   CurrentCooldown: 0

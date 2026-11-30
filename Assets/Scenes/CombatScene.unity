@@ -5567,10 +5567,10 @@ RectTransform:
   - {fileID: 873329409}
   m_Father: {fileID: 1616171964}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
-  m_AnchorMin: {x: 0.5, y: 0.5}
-  m_AnchorMax: {x: 0.5, y: 0.5}
+  m_AnchorMin: {x: 0, y: 0}
+  m_AnchorMax: {x: 0, y: 0}
   m_AnchoredPosition: {x: 0, y: 0}
-  m_SizeDelta: {x: 100, y: 100}
+  m_SizeDelta: {x: 0, y: 0}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &325034432
 MonoBehaviour:
@@ -10035,6 +10035,7 @@ MonoBehaviour:
   HeroCardSlots:
   - CardButton: {fileID: 149400337}
     BackgroundImage: {fileID: 149400338}
+    ArtworkImage: {fileID: 0}
     BorderHighlightImage: {fileID: 267276504}
     HeaderTagText: {fileID: 295715972}
     CostText: {fileID: 1076421826}
@@ -10049,6 +10050,7 @@ MonoBehaviour:
     IsTactical: 0
   - CardButton: {fileID: 770438863}
     BackgroundImage: {fileID: 770438864}
+    ArtworkImage: {fileID: 0}
     BorderHighlightImage: {fileID: 1577169706}
     HeaderTagText: {fileID: 270061728}
     CostText: {fileID: 1638029156}
@@ -10063,6 +10065,7 @@ MonoBehaviour:
     IsTactical: 0
   - CardButton: {fileID: 356712707}
     BackgroundImage: {fileID: 356712708}
+    ArtworkImage: {fileID: 0}
     BorderHighlightImage: {fileID: 1109518274}
     HeaderTagText: {fileID: 130721459}
     CostText: {fileID: 779037536}
@@ -10078,6 +10081,7 @@ MonoBehaviour:
   TacticalCardSlots:
   - CardButton: {fileID: 1299929892}
     BackgroundImage: {fileID: 1299929893}
+    ArtworkImage: {fileID: 0}
     BorderHighlightImage: {fileID: 846779293}
     HeaderTagText: {fileID: 811674204}
     CostText: {fileID: 971555478}
@@ -10092,6 +10096,7 @@ MonoBehaviour:
     IsTactical: 1
   - CardButton: {fileID: 1484654579}
     BackgroundImage: {fileID: 1484654580}
+    ArtworkImage: {fileID: 0}
     BorderHighlightImage: {fileID: 1383562846}
     HeaderTagText: {fileID: 518194239}
     CostText: {fileID: 298018837}
@@ -10106,6 +10111,7 @@ MonoBehaviour:
     IsTactical: 1
   - CardButton: {fileID: 1864413908}
     BackgroundImage: {fileID: 1864413909}
+    ArtworkImage: {fileID: 0}
     BorderHighlightImage: {fileID: 2031613201}
     HeaderTagText: {fileID: 1801896139}
     CostText: {fileID: 2028853656}
@@ -10120,6 +10126,7 @@ MonoBehaviour:
     IsTactical: 1
   - CardButton: {fileID: 325034432}
     BackgroundImage: {fileID: 325034433}
+    ArtworkImage: {fileID: 0}
     BorderHighlightImage: {fileID: 345627480}
     HeaderTagText: {fileID: 1464172231}
     CostText: {fileID: 1577789764}
@@ -23055,10 +23062,10 @@ RectTransform:
   - {fileID: 855368761}
   m_Father: {fileID: 1616171964}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
-  m_AnchorMin: {x: 0.5, y: 0.5}
-  m_AnchorMax: {x: 0.5, y: 0.5}
+  m_AnchorMin: {x: 0, y: 0}
+  m_AnchorMax: {x: 0, y: 0}
   m_AnchoredPosition: {x: 0, y: 0}
-  m_SizeDelta: {x: 100, y: 100}
+  m_SizeDelta: {x: 0, y: 0}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &1299929892
 MonoBehaviour:
@@ -25725,10 +25732,10 @@ RectTransform:
   - {fileID: 1114763058}
   m_Father: {fileID: 1616171964}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
-  m_AnchorMin: {x: 0.5, y: 0.5}
-  m_AnchorMax: {x: 0.5, y: 0.5}
+  m_AnchorMin: {x: 0, y: 0}
+  m_AnchorMax: {x: 0, y: 0}
   m_AnchoredPosition: {x: 0, y: 0}
-  m_SizeDelta: {x: 100, y: 100}
+  m_SizeDelta: {x: 0, y: 0}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &1484654579
 MonoBehaviour:
@@ -32689,10 +32696,10 @@ RectTransform:
   - {fileID: 1079632753}
   m_Father: {fileID: 1616171964}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
-  m_AnchorMin: {x: 0.5, y: 0.5}
-  m_AnchorMax: {x: 0.5, y: 0.5}
+  m_AnchorMin: {x: 0, y: 0}
+  m_AnchorMax: {x: 0, y: 0}
   m_AnchoredPosition: {x: 0, y: 0}
-  m_SizeDelta: {x: 100, y: 100}
+  m_SizeDelta: {x: 0, y: 0}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &1864413908
 MonoBehaviour:

@@ -16,6 +16,7 @@ MonoBehaviour:
   CardName: "Tr\xF3i Dung Nham"
   CardType: 1
   TargetRange: 0
+  CardArtwork: {fileID: 21300000, guid: 9c83fa0ba32df8246ac6c012d7d5e6bd, type: 3}
   CardCost: 2
   Cooldown: 2
   CurrentCooldown: 0

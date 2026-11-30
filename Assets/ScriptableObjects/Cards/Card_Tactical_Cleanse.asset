@@ -16,6 +16,7 @@ MonoBehaviour:
   CardName: "Thanh T\u1EA9y"
   CardType: 3
   TargetRange: 3
+  CardArtwork: {fileID: 21300000, guid: 2cf31792c2410084991fd93430d99e71, type: 3}
   CardCost: 2
   Cooldown: 3
   CurrentCooldown: 0

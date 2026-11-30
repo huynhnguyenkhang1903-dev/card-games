@@ -16,6 +16,7 @@ MonoBehaviour:
   CardName: "C\u1ED5 V\u0169 C\xF4ng K\xEDch"
   CardType: 3
   TargetRange: 4
+  CardArtwork: {fileID: 21300000, guid: f2f8a8b0aebaeb648ab12057c0252c68, type: 3}
   CardCost: 2
   Cooldown: 2
   CurrentCooldown: 0

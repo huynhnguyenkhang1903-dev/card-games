@@ -16,6 +16,7 @@ MonoBehaviour:
   CardName: "Khi\xEAn Chi\u1EBFn Thu\u1EADt"
   CardType: 3
   TargetRange: 3
+  CardArtwork: {fileID: 21300000, guid: 632f95df69447b949833e3dce0fecf80, type: 3}
   CardCost: 2
   Cooldown: 2
   CurrentCooldown: 0

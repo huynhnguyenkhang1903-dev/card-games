@@ -14,8 +14,8 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::CharacterStats
   CharacterID: Assassin
   CharacterName: "S\xE1t Th\u1EE7 B\xF3ng \u0110\xEAm (Shadow Assassin)"
-  Portrait: {fileID: -4122428650286868189, guid: ce42f74404391a044a05e7bd99e751bc, type: 3}
-  FullBody: {fileID: 8441748632170793120, guid: bb2794ad235c79a42ab03e62f6105b16, type: 3}
+  Portrait: {fileID: 21300000, guid: ce42f74404391a044a05e7bd99e751bc, type: 3}
+  FullBody: {fileID: 21300000, guid: bb2794ad235c79a42ab03e62f6105b16, type: 3}
   CharacterPrefab: {fileID: 1169775707224955838, guid: 6b0ac7ffd37ef154a9d8701833ded9a4, type: 3}
   BaseHP: 1000
   BaseATK: 110

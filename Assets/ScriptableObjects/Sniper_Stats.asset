@@ -12,11 +12,11 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: f24248f7654e7b143890e1e2d8f6837f, type: 3}
   m_Name: Sniper_Stats
   m_EditorClassIdentifier: Assembly-CSharp::CharacterStats
-  CharacterID: HERO_SNIPER
+  CharacterID: Sniper
   CharacterName: "X\u1EA1 Th\u1EE7 Tinh Anh (Sniper)"
-  Portrait: {fileID: 0}
-  FullBody: {fileID: 0}
-  CharacterPrefab: {fileID: 0}
+  Portrait: {fileID: 21300000, guid: b52646c6a58478e42a22f746918c3634, type: 3}
+  FullBody: {fileID: 21300000, guid: 5fdb72973a6f92947b8f5f7f29a4f0f2, type: 3}
+  CharacterPrefab: {fileID: 296223371768460145, guid: 7acfcb766f3444e44a0aa2d8c3ee149a, type: 3}
   BaseHP: 700
   BaseATK: 140
   BaseDEF: 10

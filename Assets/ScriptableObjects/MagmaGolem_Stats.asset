@@ -14,10 +14,10 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::CharacterStats
   CharacterID: MagmaGolem
   CharacterName: "Ng\u01B0\u1EDDi \u0110\xE1 Nham Th\u1EA1ch (Magma Golem)"
-  Portrait: {fileID: 4300511326107855521, guid: c024f4b0bf0da3c4eafccddce28be36e, type: 3}
-  FullBody: {fileID: -4090513949208068278, guid: af64bfc659ce6924ca43ac4b56caccc9, type: 3}
+  Portrait: {fileID: 21300000, guid: c024f4b0bf0da3c4eafccddce28be36e, type: 3}
+  FullBody: {fileID: 21300000, guid: af64bfc659ce6924ca43ac4b56caccc9, type: 3}
   CharacterPrefab: {fileID: 2334557595103976684, guid: b94dfa8391abc5f438f3846d15c810dc, type: 3}
-  BaseHP: 2000
+  BaseHP: 2200
   BaseATK: 35
   BaseDEF: 100
   APContribution: 4

@@ -16,6 +16,7 @@ public static class CharacterAnimationAutoSetup
         public int AP;
         public Vector2 ColliderSize;
         public Vector2 ColliderOffset;
+        public bool IsEnemy;
     }
 
     private static readonly CharacterConfig[] Characters = new CharacterConfig[]
@@ -63,6 +64,41 @@ public static class CharacterAnimationAutoSetup
             AP = 3,
             ColliderSize = new Vector2(1.1f, 1.5f),
             ColliderOffset = new Vector2(0f, 0.75f)
+        },
+        new CharacterConfig
+        {
+            Key = "Sniper",
+            DisplayName = "Xạ Thủ Tinh Anh (Sniper)",
+            BaseHP = 700,
+            BaseATK = 140,
+            BaseDEF = 10,
+            AP = 1,
+            ColliderSize = new Vector2(1.1f, 1.6f),
+            ColliderOffset = new Vector2(0f, 0.8f)
+        },
+        new CharacterConfig
+        {
+            Key = "Goblin",
+            DisplayName = "Yêu Tinh (Goblin)",
+            BaseHP = 150,
+            BaseATK = 40,
+            BaseDEF = 10,
+            AP = 1,
+            ColliderSize = new Vector2(1.0f, 1.4f),
+            ColliderOffset = new Vector2(0f, 0.7f),
+            IsEnemy = true
+        },
+        new CharacterConfig
+        {
+            Key = "GoblinKing",
+            DisplayName = "Vua Yêu Tinh (Goblin King)",
+            BaseHP = 1200,
+            BaseATK = 60,
+            BaseDEF = 30,
+            AP = 2,
+            ColliderSize = new Vector2(1.5f, 2.0f),
+            ColliderOffset = new Vector2(0f, 1.0f),
+            IsEnemy = true
         }
     };
 
@@ -80,6 +116,7 @@ public static class CharacterAnimationAutoSetup
         EnsureFolder("Assets", "Animations");
         EnsureFolder("Assets", "ScriptableObjects");
         EnsureFolder(animsBaseFolder, "Heroes");
+        EnsureFolder(animsBaseFolder, "Enemies");
 
         foreach (var config in Characters)
         {
@@ -88,12 +125,12 @@ public static class CharacterAnimationAutoSetup
 
         AssetDatabase.SaveAssets();
         AssetDatabase.Refresh();
-        Debug.Log("[AutoSetup] ĐÃ HOÀN TẤT toàn bộ 4 nhân vật, animations và prefabs!");
+        Debug.Log("[AutoSetup] ĐÃ HOÀN TẤT toàn bộ nhân vật, quái vật, animations và prefabs!");
     }
 
     private static void BuildCharacter(CharacterConfig config, string prefabsFolder)
     {
-        string spriteDir = $"Assets/Sprites/Heroes/{config.Key}";
+        string spriteDir = config.IsEnemy ? $"Assets/Sprites/Enemies/{config.Key}" : $"Assets/Sprites/Heroes/{config.Key}";
         if (!Directory.Exists(spriteDir))
         {
             Debug.LogWarning($"[AutoSetup] Không tìm thấy thư mục: {spriteDir}");
@@ -202,8 +239,9 @@ public static class CharacterAnimationAutoSetup
         }
 
         // 3. Tạo thư mục Animations
-        string charAnimFolder = $"Assets/Animations/Heroes/{config.Key}";
-        EnsureFolder("Assets/Animations/Heroes", config.Key);
+        string animBase = config.IsEnemy ? "Assets/Animations/Enemies" : "Assets/Animations/Heroes";
+        string charAnimFolder = $"{animBase}/{config.Key}";
+        EnsureFolder(animBase, config.Key);
 
         EditorCurveBinding binding = new EditorCurveBinding
         {
@@ -280,7 +318,10 @@ public static class CharacterAnimationAutoSetup
         GameObject go = new GameObject(config.Key);
         
         var sr = go.AddComponent<SpriteRenderer>();
-        sr.sprite = sprites[0];
+        Sprite defaultVisual = LoadSpriteSafe($"{spriteDir}/{config.Key}_FullBody.png")
+                               ?? LoadSpriteSafe($"{spriteDir}/{config.Key}_Portrait.png")
+                               ?? (sprites.Count > 0 ? sprites[0] : null);
+        sr.sprite = defaultVisual;
         sr.sortingOrder = 5;
 
         var anim = go.AddComponent<Animator>();
@@ -300,13 +341,51 @@ public static class CharacterAnimationAutoSetup
         unit.CurrentATK = config.BaseATK;
         unit.CurrentDEF = config.BaseDEF;
         unit.APContribution = config.AP;
-        unit.IsPlayerSide = true;
+        unit.IsPlayerSide = !config.IsEnemy;
 
         go.AddComponent<StatusEffectController>();
 
         if (config.Key == "Paladin")
         {
             go.AddComponent<HeroPaladin>();
+        }
+        else if (config.Key == "Sniper")
+        {
+            go.AddComponent<HeroSniper>();
+        }
+        else if (config.Key == "Goblin")
+        {
+            go.AddComponent<GoblinEnemyAI>();
+        }
+        else if (config.Key == "GoblinKing")
+        {
+            go.AddComponent<GoblinKingBossAI>();
+        }
+
+        if (config.IsEnemy)
+        {
+            string enemyStatsPath = $"Assets/ScriptableObjects/Enemies/{config.Key}_Stats.asset";
+            EnemyStats enemyStats = AssetDatabase.LoadAssetAtPath<EnemyStats>(enemyStatsPath);
+            if (enemyStats != null)
+            {
+                enemyStats.Portrait = LoadSpriteSafe($"{spriteDir}/{config.Key}_Portrait.png");
+                enemyStats.FullBody = LoadSpriteSafe($"{spriteDir}/{config.Key}_FullBody.png")
+                                      ?? enemyStats.Portrait
+                                      ?? (sprites.Count > 0 ? sprites[0] : null);
+                string prefabPath = $"{prefabsFolder}/{config.Key}.prefab";
+                GameObject savedPrefab = PrefabUtility.SaveAsPrefabAsset(go, prefabPath);
+                enemyStats.EnemyPrefab = savedPrefab;
+                EditorUtility.SetDirty(enemyStats);
+            }
+            else
+            {
+                string prefabPath = $"{prefabsFolder}/{config.Key}.prefab";
+                PrefabUtility.SaveAsPrefabAsset(go, prefabPath);
+            }
+
+            GameObject.DestroyImmediate(go);
+            Debug.Log($"[AutoSetup] Đã hoàn tất quái vật: {config.Key}");
+            return;
         }
 
         // Cập nhật hoặc tạo CharacterStats ScriptableObject
@@ -324,19 +403,19 @@ public static class CharacterAnimationAutoSetup
         statsAsset.BaseATK = config.BaseATK;
         statsAsset.BaseDEF = config.BaseDEF;
         statsAsset.APContribution = config.AP;
-        statsAsset.Portrait = AssetDatabase.LoadAssetAtPath<Sprite>($"{spriteDir}/{config.Key}_Portrait.png");
-        statsAsset.FullBody = AssetDatabase.LoadAssetAtPath<Sprite>($"{spriteDir}/{config.Key}_FullBody.png");
+        statsAsset.Portrait = LoadSpriteSafe($"{spriteDir}/{config.Key}_Portrait.png");
+        statsAsset.FullBody = LoadSpriteSafe($"{spriteDir}/{config.Key}_FullBody.png");
         EditorUtility.SetDirty(statsAsset);
 
         unit.CharacterData = statsAsset;
 
-        string prefabPath = $"{prefabsFolder}/{config.Key}.prefab";
-        GameObject savedPrefab = PrefabUtility.SaveAsPrefabAsset(go, prefabPath);
-        statsAsset.CharacterPrefab = savedPrefab;
+        string heroPrefabPath = $"{prefabsFolder}/{config.Key}.prefab";
+        GameObject savedHeroPrefab = PrefabUtility.SaveAsPrefabAsset(go, heroPrefabPath);
+        statsAsset.CharacterPrefab = savedHeroPrefab;
         EditorUtility.SetDirty(statsAsset);
         GameObject.DestroyImmediate(go);
 
-        Debug.Log($"[AutoSetup] Đã hoàn tất nhân vật: {config.Key} -> Prefab: {prefabPath}");
+        Debug.Log($"[AutoSetup] Đã hoàn tất nhân vật: {config.Key} -> Prefab: {heroPrefabPath}");
     }
 
     private static void EnsureFolder(string parent, string child)
@@ -346,5 +425,22 @@ public static class CharacterAnimationAutoSetup
         {
             AssetDatabase.CreateFolder(parent, child);
         }
+    }
+
+    private static Sprite LoadSpriteSafe(string path)
+    {
+        if (string.IsNullOrEmpty(path)) return null;
+        Sprite sp = AssetDatabase.LoadAssetAtPath<Sprite>(path);
+        if (sp != null) return sp;
+
+        UnityEngine.Object[] assets = AssetDatabase.LoadAllAssetsAtPath(path);
+        if (assets != null)
+        {
+            foreach (var a in assets)
+            {
+                if (a is Sprite sprite) return sprite;
+            }
+        }
+        return null;
     }
 }

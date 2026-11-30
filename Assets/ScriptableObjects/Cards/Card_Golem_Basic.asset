@@ -16,6 +16,7 @@ MonoBehaviour:
   CardName: "C\xFA \u0110\u1EA5m \u0110\u1ECBa Ch\u1EA5n"
   CardType: 0
   TargetRange: 0
+  CardArtwork: {fileID: 21300000, guid: ab59eb91bb167d74ea49dbdccccd4abe, type: 3}
   CardCost: 2
   Cooldown: 0
   CurrentCooldown: 0

@@ -52,6 +52,7 @@ namespace Antigravity.UI
         {
             public Button CardButton;
             public Image BackgroundImage;
+            public Image ArtworkImage;
             public Image BorderHighlightImage;
             public Text HeaderTagText;
             public Text CostText;
@@ -425,8 +426,11 @@ namespace Antigravity.UI
                 if (FallbackGoblinStats != null)
                 {
                     SpawnEnemyUnit(FallbackGoblinStats, (int)GridRow.Frontline, 0, 1);
-                    SpawnEnemyUnit(FallbackGoblinStats, (int)GridRow.Frontline, 1, 2);
-                    SpawnEnemyUnit(FallbackGoblinStats, (int)GridRow.Frontline, 2, 3);
+                    SpawnEnemyUnit(FallbackGoblinStats, (int)GridRow.Frontline, 2, 2);
+                }
+                if (FallbackGoblinKingStats != null)
+                {
+                    SpawnEnemyUnit(FallbackGoblinKingStats, (int)GridRow.Backline, 1, 3);
                 }
             }
 
@@ -515,21 +519,29 @@ namespace Antigravity.UI
 
         private BattleUnit SpawnEnemyUnit(EnemyStats stats, int row, int col, int index)
         {
-            GameObject go = new GameObject($"Enemy_{stats.EnemyName}_{index}");
+            GameObject go = stats.EnemyPrefab != null
+                ? Instantiate(stats.EnemyPrefab, unitsRoot)
+                : new GameObject($"Enemy_{stats.EnemyName}_{index}");
             go.transform.SetParent(unitsRoot, false);
+            go.name = $"Enemy_{stats.EnemyName}_{index}";
 
-            BattleUnit unit = go.AddComponent<BattleUnit>();
+            DisableWorldSpriteRenderers(go);
+
+            BattleUnit unit = go.GetComponent<BattleUnit>();
+            if (unit == null) unit = go.AddComponent<BattleUnit>();
             unit.Initialize(stats, false);
             if (!stats.IsBoss && index > 1)
             {
                 unit.UnitName = $"{stats.EnemyName} #{index}";
             }
 
-            StatusEffectController status = go.AddComponent<StatusEffectController>();
+            StatusEffectController status = go.GetComponent<StatusEffectController>();
+            if (status == null) status = go.AddComponent<StatusEffectController>();
 
             if (stats.IsBoss)
             {
-                GoblinKingBossAI boss = go.AddComponent<GoblinKingBossAI>();
+                GoblinKingBossAI boss = go.GetComponent<GoblinKingBossAI>();
+                if (boss == null) boss = go.AddComponent<GoblinKingBossAI>();
                 boss.Unit = unit;
                 boss.StatusController = status;
                 boss.Phase = 1;
@@ -543,7 +555,8 @@ namespace Antigravity.UI
             }
             else
             {
-                GoblinEnemyAI goblin = go.AddComponent<GoblinEnemyAI>();
+                GoblinEnemyAI goblin = go.GetComponent<GoblinEnemyAI>();
+                if (goblin == null) goblin = go.AddComponent<GoblinEnemyAI>();
                 goblin.Unit = unit;
                 goblin.StatusController = status;
             }
@@ -1606,7 +1619,7 @@ namespace Antigravity.UI
 
                 if (cell.PortraitImage != null)
                 {
-                    Sprite portrait = unit.CharacterData != null ? unit.CharacterData.Portrait : null;
+                    Sprite portrait = unit.CharacterData != null ? unit.CharacterData.Portrait : (unit.EnemyData != null ? unit.EnemyData.Portrait : null);
                     cell.PortraitImage.sprite = portrait;
                     cell.PortraitImage.color = portrait != null
                         ? Color.white
@@ -1821,6 +1834,17 @@ namespace Antigravity.UI
                     slot.DescriptionText.text = !string.IsNullOrEmpty(card.Description)
                         ? card.Description
                         : BuildCardShortStatLine(card);
+                }
+
+                if (slot.ArtworkImage != null)
+                {
+                    bool hasArt = card != null && card.CardArtwork != null;
+                    slot.ArtworkImage.gameObject.SetActive(hasArt);
+                    if (hasArt)
+                    {
+                        slot.ArtworkImage.sprite = card.CardArtwork;
+                        slot.ArtworkImage.preserveAspect = true;
+                    }
                 }
 
                 string overlayReason = GetCardLockOverlayReason(slot);

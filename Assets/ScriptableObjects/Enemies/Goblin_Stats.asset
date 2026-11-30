@@ -15,6 +15,9 @@ MonoBehaviour:
   EnemyID: ENEMY_GOBLIN
   EnemyName: Goblin
   IsBoss: 0
+  Portrait: {fileID: 21300000, guid: 5bf25079241abd84da1c136b0cdd0f6e, type: 3}
+  FullBody: {fileID: 21300000, guid: e63c6ea3d4a8f0f4680385823cde7e11, type: 3}
+  EnemyPrefab: {fileID: 4273418317311345362, guid: 518ac0219ecdf3b4597e39eac217d318, type: 3}
   BaseHP: 150
   MaxHealthBars: 1
   BaseATK: 40

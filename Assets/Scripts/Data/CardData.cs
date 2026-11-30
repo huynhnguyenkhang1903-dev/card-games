@@ -8,6 +8,7 @@ public class CardData : ScriptableObject
     public string CardName;
     public CardType CardType;
     public TargetRange TargetRange;
+    public Sprite CardArtwork;
 
     [Header("Cost & Cooldown")]
     public int CardCost;

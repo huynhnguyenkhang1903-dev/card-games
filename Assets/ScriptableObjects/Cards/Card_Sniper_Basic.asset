@@ -16,6 +16,7 @@ MonoBehaviour:
   CardName: "M\u0169i T\xEAn Gi\xF3"
   CardType: 0
   TargetRange: 0
+  CardArtwork: {fileID: 21300000, guid: 2f94adde16195774fb33cebe48693e26, type: 3}
   CardCost: 2
   Cooldown: 0
   CurrentCooldown: 0

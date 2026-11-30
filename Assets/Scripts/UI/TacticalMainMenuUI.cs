@@ -122,6 +122,24 @@ namespace Antigravity.UI
         public Text HeroDetailPassiveDescText;
         public HeroSkillCardSlot[] HeroSkillSlots = new HeroSkillCardSlot[3];
 
+        [Header("Hero Selling (Shop / Roster Feature)")]
+        public Button SellHeroButton;
+        public Text SellHeroButtonLabel;
+        public Text SellHeroFeedbackText;
+
+        [Header("Currencies & Rewards")]
+        public Text GoldText;
+        public Text DiamondText;
+        public int PlayerGold = 2480;
+        public int PlayerDiamonds = 360;
+
+        [Header("Lucky Wheel & Rewarded Ads")]
+        public Button OpenWheelButton;
+        public LuckyWheelManager LuckyWheel;
+        public Button WatchAdButton;
+        public RewardedAdManager RewardedAd;
+        public LobbyMotionEffects MotionEffects;
+
         [Header("Card Library Modal (19 Thẻ)")]
         public GameObject CardLibraryModal;
         public Button CardLibraryCloseButton;
@@ -249,6 +267,89 @@ namespace Antigravity.UI
                     tab.TabButton.onClick.RemoveAllListeners();
                     tab.TabButton.onClick.AddListener(() => ApplyCardFilter(filterKey));
                 }
+            }
+
+            UpdateCurrencyUI();
+
+            if (SellHeroButton != null)
+            {
+                SellHeroButton.onClick.RemoveAllListeners();
+                SellHeroButton.onClick.AddListener(OnSellSelectedHeroClicked);
+            }
+
+            if (LuckyWheel != null)
+            {
+                LuckyWheel.Initialize(AddCurrency);
+            }
+
+            if (OpenWheelButton != null)
+            {
+                OpenWheelButton.onClick.RemoveAllListeners();
+                OpenWheelButton.onClick.AddListener(() =>
+                {
+                    if (LuckyWheel != null) LuckyWheel.OpenWheel();
+                });
+            }
+
+            if (RewardedAd != null)
+            {
+                RewardedAd.Initialize(AddCurrency);
+            }
+
+            if (WatchAdButton != null && RewardedAd != null)
+            {
+                WatchAdButton.onClick.RemoveAllListeners();
+                WatchAdButton.onClick.AddListener(RewardedAd.OnWatchAdClicked);
+            }
+        }
+
+        public void AddCurrency(int gold, int diamonds)
+        {
+            PlayerGold = Mathf.Max(0, PlayerGold + gold);
+            PlayerDiamonds = Mathf.Max(0, PlayerDiamonds + diamonds);
+            UpdateCurrencyUI();
+        }
+
+        public void UpdateCurrencyUI()
+        {
+            if (GoldText != null) GoldText.text = $"🪙 {PlayerGold:N0}";
+            if (DiamondText != null) DiamondText.text = $"💎 {PlayerDiamonds:N0}";
+        }
+
+        public void OnSellSelectedHeroClicked()
+        {
+            if (OwnedHeroes == null || OwnedHeroes.Count <= 1)
+            {
+                if (SellHeroFeedbackText != null)
+                {
+                    SellHeroFeedbackText.gameObject.SetActive(true);
+                    SellHeroFeedbackText.color = new Color(1f, 0.45f, 0.45f);
+                    SellHeroFeedbackText.text = "Cần giữ lại ít nhất 1 Tướng để tham chiến!";
+                }
+                return;
+            }
+
+            if (selectedHeroIndex < 0 || selectedHeroIndex >= OwnedHeroes.Count) return;
+
+            CharacterStats heroToSell = OwnedHeroes[selectedHeroIndex];
+            if (heroToSell == null) return;
+
+            int refundGold = 350;
+            string heroName = heroToSell.CharacterName;
+            OwnedHeroes.RemoveAt(selectedHeroIndex);
+            AddCurrency(refundGold, 0);
+
+            selectedHeroIndex = Mathf.Clamp(selectedHeroIndex, 0, OwnedHeroes.Count - 1);
+            RefreshHeroRosterList();
+            SelectHeroAt(selectedHeroIndex);
+            RefreshMainActionCounts();
+            BuildCardCatalog();
+
+            if (SellHeroFeedbackText != null)
+            {
+                SellHeroFeedbackText.gameObject.SetActive(true);
+                SellHeroFeedbackText.color = new Color(0.45f, 1f, 0.55f);
+                SellHeroFeedbackText.text = $"Đã bán {heroName}, thu hồi +{refundGold} Vàng!";
             }
         }
 

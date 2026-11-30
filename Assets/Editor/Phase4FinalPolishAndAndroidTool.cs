@@ -901,6 +901,12 @@ namespace Antigravity.Editor
             borderImg.raycastTarget = false;
             borderHighlight.SetActive(false);
 
+            GameObject artObj = CreatePanel("ArtworkImage", cardObj.transform, new Color(1f, 1f, 1f, 0.35f));
+            StretchFull(artObj.GetComponent<RectTransform>());
+            Image artImg = artObj.GetComponent<Image>();
+            artImg.raycastTarget = false;
+            artObj.SetActive(false);
+
             Text headerTag;
             Text costText;
             Text cooldownText = null;
@@ -972,6 +978,7 @@ namespace Antigravity.Editor
             {
                 CardButton = btn,
                 BackgroundImage = bgImg,
+                ArtworkImage = artImg,
                 BorderHighlightImage = borderImg,
                 HeaderTagText = headerTag,
                 CostText = costText,
