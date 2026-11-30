@@ -21,8 +21,8 @@ public static class GameBalanceConfig
     public const int GOBLIN_KING_DEBUFFED_DEF = BossPhase1DEF;
 
     // US-070: Cấu hình Player Settings và Build Android APK
-    public const string APP_NAME = "Antigravity - Grid Tactics";
-    public const string PACKAGE_NAME = "com.antigravity.gameunity";
+    public const string APP_NAME = "Aurelia: Sunsworn";
+    public const string PACKAGE_NAME = "com.antigravity.aureliasunsworn";
     public const string VERSION = "1.0.0";
     public const int BUNDLE_VERSION_CODE = 1;
     public const string TARGET_ARCH = "ARM64";

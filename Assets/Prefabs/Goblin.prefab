@@ -92,7 +92,7 @@ SpriteRenderer:
   m_FlipX: 0
   m_FlipY: 0
   m_DrawMode: 0
-  m_Size: {x: 2, y: 2}
+  m_Size: {x: 2.56, y: 2.56}
   m_AdaptiveModeThreshold: 0.5
   m_SpriteTileMode: 0
   m_WasSpriteAssigned: 1
@@ -198,19 +198,19 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::BattleUnit
   UnitName: "Y\xEAu Tinh (Goblin)"
   CharacterData: {fileID: 0}
-  EnemyData: {fileID: 0}
+  EnemyData: {fileID: 11400000, guid: c78278102868edc4591546eb5e3cde48, type: 2}
   IsPlayerSide: 0
   Row: 0
   Column: 0
   HasTaunt: 0
   IsRooted: 0
-  IgnoreFrontlineLock: 0
+  IgnoreFrontlineLock: 1
   MaxHP: 150
   currentHP: 150
   currentShield: 0
   CurrentATK: 40
   CurrentDEF: 10
-  APContribution: 1
+  APContribution: 0
 --- !u!114 &2857850245714116398
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -235,6 +235,6 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 284630fcaff549d18511c2e1c8b094aa, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::GoblinEnemyAI
-  Unit: {fileID: 0}
-  StatusController: {fileID: 0}
-  UnitAnimator: {fileID: 0}
+  Unit: {fileID: 7856551535065800233}
+  StatusController: {fileID: 2857850245714116398}
+  UnitAnimator: {fileID: 2434628930273801075}

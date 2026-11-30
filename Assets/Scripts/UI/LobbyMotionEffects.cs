@@ -40,6 +40,8 @@ namespace Antigravity.UI
         private Vector3 heroInitialScale = Vector3.one;
         private Vector2 bgInitialPos;
         private List<MoteData> activeMotes = new List<MoteData>();
+        private Texture2D moteGlowTexture;
+        private Sprite moteGlowSprite;
 
         private class MoteData
         {
@@ -139,15 +141,73 @@ namespace Antigravity.UI
             }
         }
 
+        private void OnDestroy()
+        {
+            if (moteGlowSprite != null)
+            {
+                Destroy(moteGlowSprite);
+                moteGlowSprite = null;
+            }
+            if (moteGlowTexture != null)
+            {
+                Destroy(moteGlowTexture);
+                moteGlowTexture = null;
+            }
+        }
+
+        private void EnsureMoteGlowSprite()
+        {
+            if (moteGlowSprite != null) return;
+
+            const int size = 32;
+            moteGlowTexture = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            {
+                name = "LobbyMoteGlowTex",
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear,
+                hideFlags = HideFlags.DontSave
+            };
+
+            Color[] pixels = new Color[size * size];
+            Vector2 center = new Vector2((size - 1) * 0.5f, (size - 1) * 0.5f);
+            float radius = size * 0.5f;
+
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float dist = Vector2.Distance(new Vector2(x, y), center) / radius;
+                    float falloff = Mathf.Clamp01(1f - dist);
+                    float softAlpha = falloff * falloff * (3f - 2f * falloff);
+                    pixels[y * size + x] = new Color(1f, 1f, 1f, softAlpha);
+                }
+            }
+
+            moteGlowTexture.SetPixels(pixels);
+            moteGlowTexture.Apply(false, false);
+
+            moteGlowSprite = Sprite.Create(
+                moteGlowTexture,
+                new Rect(0f, 0f, size, size),
+                new Vector2(0.5f, 0.5f),
+                100f);
+            moteGlowSprite.name = "LobbyMoteGlowSprite";
+            moteGlowSprite.hideFlags = HideFlags.DontSave;
+        }
+
         private void SpawnSingleMote(bool randomizeTime)
         {
             if (MotesContainer == null) return;
+
+            EnsureMoteGlowSprite();
 
             GameObject moteObj = new GameObject($"Mote_{activeMotes.Count}", typeof(RectTransform), typeof(Image));
             moteObj.transform.SetParent(MotesContainer, false);
 
             RectTransform rt = moteObj.GetComponent<RectTransform>();
             Image img = moteObj.GetComponent<Image>();
+            img.sprite = moteGlowSprite;
+            img.preserveAspect = true;
             img.raycastTarget = false;
 
             float size = Random.Range(4f, 12f);

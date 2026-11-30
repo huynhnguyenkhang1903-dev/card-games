@@ -267,7 +267,7 @@ namespace Antigravity.UI
             if (currentStageIndex == 0)
             {
                 currentStageName = "Ải 1: Tiền Đồn Goblin";
-                currentEnvName = "Môi trường: Bình nguyên quang đãng";
+                currentEnvName = "Bình nguyên quang đãng";
                 currentEnvDesc = "Không có hiệu ứng môi trường đặc biệt.";
 
                 if (GoblinStats != null)
@@ -280,7 +280,7 @@ namespace Antigravity.UI
             else
             {
                 currentStageName = "Ải 2: Điện Vua Goblin";
-                currentEnvName = "Môi trường: Hầm lửa Rực cháy";
+                currentEnvName = "Hầm lửa Rực cháy";
                 currentEnvDesc = "Cuối lượt gắn 1 tầng Thiêu đốt (Burn) ngẫu nhiên lên đơn vị trên sân.";
 
                 if (GoblinStats != null)
@@ -606,7 +606,7 @@ namespace Antigravity.UI
         {
             if (Stage1ButtonBackground != null) Stage1ButtonBackground.color = currentStageIndex == 0 ? stageActiveColor : stageInactiveColor;
             if (Stage2ButtonBackground != null) Stage2ButtonBackground.color = currentStageIndex == 1 ? stageActiveColor : stageInactiveColor;
-            if (EnvironmentNameText != null) EnvironmentNameText.text = currentEnvName;
+            if (EnvironmentNameText != null) EnvironmentNameText.text = $"Môi trường: {currentEnvName}";
             if (EnvironmentDescText != null) EnvironmentDescText.text = currentEnvDesc;
         }
 

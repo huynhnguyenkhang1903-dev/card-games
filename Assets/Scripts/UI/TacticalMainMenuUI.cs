@@ -136,8 +136,10 @@ namespace Antigravity.UI
         [Header("Lucky Wheel & Rewarded Ads")]
         public Button OpenWheelButton;
         public LuckyWheelManager LuckyWheel;
+        public GameObject LuckyWheelModal;
         public Button WatchAdButton;
         public RewardedAdManager RewardedAd;
+        public GameObject RewardedAdModal;
         public LobbyMotionEffects MotionEffects;
 
         [Header("Card Library Modal (19 Thẻ)")]
@@ -165,12 +167,68 @@ namespace Antigravity.UI
 
         private void Start()
         {
+            EnsureFeatureModalReferences();
             LoadAudioPreferences();
             ApplyAudioSettings();
+            SyncShowcaseHeroArtwork();
+            SyncInitialHeroDetailArtwork();
             BuildCardCatalog();
             RefreshMainActionCounts();
             BindListeners();
             CloseAllModals();
+        }
+
+        private void EnsureFeatureModalReferences()
+        {
+            if (LuckyWheel == null)
+            {
+                LuckyWheel = GetComponentInChildren<LuckyWheelManager>(true);
+            }
+            if (LuckyWheelModal == null && LuckyWheel != null)
+            {
+                LuckyWheelModal = LuckyWheel.WheelModalRoot != null ? LuckyWheel.WheelModalRoot : LuckyWheel.gameObject;
+            }
+
+            if (RewardedAd == null)
+            {
+                RewardedAd = GetComponentInChildren<RewardedAdManager>(true);
+            }
+            if (RewardedAdModal == null && RewardedAd != null)
+            {
+                RewardedAdModal = RewardedAd.AdModalRoot != null ? RewardedAd.AdModalRoot : RewardedAd.gameObject;
+            }
+        }
+
+        private void SyncShowcaseHeroArtwork()
+        {
+            if (HeroArtworkImage == null) return;
+
+            Sprite showcaseSprite = null;
+            if (OwnedHeroes != null && OwnedHeroes.Count > 0)
+            {
+                for (int i = 0; i < OwnedHeroes.Count; i++)
+                {
+                    CharacterStats hero = OwnedHeroes[i];
+                    if (hero == null) continue;
+                    showcaseSprite = hero.FullBody != null ? hero.FullBody : hero.Portrait;
+                    if (showcaseSprite != null) break;
+                }
+            }
+
+            if (showcaseSprite != null)
+            {
+                HeroArtworkImage.sprite = showcaseSprite;
+            }
+            HeroArtworkImage.preserveAspect = true;
+            HeroArtworkImage.color = Color.white;
+            HeroArtworkImage.enabled = (HeroArtworkImage.sprite != null);
+        }
+
+        private void SyncInitialHeroDetailArtwork()
+        {
+            if (HeroDetailFullBodyImage == null) return;
+            HeroDetailFullBodyImage.preserveAspect = true;
+            HeroDetailFullBodyImage.enabled = (HeroDetailFullBodyImage.sprite != null);
         }
 
         private void BindListeners()
@@ -269,8 +327,6 @@ namespace Antigravity.UI
                 }
             }
 
-            UpdateCurrencyUI();
-
             if (SellHeroButton != null)
             {
                 SellHeroButton.onClick.RemoveAllListeners();
@@ -279,8 +335,11 @@ namespace Antigravity.UI
 
             if (LuckyWheel != null)
             {
-                LuckyWheel.Initialize(AddCurrency);
+                LuckyWheel.SetMainMenuOwner(this);
+                LuckyWheel.Initialize(AddCurrency, TrySpendGold, () => PlayerGold, () => PlayerDiamonds);
             }
+
+            UpdateCurrencyUI();
 
             if (OpenWheelButton != null)
             {
@@ -293,6 +352,7 @@ namespace Antigravity.UI
 
             if (RewardedAd != null)
             {
+                RewardedAd.SetMainMenuOwner(this);
                 RewardedAd.Initialize(AddCurrency);
             }
 
@@ -301,6 +361,17 @@ namespace Antigravity.UI
                 WatchAdButton.onClick.RemoveAllListeners();
                 WatchAdButton.onClick.AddListener(RewardedAd.OnWatchAdClicked);
             }
+        }
+
+        public bool TrySpendGold(int amount)
+        {
+            if (amount < 0 || PlayerGold < amount)
+            {
+                return false;
+            }
+            PlayerGold -= amount;
+            UpdateCurrencyUI();
+            return true;
         }
 
         public void AddCurrency(int gold, int diamonds)
@@ -312,8 +383,12 @@ namespace Antigravity.UI
 
         public void UpdateCurrencyUI()
         {
-            if (GoldText != null) GoldText.text = $"🪙 {PlayerGold:N0}";
-            if (DiamondText != null) DiamondText.text = $"💎 {PlayerDiamonds:N0}";
+            if (GoldText != null) GoldText.text = $"Vàng: {PlayerGold:N0}";
+            if (DiamondText != null) DiamondText.text = $"Kim Cương: {PlayerDiamonds:N0}";
+            if (LuckyWheel != null)
+            {
+                LuckyWheel.SyncCurrencyDisplay(PlayerGold, PlayerDiamonds);
+            }
         }
 
         public void OnSellSelectedHeroClicked()
@@ -342,6 +417,7 @@ namespace Antigravity.UI
             selectedHeroIndex = Mathf.Clamp(selectedHeroIndex, 0, OwnedHeroes.Count - 1);
             RefreshHeroRosterList();
             SelectHeroAt(selectedHeroIndex);
+            SyncShowcaseHeroArtwork();
             RefreshMainActionCounts();
             BuildCardCatalog();
 
@@ -401,12 +477,12 @@ namespace Antigravity.UI
 
             if (HeroesButtonLabel != null)
             {
-                HeroesButtonLabel.text = $"🛡  TƯỚNG SỞ HỮU ({heroCount})";
+                HeroesButtonLabel.text = $"TƯỚNG SỞ HỮU ({heroCount})";
             }
 
             if (CardLibraryButtonLabel != null)
             {
-                CardLibraryButtonLabel.text = $"🃏  THƯ VIỆN THẺ ({cachedCatalog.Count})";
+                CardLibraryButtonLabel.text = $"THƯ VIỆN THẺ ({cachedCatalog.Count})";
             }
 
             if (CardLibraryTitleText != null)
@@ -417,16 +493,34 @@ namespace Antigravity.UI
 
         public void CloseAllModals()
         {
+            EnsureFeatureModalReferences();
             if (GuideModal != null) GuideModal.SetActive(false);
             if (AudioModal != null) AudioModal.SetActive(false);
             if (HeroesModal != null) HeroesModal.SetActive(false);
             if (CardLibraryModal != null) CardLibraryModal.SetActive(false);
+            if (LuckyWheelModal != null) LuckyWheelModal.SetActive(false);
+
+            if (RewardedAdModal != null)
+            {
+                if (RewardedAdModal.activeSelf && RewardedAd != null)
+                {
+                    RewardedAd.CancelAd();
+                }
+                else
+                {
+                    RewardedAdModal.SetActive(false);
+                }
+            }
         }
 
         private void OpenSingleModal(GameObject modal)
         {
             CloseAllModals();
-            if (modal != null) modal.SetActive(true);
+            if (modal != null)
+            {
+                modal.SetActive(true);
+                modal.transform.SetAsLastSibling();
+            }
         }
 
         public void OnPlayNowClicked()
@@ -520,8 +614,15 @@ namespace Antigravity.UI
 
         public void SelectHeroAt(int index)
         {
-            if (index < 0 || index >= OwnedHeroes.Count || OwnedHeroes[index] == null)
+            if (OwnedHeroes == null || index < 0 || index >= OwnedHeroes.Count || OwnedHeroes[index] == null)
             {
+                if (HeroDetailFullBodyImage != null)
+                {
+                    HeroDetailFullBodyImage.sprite = null;
+                    HeroDetailFullBodyImage.enabled = false;
+                    HeroDetailFullBodyImage.gameObject.SetActive(false);
+                }
+                if (HeroDetailFallbackBox != null) HeroDetailFallbackBox.SetActive(false);
                 return;
             }
 
@@ -534,10 +635,11 @@ namespace Antigravity.UI
 
             if (HeroDetailFullBodyImage != null)
             {
+                HeroDetailFullBodyImage.sprite = showcaseSprite;
+                HeroDetailFullBodyImage.enabled = hasArtwork;
                 HeroDetailFullBodyImage.gameObject.SetActive(hasArtwork);
                 if (hasArtwork)
                 {
-                    HeroDetailFullBodyImage.sprite = showcaseSprite;
                     HeroDetailFullBodyImage.color = Color.white;
                     HeroDetailFullBodyImage.preserveAspect = true;
                 }
@@ -846,7 +948,7 @@ namespace Antigravity.UI
 
             if (MuteToggleLabel != null)
             {
-                MuteToggleLabel.text = isMuted ? "🔇 ĐANG TẮT TIẾNG (Bấm để bật)" : "🔊 ĐANG BẬT TIẾNG (Bấm để tắt)";
+                MuteToggleLabel.text = isMuted ? "[TẮT] ÂM THANH (Bấm để bật)" : "[BẬT] ÂM THANH (Bấm để tắt)";
             }
         }
     }

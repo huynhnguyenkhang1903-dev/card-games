@@ -85,6 +85,7 @@ namespace Antigravity.UI
         public Text TacticalMoveButtonText;
         public Button EndTurnButton;
         public Text EndTurnButtonText;
+        public Button PauseButton;
 
         [Header("Combat Banner & Log")]
         public Text ActionBannerText;
@@ -107,6 +108,15 @@ namespace Antigravity.UI
         public Button ReturnPrepButton;
         public Button ReturnLobbyButton;
 
+        [Header("Pause Modal")]
+        public GameObject PauseModal;
+        public Button PauseResumeButton;
+        public Button PauseRetryButton;
+        public Button PauseReturnPrepButton;
+        public Button PauseReturnLobbyButton;
+        public Button PauseMuteButton;
+        public Text PauseMuteButtonText;
+
         [Header("Direct-Play Fallback Assets")]
         public CharacterStats FallbackPaladinStats;
         public CharacterStats FallbackSniperStats;
@@ -128,11 +138,17 @@ namespace Antigravity.UI
         private readonly List<string> combatLogLines = new List<string>(5);
         private readonly HashSet<BattleUnit> validTargetUnits = new HashSet<BattleUnit>();
 
+        private const string PrefMasterVolumeKey = "Antigravity_MasterVolume";
+        private const string PrefMutedKey = "Antigravity_Muted";
+
         private InteractionMode currentMode = InteractionMode.Idle;
         private BattleUnit selectedHero;
         private CombatCardSlot pendingCardSlot;
         private BattleUnit selectedMoveUnit;
         private bool eventsBound = false;
+        private bool isPaused = false;
+        private float audioMasterVolume = 1.0f;
+        private bool isAudioMuted = false;
 
         private static readonly Color ColorPlayerCellOccupied = new Color(0.11f, 0.21f, 0.34f, 0.96f);
         private static readonly Color ColorEnemyCellOccupied = new Color(0.30f, 0.13f, 0.17f, 0.96f);
@@ -147,17 +163,25 @@ namespace Antigravity.UI
 
         private void Awake()
         {
+            isPaused = false;
             Time.timeScale = 1f;
         }
 
         private void Start()
         {
+            isPaused = false;
             Time.timeScale = 1f;
+            LoadAndApplyAudioPreferences();
             InitializeSlotListeners();
 
             if (ResultModal != null)
             {
                 ResultModal.SetActive(false);
+            }
+
+            if (PauseModal != null)
+            {
+                PauseModal.SetActive(false);
             }
 
             BindStaticAndTurnEvents();
@@ -179,8 +203,19 @@ namespace Antigravity.UI
             RefreshAllUI();
         }
 
+        private void Update()
+        {
+            if (!IsEscapePressedThisFrame()) return;
+            if (TurnManager.Instance != null && TurnManager.Instance.IsBattleEnded) return;
+            if (ResultModal != null && ResultModal.activeSelf) return;
+            if (PauseModal == null) return;
+
+            TogglePause();
+        }
+
         private void OnDestroy()
         {
+            isPaused = false;
             Time.timeScale = 1f;
 
             DamagePipeline.OnDamageCalculated -= HandleDamageCalculated;
@@ -289,31 +324,142 @@ namespace Antigravity.UI
             if (RetryButton != null)
             {
                 RetryButton.onClick.RemoveAllListeners();
-                RetryButton.onClick.AddListener(() =>
-                {
-                    Time.timeScale = 1f;
-                    SceneManager.LoadScene(CombatSceneName);
-                });
+                RetryButton.onClick.AddListener(() => LoadTargetSceneUnpaused(CombatSceneName));
             }
 
             if (ReturnPrepButton != null)
             {
                 ReturnPrepButton.onClick.RemoveAllListeners();
-                ReturnPrepButton.onClick.AddListener(() =>
-                {
-                    Time.timeScale = 1f;
-                    SceneManager.LoadScene(PrepSceneName);
-                });
+                ReturnPrepButton.onClick.AddListener(() => LoadTargetSceneUnpaused(PrepSceneName));
             }
 
             if (ReturnLobbyButton != null)
             {
                 ReturnLobbyButton.onClick.RemoveAllListeners();
-                ReturnLobbyButton.onClick.AddListener(() =>
+                ReturnLobbyButton.onClick.AddListener(() => LoadTargetSceneUnpaused(LobbySceneName));
+            }
+
+            if (PauseButton != null)
+            {
+                PauseButton.onClick.RemoveAllListeners();
+                PauseButton.onClick.AddListener(TogglePause);
+            }
+
+            if (PauseResumeButton != null)
+            {
+                PauseResumeButton.onClick.RemoveAllListeners();
+                PauseResumeButton.onClick.AddListener(() => SetPaused(false));
+            }
+
+            if (PauseRetryButton != null)
+            {
+                PauseRetryButton.onClick.RemoveAllListeners();
+                PauseRetryButton.onClick.AddListener(() => LoadTargetSceneUnpaused(CombatSceneName));
+            }
+
+            if (PauseReturnPrepButton != null)
+            {
+                PauseReturnPrepButton.onClick.RemoveAllListeners();
+                PauseReturnPrepButton.onClick.AddListener(() => LoadTargetSceneUnpaused(PrepSceneName));
+            }
+
+            if (PauseReturnLobbyButton != null)
+            {
+                PauseReturnLobbyButton.onClick.RemoveAllListeners();
+                PauseReturnLobbyButton.onClick.AddListener(() => LoadTargetSceneUnpaused(LobbySceneName));
+            }
+
+            if (PauseMuteButton != null)
+            {
+                PauseMuteButton.onClick.RemoveAllListeners();
+                PauseMuteButton.onClick.AddListener(OnPauseMuteButtonClicked);
+            }
+        }
+
+        private static bool IsEscapePressedThisFrame()
+        {
+#if ENABLE_INPUT_SYSTEM
+            if (UnityEngine.InputSystem.Keyboard.current != null &&
+                UnityEngine.InputSystem.Keyboard.current.escapeKey.wasPressedThisFrame)
+            {
+                return true;
+            }
+#endif
+#if ENABLE_LEGACY_INPUT_MANAGER
+            if (Input.GetKeyDown(KeyCode.Escape))
+            {
+                return true;
+            }
+#endif
+            return false;
+        }
+
+        public void TogglePause()
+        {
+            SetPaused(!isPaused);
+        }
+
+        public void SetPaused(bool paused)
+        {
+            if (paused)
+            {
+                if (TurnManager.Instance != null && TurnManager.Instance.IsBattleEnded) return;
+                if (ResultModal != null && ResultModal.activeSelf) return;
+            }
+
+            isPaused = paused;
+            Time.timeScale = paused ? 0f : 1f;
+
+            if (paused)
+            {
+                CancelPendingSelection(false);
+                UpdatePauseMuteButtonUI();
+            }
+
+            if (PauseModal != null)
+            {
+                PauseModal.SetActive(paused);
+                if (paused)
                 {
-                    Time.timeScale = 1f;
-                    SceneManager.LoadScene(LobbySceneName);
-                });
+                    PauseModal.transform.SetAsLastSibling();
+                }
+            }
+        }
+
+        private void LoadTargetSceneUnpaused(string sceneName)
+        {
+            isPaused = false;
+            Time.timeScale = 1f;
+            if (!string.IsNullOrEmpty(sceneName))
+            {
+                SceneManager.LoadScene(sceneName);
+            }
+        }
+
+        private void LoadAndApplyAudioPreferences()
+        {
+            audioMasterVolume = Mathf.Clamp01(PlayerPrefs.GetFloat(PrefMasterVolumeKey, 1.0f));
+            isAudioMuted = PlayerPrefs.GetInt(PrefMutedKey, 0) == 1;
+            AudioListener.volume = isAudioMuted ? 0f : audioMasterVolume;
+            UpdatePauseMuteButtonUI();
+        }
+
+        private void OnPauseMuteButtonClicked()
+        {
+            isAudioMuted = !isAudioMuted;
+            PlayerPrefs.SetInt(PrefMutedKey, isAudioMuted ? 1 : 0);
+            PlayerPrefs.Save();
+            AudioListener.volume = isAudioMuted ? 0f : audioMasterVolume;
+            UpdatePauseMuteButtonUI();
+        }
+
+        private void UpdatePauseMuteButtonUI()
+        {
+            if (PauseMuteButtonText != null)
+            {
+                PauseMuteButtonText.text = isAudioMuted
+                    ? "ÂM THANH: ĐANG TẮT (Bấm để bật)"
+                    : "ÂM THANH: ĐANG BẬT (Bấm để tắt)";
             }
         }
 
@@ -366,9 +512,12 @@ namespace Antigravity.UI
             string stageTitle = hasSession && !string.IsNullOrEmpty(BattleSessionData.StageName)
                 ? BattleSessionData.StageName
                 : "Ải 1: Tiền Đồn Goblin";
-            string envTitle = hasSession && !string.IsNullOrEmpty(BattleSessionData.EnvironmentEffectName)
-                ? $"Môi trường: {BattleSessionData.EnvironmentEffectName}"
-                : "Môi trường: Bình nguyên quang đãng";
+            string rawEnv = hasSession && !string.IsNullOrEmpty(BattleSessionData.EnvironmentEffectName)
+                ? BattleSessionData.EnvironmentEffectName.Trim()
+                : "Bình nguyên quang đãng";
+            string envTitle = rawEnv.StartsWith("Môi trường:", StringComparison.OrdinalIgnoreCase)
+                ? rawEnv
+                : $"Môi trường: {rawEnv}";
 
             if (StageTitleText != null) StageTitleText.text = stageTitle;
             if (EnvironmentText != null) EnvironmentText.text = envTitle;
@@ -552,6 +701,16 @@ namespace Antigravity.UI
                 boss.DefaultRow = row;
                 boss.DefaultColumn = col;
                 boss.HasRoyalAuthority = false;
+
+                EnemyStats minionStats = ResolveMinionGoblinStats();
+                if (minionStats != null)
+                {
+                    boss.GoblinMinionStats = minionStats;
+                    if (boss.GoblinMinionPrefab == null && minionStats.EnemyPrefab != null)
+                    {
+                        boss.GoblinMinionPrefab = minionStats.EnemyPrefab;
+                    }
+                }
             }
             else
             {
@@ -563,6 +722,23 @@ namespace Antigravity.UI
 
             GridManager.Instance.PlaceUnit(unit, false, row, col);
             return unit;
+        }
+
+        private EnemyStats ResolveMinionGoblinStats()
+        {
+            if (FallbackGoblinStats != null) return FallbackGoblinStats;
+            if (BattleSessionData.EnemySpawns != null)
+            {
+                for (int i = 0; i < BattleSessionData.EnemySpawns.Count; i++)
+                {
+                    EnemyStats candidate = BattleSessionData.EnemySpawns[i].Stats;
+                    if (candidate != null && !candidate.IsBoss)
+                    {
+                        return candidate;
+                    }
+                }
+            }
+            return null;
         }
 
         private static void DisableWorldSpriteRenderers(GameObject root)
@@ -645,6 +821,7 @@ namespace Antigravity.UI
 
         private void OnCardSlotClicked(CombatCardSlot slot)
         {
+            if (isPaused) return;
             if (slot == null || slot.Card == null) return;
             if (TurnManager.Instance == null || !TurnManager.Instance.IsPlayerTurn || TurnManager.Instance.IsEnemyTurnExecuting || TurnManager.Instance.IsBattleEnded)
             {
@@ -729,6 +906,7 @@ namespace Antigravity.UI
 
         private void OnTacticalMoveButtonClicked()
         {
+            if (isPaused) return;
             if (TurnManager.Instance == null || !TurnManager.Instance.IsPlayerTurn || TurnManager.Instance.IsEnemyTurnExecuting || TurnManager.Instance.IsBattleEnded)
             {
                 return;
@@ -751,6 +929,7 @@ namespace Antigravity.UI
 
         private void OnEndTurnButtonClicked()
         {
+            if (isPaused) return;
             if (TurnManager.Instance == null || !TurnManager.Instance.IsPlayerTurn || TurnManager.Instance.IsEnemyTurnExecuting || TurnManager.Instance.IsBattleEnded)
             {
                 return;
@@ -762,6 +941,7 @@ namespace Antigravity.UI
 
         private void OnGridCellClicked(CombatCellSlot cell)
         {
+            if (isPaused) return;
             if (cell == null || TurnManager.Instance == null || !TurnManager.Instance.IsPlayerTurn || TurnManager.Instance.IsEnemyTurnExecuting || TurnManager.Instance.IsBattleEnded)
             {
                 return;
@@ -1359,12 +1539,23 @@ namespace Antigravity.UI
 
         private void HandleBattleEnded(bool playerWon)
         {
+            if (isPaused || (PauseModal != null && PauseModal.activeSelf))
+            {
+                SetPaused(false);
+            }
+            else
+            {
+                isPaused = false;
+                Time.timeScale = 1f;
+            }
+
             selectedHero = null;
             CancelPendingSelection(false);
             RefreshAllUI();
 
             if (ResultModal == null) return;
             ResultModal.SetActive(true);
+            ResultModal.transform.SetAsLastSibling();
 
             int turns = TurnManager.Instance != null ? TurnManager.Instance.TurnCount : 1;
             int aliveHeroes = GridManager.Instance != null ? GridManager.Instance.GetAllLivingUnits(true).Count : 0;
@@ -1536,6 +1727,11 @@ namespace Antigravity.UI
                     TacticalMoveButtonText.text = "HỦY DI CHUYỂN";
                 else
                     TacticalMoveButtonText.text = "DI CHUYỂN (1 AP)";
+            }
+
+            if (PauseButton != null)
+            {
+                PauseButton.interactable = !ended;
             }
         }
 

@@ -27,6 +27,7 @@ public class GoblinKingBossAI : MonoBehaviour
     [Header("Minions Management")]
     public List<BattleUnit> ActiveMinions = new List<BattleUnit>();
     public GameObject GoblinMinionPrefab;
+    public EnemyStats GoblinMinionStats;
 
     private bool hasSummonedPhase1Minions = false;
     private bool eventsBound = false;
@@ -388,8 +389,12 @@ public class GoblinKingBossAI : MonoBehaviour
     private BattleUnit CreateMinionUnit(int index)
     {
         Transform parentTransform = Unit != null ? Unit.transform.parent : null;
-        GameObject obj = GoblinMinionPrefab != null
-            ? Instantiate(GoblinMinionPrefab, parentTransform)
+        GameObject prefabToUse = GoblinMinionPrefab != null
+            ? GoblinMinionPrefab
+            : (GoblinMinionStats != null ? GoblinMinionStats.EnemyPrefab : null);
+
+        GameObject obj = prefabToUse != null
+            ? Instantiate(prefabToUse, parentTransform)
             : new GameObject($"Goblin_Minion_P{CurrentPhase}_{index}");
 
         if (parentTransform != null)
@@ -414,7 +419,14 @@ public class GoblinKingBossAI : MonoBehaviour
 
         minionAI.Unit = minion;
         minionAI.StatusController = minionStatus;
-        minionAI.SetupGoblin();
+        if (GoblinMinionStats != null)
+        {
+            minion.Initialize(GoblinMinionStats, false);
+        }
+        else
+        {
+            minionAI.SetupGoblin();
+        }
         minion.UnitName = $"Đệ Goblin #{index}";
         return minion;
     }

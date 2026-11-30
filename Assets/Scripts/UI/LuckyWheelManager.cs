@@ -61,11 +61,33 @@ namespace Antigravity.UI
         };
 
         private bool isSpinning = false;
+        private TacticalMainMenuUI ownerMenu;
         private Action<int, int> onRewardGrantedCallback;
+        private Func<int, bool> trySpendGoldCallback;
+        private Func<int> getGoldBalanceCallback;
+        private Func<int> getGemBalanceCallback;
 
-        public void Initialize(Action<int, int> onRewardGranted)
+        public void SetMainMenuOwner(TacticalMainMenuUI menu)
+        {
+            ownerMenu = menu;
+        }
+
+        private void OnDisable()
+        {
+            StopAllCoroutines();
+            isSpinning = false;
+        }
+
+        public void Initialize(
+            Action<int, int> onRewardGranted,
+            Func<int, bool> trySpendGold = null,
+            Func<int> getGoldBalance = null,
+            Func<int> getGemBalance = null)
         {
             onRewardGrantedCallback = onRewardGranted;
+            trySpendGoldCallback = trySpendGold;
+            getGoldBalanceCallback = getGoldBalance;
+            getGemBalanceCallback = getGemBalance;
 
             if (SpinButton != null)
             {
@@ -89,13 +111,23 @@ namespace Antigravity.UI
             }
 
             if (ResultPopupRoot != null) ResultPopupRoot.SetActive(false);
+            RefreshBalanceFromCallbacks();
             UpdateSpinButtonState();
         }
 
         public void OpenWheel()
         {
-            if (WheelModalRoot != null) WheelModalRoot.SetActive(true);
+            TacticalMainMenuUI menu = ownerMenu != null ? ownerMenu : FindAnyObjectByType<TacticalMainMenuUI>();
+            if (menu != null)
+            {
+                menu.CloseAllModals();
+            }
+
+            GameObject modalRoot = WheelModalRoot != null ? WheelModalRoot : gameObject;
+            modalRoot.SetActive(true);
+            modalRoot.transform.SetAsLastSibling();
             if (ResultPopupRoot != null) ResultPopupRoot.SetActive(false);
+            RefreshBalanceFromCallbacks();
             UpdateSpinButtonState();
         }
 
@@ -105,21 +137,53 @@ namespace Antigravity.UI
             if (WheelModalRoot != null) WheelModalRoot.SetActive(false);
         }
 
+        public void SyncCurrencyDisplay(int gold, int gems)
+        {
+            if (GoldBalanceText != null)
+            {
+                GoldBalanceText.text = $"Vàng: {gold:N0}";
+            }
+            if (GemBalanceText != null)
+            {
+                GemBalanceText.text = $"Kim Cương: {gems:N0}";
+            }
+        }
+
+        private void RefreshBalanceFromCallbacks()
+        {
+            if (getGoldBalanceCallback != null || getGemBalanceCallback != null)
+            {
+                int gold = getGoldBalanceCallback != null ? getGoldBalanceCallback() : 0;
+                int gems = getGemBalanceCallback != null ? getGemBalanceCallback() : 0;
+                SyncCurrencyDisplay(gold, gems);
+            }
+        }
+
         public void OnSpinClicked()
         {
             if (isSpinning) return;
 
             bool isFree = FreeSpinsAvailable > 0;
-            if (!isFree)
-            {
-                // check gold in TacticalMainMenuUI if needed
-            }
-
             if (isFree)
             {
                 FreeSpinsAvailable--;
             }
+            else
+            {
+                int currentGold = getGoldBalanceCallback != null ? getGoldBalanceCallback() : 0;
+                if (currentGold < SpinCostGold || trySpendGoldCallback == null || !trySpendGoldCallback(SpinCostGold))
+                {
+                    if (FreeSpinCountText != null)
+                    {
+                        FreeSpinCountText.color = new Color(1f, 0.42f, 0.42f);
+                        FreeSpinCountText.text = $"Không đủ {SpinCostGold} Vàng để quay!";
+                    }
+                    Debug.LogWarning($"[LuckyWheel] Không đủ {SpinCostGold} Vàng để quay (hiện có: {currentGold}).");
+                    return;
+                }
+            }
 
+            RefreshBalanceFromCallbacks();
             UpdateSpinButtonState();
             StartCoroutine(DoSpinWheel());
         }
@@ -175,6 +239,7 @@ namespace Antigravity.UI
             {
                 onRewardGrantedCallback(reward.GoldReward, reward.GemReward);
             }
+            RefreshBalanceFromCallbacks();
 
             // Show Popup
             ShowResultPopup(reward);
@@ -209,6 +274,7 @@ namespace Antigravity.UI
         {
             if (FreeSpinCountText != null)
             {
+                FreeSpinCountText.color = new Color(0.75f, 0.90f, 1f);
                 FreeSpinCountText.text = $"Lượt quay miễn phí: {FreeSpinsAvailable}";
             }
 

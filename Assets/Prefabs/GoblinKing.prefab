@@ -92,7 +92,7 @@ SpriteRenderer:
   m_FlipX: 0
   m_FlipY: 0
   m_DrawMode: 0
-  m_Size: {x: 2.4, y: 2.4}
+  m_Size: {x: 2.56, y: 2.56}
   m_AdaptiveModeThreshold: 0.5
   m_SpriteTileMode: 0
   m_WasSpriteAssigned: 1
@@ -196,21 +196,21 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: f10390d3e1a471d4aae797b12660927c, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::BattleUnit
-  UnitName: "Vua Y\xEAu Tinh (Goblin King)"
+  UnitName: Vua Goblin (Boss)
   CharacterData: {fileID: 0}
-  EnemyData: {fileID: 0}
+  EnemyData: {fileID: 11400000, guid: 158a44907f0c0d24fa724f36f0f24684, type: 2}
   IsPlayerSide: 0
   Row: 0
   Column: 0
   HasTaunt: 0
   IsRooted: 0
   IgnoreFrontlineLock: 0
-  MaxHP: 1200
-  currentHP: 1200
+  MaxHP: 800
+  currentHP: 800
   currentShield: 0
-  CurrentATK: 60
+  CurrentATK: 90
   CurrentDEF: 30
-  APContribution: 2
+  APContribution: 0
 --- !u!114 &2322695819070641514
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -235,16 +235,17 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: c934cbe09e6a4149a66878745ec985a8, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::GoblinKingBossAI
-  Unit: {fileID: 0}
-  StatusController: {fileID: 0}
-  UnitAnimator: {fileID: 0}
+  Unit: {fileID: 7401112079497419771}
+  StatusController: {fileID: 2322695819070641514}
+  UnitAnimator: {fileID: 2844414653678344635}
   Phase: 1
   MaxHealthBars: 2
   Phase1MaxHP: 800
   Phase2MaxHP: 800
-  CurrentBossHP: 0
+  CurrentBossHP: 800
   HasRoyalAuthority: 0
   DefaultRow: 1
   DefaultColumn: 1
   ActiveMinions: []
-  GoblinMinionPrefab: {fileID: 0}
+  GoblinMinionPrefab: {fileID: 4273418317311345362, guid: 518ac0219ecdf3b4597e39eac217d318, type: 3}
+  GoblinMinionStats: {fileID: 11400000, guid: c78278102868edc4591546eb5e3cde48, type: 2}

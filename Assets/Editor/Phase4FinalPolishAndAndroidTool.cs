@@ -78,14 +78,11 @@ namespace Antigravity.Editor
                 floatingPrefab = CreateOrUpdateFloatingTextPrefab(uiFont);
             }
 
-            StatusIconUI statusIconPrefab = AssetDatabase.LoadAssetAtPath<StatusIconUI>(StatusIconPrefabPath);
-            if (statusIconPrefab == null)
-            {
-                statusIconPrefab = CreateOrUpdateStatusIconPrefab(uiFont);
-            }
+            StatusIconUI statusIconPrefab = CreateOrUpdateStatusIconPrefab(uiFont);
+            AssetDatabase.SaveAssets();
 
             RebuildCombatSceneWithPhase4(uiFont, floatingPrefab, statusIconPrefab);
-            Debug.Log("[Phase4Tool] Đã cập nhật nhanh CombatScene.unity: Chọn Tướng phe ta → Hiện 3 Thẻ Lớn!");
+            Debug.Log("[Phase4Tool] Đã cập nhật nhanh CombatScene.unity (StatusIconItem 112x24, Pause UI & Chọn Tướng 3 Thẻ Lớn)!");
         }
 
         [MenuItem("Tools/Antigravity/📦 Build Android APK (Aurelia_Sunsworn.apk)")]
@@ -363,36 +360,49 @@ namespace Antigravity.Editor
 
             GameObject root = new GameObject("StatusIconItem", typeof(RectTransform));
             RectTransform rt = root.GetComponent<RectTransform>();
-            rt.sizeDelta = new Vector2(80f, 22f);
+            rt.sizeDelta = new Vector2(112f, 24f);
 
             Image bg = root.AddComponent<Image>();
             bg.color = new Color(0.2f, 0.3f, 0.45f, 0.96f);
             bg.raycastTarget = false;
 
             LayoutElement le = root.AddComponent<LayoutElement>();
-            le.preferredWidth = 80f;
-            le.preferredHeight = 22f;
-            le.minWidth = 64f;
-            le.minHeight = 20f;
+            le.preferredWidth = 112f;
+            le.preferredHeight = 24f;
+            le.minWidth = 96f;
+            le.minHeight = 22f;
 
             StatusIconUI iconUI = root.AddComponent<StatusIconUI>();
             iconUI.IconImage = bg;
 
-            Text codeTxt = CreateText("CodeText", root.transform, uiFont, "CH", 10, FontStyle.Bold, Color.white, TextAnchor.MiddleLeft);
-            SetRectAnchors(codeTxt.rectTransform, 0.05f, 0f, 0.54f, 1f);
+            Text codeTxt = CreateText("CodeText", root.transform, uiFont, "CH", 11, FontStyle.Bold, Color.white, TextAnchor.MiddleLeft);
+            SetRectAnchors(codeTxt.rectTransform, 0.04f, 0f, 0.50f, 1f);
+            ConfigureBestFitSingleLine(codeTxt, 8, 11);
             iconUI.CodeText = codeTxt;
 
-            Text stackTxt = CreateText("StackText", root.transform, uiFont, "x2", 10, FontStyle.Bold, new Color(1.0f, 0.90f, 0.30f), TextAnchor.MiddleCenter);
-            SetRectAnchors(stackTxt.rectTransform, 0.52f, 0f, 0.74f, 1f);
+            Text stackTxt = CreateText("StackText", root.transform, uiFont, "x2", 11, FontStyle.Bold, new Color(1.0f, 0.90f, 0.30f), TextAnchor.MiddleCenter);
+            SetRectAnchors(stackTxt.rectTransform, 0.51f, 0f, 0.70f, 1f);
+            ConfigureBestFitSingleLine(stackTxt, 8, 11);
             iconUI.StackText = stackTxt;
 
-            Text durTxt = CreateText("DurationText", root.transform, uiFont, "(2L)", 10, FontStyle.Normal, Color.white, TextAnchor.MiddleRight);
-            SetRectAnchors(durTxt.rectTransform, 0.72f, 0f, 0.96f, 1f);
+            Text durTxt = CreateText("DurationText", root.transform, uiFont, "(2L)", 11, FontStyle.Normal, Color.white, TextAnchor.MiddleRight);
+            SetRectAnchors(durTxt.rectTransform, 0.71f, 0f, 0.97f, 1f);
+            ConfigureBestFitSingleLine(durTxt, 8, 11);
             iconUI.DurationText = durTxt;
 
             GameObject saved = PrefabUtility.SaveAsPrefabAsset(root, StatusIconPrefabPath);
             Object.DestroyImmediate(root);
             return saved != null ? saved.GetComponent<StatusIconUI>() : null;
+        }
+
+        private static void ConfigureBestFitSingleLine(Text txt, int minSize, int maxSize)
+        {
+            if (txt == null) return;
+            txt.resizeTextForBestFit = true;
+            txt.resizeTextMinSize = minSize;
+            txt.resizeTextMaxSize = maxSize;
+            txt.horizontalOverflow = HorizontalWrapMode.Wrap;
+            txt.verticalOverflow = VerticalWrapMode.Truncate;
         }
 
         private static void RebuildCombatSceneWithPhase4(Font uiFont, GameObject floatingPrefab, StatusIconUI statusIconPrefab)
@@ -438,12 +448,13 @@ namespace Antigravity.Editor
             BuildBattlefieldPanel(safeRoot.transform, combatUI, uiFont);
             BuildBottomCardDock(safeRoot.transform, combatUI, uiFont);
 
-            // Lớp nổi cho ObjectPool FloatingTextManager (nằm trên Battlefield & Card Dock, dưới ResultModal)
+            // Lớp nổi cho ObjectPool FloatingTextManager (nằm trên Battlefield & Card Dock, dưới ResultModal & PauseModal)
             GameObject floatingLayer = CreateUIObject("FloatingTextLayer", safeRoot.transform);
             RectTransform floatingLayerRt = floatingLayer.GetComponent<RectTransform>();
             StretchFull(floatingLayerRt);
 
             BuildResultModal(safeRoot.transform, combatUI, uiFont);
+            BuildPauseModal(safeRoot.transform, combatUI, uiFont);
             WireFallbackAssets(combatUI);
 
             // Gắn ObjectPool + FloatingTextManager lên FloatingTextSystem
@@ -457,6 +468,7 @@ namespace Antigravity.Editor
             ftMgr.FloatingTextPrefab = floatingPrefab;
             ftMgr.FloatingContainer = floatingLayerRt;
 
+            EditorUtility.SetDirty(combatUI);
             EditorUtility.SetDirty(canvasObj);
             EditorUtility.SetDirty(vfxSystem);
             EditorSceneManager.MarkSceneDirty(scene);
@@ -544,19 +556,22 @@ namespace Antigravity.Editor
             combatUI.EnvironmentText = CreateText("EnvironmentText", topBar.transform, uiFont, "Môi trường: Bình nguyên quang đãng", 14, FontStyle.Normal, new Color(0.66f, 0.78f, 0.94f), TextAnchor.MiddleLeft);
             SetRectAnchors(combatUI.EnvironmentText.rectTransform, 0.01f, 0.06f, 0.32f, 0.48f);
 
-            combatUI.TurnPhaseText = CreateText("TurnPhaseText", topBar.transform, uiFont, "LƯỢT 1 | PHE TA HÀNH ĐỘNG", 20, FontStyle.Bold, Color.white, TextAnchor.MiddleCenter);
-            SetRectAnchors(combatUI.TurnPhaseText.rectTransform, 0.33f, 0.48f, 0.67f, 0.96f);
+            combatUI.TurnPhaseText = CreateText("TurnPhaseText", topBar.transform, uiFont, "LƯỢT 1 | PHE TA HÀNH ĐỘNG", 19, FontStyle.Bold, Color.white, TextAnchor.MiddleCenter);
+            SetRectAnchors(combatUI.TurnPhaseText.rectTransform, 0.33f, 0.48f, 0.63f, 0.96f);
 
-            combatUI.ApValueText = CreateText("ApValueText", topBar.transform, uiFont, "AP: 6 / 6", 22, FontStyle.Bold, new Color(0.42f, 0.90f, 1.0f), TextAnchor.MiddleCenter);
-            SetRectAnchors(combatUI.ApValueText.rectTransform, 0.33f, 0.05f, 0.67f, 0.50f);
+            combatUI.ApValueText = CreateText("ApValueText", topBar.transform, uiFont, "AP: 6 / 6", 21, FontStyle.Bold, new Color(0.42f, 0.90f, 1.0f), TextAnchor.MiddleCenter);
+            SetRectAnchors(combatUI.ApValueText.rectTransform, 0.33f, 0.05f, 0.63f, 0.50f);
 
-            combatUI.TacticalMoveButton = CreateActionButton("TacticalMoveButton", topBar.transform, uiFont, "DI CHUYỂN (1 AP)", 16, new Color(0.12f, 0.36f, 0.47f, 1f), out Text moveTxt);
+            combatUI.TacticalMoveButton = CreateActionButton("TacticalMoveButton", topBar.transform, uiFont, "DI CHUYỂN (1 AP)", 15, new Color(0.12f, 0.36f, 0.47f, 1f), out Text moveTxt);
             combatUI.TacticalMoveButtonText = moveTxt;
-            SetRectAnchors(combatUI.TacticalMoveButton.GetComponent<RectTransform>(), 0.685f, 0.14f, 0.835f, 0.86f);
+            SetRectAnchors(combatUI.TacticalMoveButton.GetComponent<RectTransform>(), 0.64f, 0.14f, 0.77f, 0.86f);
 
-            combatUI.EndTurnButton = CreateActionButton("EndTurnButton", topBar.transform, uiFont, "KẾT THÚC LƯỢT", 17, new Color(0.71f, 0.25f, 0.16f, 1f), out Text endTxt);
+            combatUI.EndTurnButton = CreateActionButton("EndTurnButton", topBar.transform, uiFont, "KẾT THÚC LƯỢT", 15, new Color(0.71f, 0.25f, 0.16f, 1f), out Text endTxt);
             combatUI.EndTurnButtonText = endTxt;
-            SetRectAnchors(combatUI.EndTurnButton.GetComponent<RectTransform>(), 0.845f, 0.14f, 0.99f, 0.86f);
+            SetRectAnchors(combatUI.EndTurnButton.GetComponent<RectTransform>(), 0.78f, 0.14f, 0.90f, 0.86f);
+
+            combatUI.PauseButton = CreateActionButton("PauseButton", topBar.transform, uiFont, "|| TẠM DỪNG", 14, new Color(0.18f, 0.24f, 0.34f, 1f), out _);
+            SetRectAnchors(combatUI.PauseButton.GetComponent<RectTransform>(), 0.91f, 0.14f, 0.99f, 0.86f);
         }
 
         private static void BuildCombatBannerStrip(Transform parent, TacticalCombatUI combatUI, Font uiFont)
@@ -1018,6 +1033,44 @@ namespace Antigravity.Editor
 
             combatUI.ReturnLobbyButton = CreateActionButton("ReturnLobbyButton", card.transform, uiFont, "VỀ SẢNH", 18, new Color(0.28f, 0.33f, 0.41f, 1f), out _);
             SetRectAnchors(combatUI.ReturnLobbyButton.GetComponent<RectTransform>(), 0.66f, 0.09f, 0.94f, 0.26f);
+
+            modal.SetActive(false);
+        }
+
+        private static void BuildPauseModal(Transform parent, TacticalCombatUI combatUI, Font uiFont)
+        {
+            GameObject modal = CreatePanel("PauseModal", parent, new Color(0.02f, 0.03f, 0.06f, 0.88f));
+            StretchFull(modal.GetComponent<RectTransform>());
+            modal.GetComponent<Image>().raycastTarget = true;
+            combatUI.PauseModal = modal;
+
+            GameObject card = CreatePanel("PauseCard", modal.transform, new Color(0.08f, 0.11f, 0.18f, 0.98f));
+            RectTransform cardRt = card.GetComponent<RectTransform>();
+            cardRt.anchorMin = new Vector2(0.5f, 0.5f);
+            cardRt.anchorMax = new Vector2(0.5f, 0.5f);
+            cardRt.sizeDelta = new Vector2(540f, 520f);
+
+            Text title = CreateText("PauseTitleText", card.transform, uiFont, "TẠM DỪNG TRẬN ĐẤU", 28, FontStyle.Bold, new Color(0.96f, 0.82f, 0.32f), TextAnchor.MiddleCenter);
+            SetRectAnchors(title.rectTransform, 0.06f, 0.83f, 0.94f, 0.96f);
+
+            Text subtitle = CreateText("PauseSubtitleText", card.transform, uiFont, "Tiến trình trận đấu hiện tại được giữ nguyên.", 14, FontStyle.Normal, new Color(0.76f, 0.84f, 0.94f), TextAnchor.MiddleCenter);
+            SetRectAnchors(subtitle.rectTransform, 0.06f, 0.74f, 0.94f, 0.83f);
+
+            combatUI.PauseResumeButton = CreateActionButton("PauseResumeButton", card.transform, uiFont, "TIẾP TỤC CHIẾN ĐẤU", 18, new Color(0.14f, 0.48f, 0.92f, 1f), out _);
+            SetRectAnchors(combatUI.PauseResumeButton.GetComponent<RectTransform>(), 0.10f, 0.60f, 0.90f, 0.72f);
+
+            combatUI.PauseMuteButton = CreateActionButton("PauseMuteButton", card.transform, uiFont, "ÂM THANH: BẬT (Bấm để tắt)", 16, new Color(0.16f, 0.32f, 0.46f, 1f), out Text muteTxt);
+            combatUI.PauseMuteButtonText = muteTxt;
+            SetRectAnchors(combatUI.PauseMuteButton.GetComponent<RectTransform>(), 0.10f, 0.46f, 0.90f, 0.58f);
+
+            combatUI.PauseRetryButton = CreateActionButton("PauseRetryButton", card.transform, uiFont, "CHƠI LẠI ẢI NÀY", 17, new Color(0.18f, 0.42f, 0.76f, 1f), out _);
+            SetRectAnchors(combatUI.PauseRetryButton.GetComponent<RectTransform>(), 0.10f, 0.32f, 0.90f, 0.44f);
+
+            combatUI.PauseReturnPrepButton = CreateActionButton("PauseReturnPrepButton", card.transform, uiFont, "VỀ ĐỘI HÌNH", 17, new Color(0.14f, 0.52f, 0.40f, 1f), out _);
+            SetRectAnchors(combatUI.PauseReturnPrepButton.GetComponent<RectTransform>(), 0.10f, 0.18f, 0.90f, 0.30f);
+
+            combatUI.PauseReturnLobbyButton = CreateActionButton("PauseReturnLobbyButton", card.transform, uiFont, "VỀ SẢNH CHÍNH", 17, new Color(0.46f, 0.19f, 0.22f, 1f), out _);
+            SetRectAnchors(combatUI.PauseReturnLobbyButton.GetComponent<RectTransform>(), 0.10f, 0.04f, 0.90f, 0.16f);
 
             modal.SetActive(false);
         }

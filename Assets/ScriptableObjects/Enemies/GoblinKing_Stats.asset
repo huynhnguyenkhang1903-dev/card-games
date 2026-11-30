@@ -16,7 +16,7 @@ MonoBehaviour:
   EnemyName: Vua Goblin (Boss)
   IsBoss: 1
   Portrait: {fileID: 21300000, guid: c8faf6e7bcf21ac47bf0d77610f2af08, type: 3}
-  FullBody: {fileID: 21300000, guid: e4240a38fae407e43ba1502901c8bcf2, type: 3}
+  FullBody: {fileID: 21300000, guid: c8faf6e7bcf21ac47bf0d77610f2af08, type: 3}
   EnemyPrefab: {fileID: 917357721635385674, guid: 802200a8660fb45409e40077d2ee5c45, type: 3}
   BaseHP: 800
   MaxHealthBars: 2

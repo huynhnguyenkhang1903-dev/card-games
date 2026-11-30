@@ -35,7 +35,23 @@ namespace Antigravity.UI
 
         private bool isWatching = false;
         private float cooldownRemaining = 0f;
+        private TacticalMainMenuUI ownerMenu;
         private Action<int, int> onRewardGrantedCallback;
+
+        public void SetMainMenuOwner(TacticalMainMenuUI menu)
+        {
+            ownerMenu = menu;
+        }
+
+        private void OnDisable()
+        {
+            StopAllCoroutines();
+            if (isWatching)
+            {
+                isWatching = false;
+                UpdateLobbyButtonVisual();
+            }
+        }
 
         public void Initialize(Action<int, int> onRewardGranted)
         {
@@ -75,10 +91,7 @@ namespace Antigravity.UI
                 }
                 else
                 {
-                    if (WatchAdLobbyButtonText != null)
-                    {
-                        WatchAdLobbyButtonText.text = $"📺 QUẢNG CÁO ({Mathf.CeilToInt(cooldownRemaining)}s)";
-                    }
+                    UpdateLobbyButtonVisual();
                 }
             }
         }
@@ -91,8 +104,17 @@ namespace Antigravity.UI
 
         private IEnumerator PlaySimulatedAd()
         {
+            TacticalMainMenuUI menu = ownerMenu != null ? ownerMenu : FindAnyObjectByType<TacticalMainMenuUI>();
+            if (menu != null)
+            {
+                menu.CloseAllModals();
+            }
+
             isWatching = true;
-            if (AdModalRoot != null) AdModalRoot.SetActive(true);
+            UpdateLobbyButtonVisual();
+            GameObject modalRoot = AdModalRoot != null ? AdModalRoot : gameObject;
+            modalRoot.SetActive(true);
+            modalRoot.transform.SetAsLastSibling();
             if (ClaimRewardButton != null) ClaimRewardButton.gameObject.SetActive(false);
             if (SkipButton != null) SkipButton.gameObject.SetActive(true);
 
@@ -165,8 +187,8 @@ namespace Antigravity.UI
             if (WatchAdLobbyButtonText != null)
             {
                 WatchAdLobbyButtonText.text = cooldownRemaining > 0f
-                    ? $"📺 QUẢNG CÁO ({Mathf.CeilToInt(cooldownRemaining)}s)"
-                    : "📺 QUẢNG CÁO (+500🪙)";
+                    ? $"QUẢNG CÁO ({Mathf.CeilToInt(cooldownRemaining)}s)"
+                    : $"XEM QUẢNG CÁO (+{GoldRewardAmount} Vàng)";
             }
         }
     }
