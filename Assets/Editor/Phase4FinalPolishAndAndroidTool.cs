@@ -1011,28 +1011,48 @@ namespace Antigravity.Editor
         {
             GameObject modal = CreatePanel("ResultModal", parent, new Color(0.02f, 0.03f, 0.06f, 0.86f));
             StretchFull(modal.GetComponent<RectTransform>());
+            modal.GetComponent<Image>().raycastTarget = true;
             combatUI.ResultModal = modal;
 
             GameObject card = CreatePanel("ResultCard", modal.transform, new Color(0.08f, 0.11f, 0.18f, 0.98f));
             RectTransform cardRt = card.GetComponent<RectTransform>();
             cardRt.anchorMin = new Vector2(0.5f, 0.5f);
             cardRt.anchorMax = new Vector2(0.5f, 0.5f);
-            cardRt.sizeDelta = new Vector2(700f, 380f);
+            cardRt.sizeDelta = new Vector2(860f, 430f);
 
             combatUI.ResultTitleText = CreateText("ResultTitleText", card.transform, uiFont, "CHIẾN THẮNG!", 38, FontStyle.Bold, new Color(1.0f, 0.85f, 0.25f), TextAnchor.MiddleCenter);
-            SetRectAnchors(combatUI.ResultTitleText.rectTransform, 0.06f, 0.66f, 0.94f, 0.90f);
+            SetRectAnchors(combatUI.ResultTitleText.rectTransform, 0.05f, 0.72f, 0.95f, 0.93f);
 
-            combatUI.ResultDescText = CreateText("ResultDescText", card.transform, uiFont, "Toàn bộ kẻ địch đã bị tiêu diệt!", 20, FontStyle.Normal, new Color(0.84f, 0.89f, 0.96f), TextAnchor.MiddleCenter);
-            SetRectAnchors(combatUI.ResultDescText.rectTransform, 0.08f, 0.34f, 0.92f, 0.64f);
+            combatUI.ResultDescText = CreateText("ResultDescText", card.transform, uiFont, "Toàn bộ kẻ địch đã bị tiêu diệt!", 19, FontStyle.Normal, new Color(0.84f, 0.89f, 0.96f), TextAnchor.MiddleCenter);
+            SetRectAnchors(combatUI.ResultDescText.rectTransform, 0.06f, 0.34f, 0.94f, 0.70f);
 
-            combatUI.RetryButton = CreateActionButton("RetryButton", card.transform, uiFont, "ĐÁNH LẠI", 18, new Color(0.14f, 0.42f, 0.99f, 1f), out _);
-            SetRectAnchors(combatUI.RetryButton.GetComponent<RectTransform>(), 0.06f, 0.09f, 0.34f, 0.26f);
+            GameObject buttonRow = CreateUIObject("ResultButtonRow", card.transform);
+            RectTransform rowRt = buttonRow.GetComponent<RectTransform>();
+            SetRectAnchors(rowRt, 0.05f, 0.08f, 0.95f, 0.26f);
 
-            combatUI.ReturnPrepButton = CreateActionButton("ReturnPrepButton", card.transform, uiFont, "VỀ ĐỘI HÌNH", 18, new Color(0.12f, 0.56f, 0.43f, 1f), out _);
-            SetRectAnchors(combatUI.ReturnPrepButton.GetComponent<RectTransform>(), 0.36f, 0.09f, 0.64f, 0.26f);
+            HorizontalLayoutGroup rowLayout = buttonRow.AddComponent<HorizontalLayoutGroup>();
+            rowLayout.spacing = 14f;
+            rowLayout.childAlignment = TextAnchor.MiddleCenter;
+            rowLayout.childControlWidth = true;
+            rowLayout.childControlHeight = true;
+            rowLayout.childForceExpandWidth = true;
+            rowLayout.childForceExpandHeight = true;
 
-            combatUI.ReturnLobbyButton = CreateActionButton("ReturnLobbyButton", card.transform, uiFont, "VỀ SẢNH", 18, new Color(0.28f, 0.33f, 0.41f, 1f), out _);
-            SetRectAnchors(combatUI.ReturnLobbyButton.GetComponent<RectTransform>(), 0.66f, 0.09f, 0.94f, 0.26f);
+            Button nextStageButton = CreateActionButton("NextStageButton", buttonRow.transform, uiFont, "SANG ẢI 2", 18, new Color(0.86f, 0.54f, 0.10f, 1f), out _);
+            nextStageButton.gameObject.SetActive(false);
+
+            combatUI.RetryButton = CreateActionButton("RetryButton", buttonRow.transform, uiFont, "ĐÁNH LẠI", 18, new Color(0.14f, 0.42f, 0.99f, 1f), out _);
+            combatUI.ReturnPrepButton = CreateActionButton("ReturnPrepButton", buttonRow.transform, uiFont, "VỀ ĐỘI HÌNH", 18, new Color(0.12f, 0.56f, 0.43f, 1f), out _);
+            combatUI.ReturnLobbyButton = CreateActionButton("ReturnLobbyButton", buttonRow.transform, uiFont, "VỀ SẢNH", 18, new Color(0.28f, 0.33f, 0.41f, 1f), out _);
+
+            SerializedObject combatSo = new SerializedObject(combatUI);
+            combatSo.Update();
+            SerializedProperty nextStageProp = combatSo.FindProperty("NextStageButton");
+            if (nextStageProp != null)
+            {
+                nextStageProp.objectReferenceValue = nextStageButton;
+            }
+            combatSo.ApplyModifiedPropertiesWithoutUndo();
 
             modal.SetActive(false);
         }

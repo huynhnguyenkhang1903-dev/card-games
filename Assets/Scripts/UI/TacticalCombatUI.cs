@@ -42,8 +42,12 @@ namespace Antigravity.UI
 
             [HideInInspector] public Vector2 InitialVisualAnchoredPos;
             [HideInInspector] public bool HasInitialVisualPos;
+            [HideInInspector] public Vector2 DefaultVisualAnchoredPos;
+            [HideInInspector] public bool HasCachedVisualPos;
             [HideInInspector] public Coroutine PopupCoroutine;
             [HideInInspector] public Coroutine LungeCoroutine;
+            [HideInInspector] public Coroutine HitReactionCoroutine;
+            [NonSerialized] public Color HitFlashColor;
             [HideInInspector] public List<StatusIconUI> SpawnedStatusIcons = new List<StatusIconUI>();
         }
 
@@ -104,6 +108,7 @@ namespace Antigravity.UI
         public GameObject ResultModal;
         public Text ResultTitleText;
         public Text ResultDescText;
+        [SerializeField] private Button NextStageButton = null;
         public Button RetryButton;
         public Button ReturnPrepButton;
         public Button ReturnLobbyButton;
@@ -143,12 +148,19 @@ namespace Antigravity.UI
 
         private InteractionMode currentMode = InteractionMode.Idle;
         private BattleUnit selectedHero;
+        private BattleUnit activeActingEnemy;
         private CombatCardSlot pendingCardSlot;
         private BattleUnit selectedMoveUnit;
         private bool eventsBound = false;
+        private bool turnEventsBound = false;
         private bool isPaused = false;
+        private bool isBattleEnding = false;
+        private bool rewardGrantedThisBattle = false;
+        private Coroutine delayedResultCoroutine;
         private float audioMasterVolume = 1.0f;
         private bool isAudioMuted = false;
+
+        private const float ResultModalDelaySeconds = 0.65f;
 
         private static readonly Color ColorPlayerCellOccupied = new Color(0.11f, 0.21f, 0.34f, 0.96f);
         private static readonly Color ColorEnemyCellOccupied = new Color(0.30f, 0.13f, 0.17f, 0.96f);
@@ -156,6 +168,9 @@ namespace Antigravity.UI
         private static readonly Color ColorHighlightAttack = new Color(1.00f, 0.32f, 0.28f, 0.95f);
         private static readonly Color ColorHighlightAlly = new Color(0.24f, 0.88f, 0.56f, 0.95f);
         private static readonly Color ColorHighlightMove = new Color(0.28f, 0.76f, 1.00f, 0.95f);
+        private static readonly Color ColorHighlightEnemyActing = new Color(1.00f, 0.45f, 0.15f, 0.95f);
+        private static readonly Color ColorHitFlashDamage = new Color(1.00f, 0.30f, 0.30f, 1.00f);
+        private static readonly Color ColorHitFlashShield = new Color(0.28f, 0.85f, 1.00f, 1.00f);
         private static readonly Color ColorCardReadyHero = new Color(0.14f, 0.20f, 0.32f, 0.96f);
         private static readonly Color ColorCardReadyTactical = new Color(0.22f, 0.16f, 0.32f, 0.96f);
         private static readonly Color ColorCardDisabled = new Color(0.14f, 0.14f, 0.16f, 0.72f);
@@ -164,12 +179,21 @@ namespace Antigravity.UI
         private void Awake()
         {
             isPaused = false;
+            isBattleEnding = false;
+            rewardGrantedThisBattle = false;
             Time.timeScale = 1f;
         }
 
         private void Start()
         {
+            if (delayedResultCoroutine != null)
+            {
+                StopCoroutine(delayedResultCoroutine);
+                delayedResultCoroutine = null;
+            }
             isPaused = false;
+            isBattleEnding = false;
+            rewardGrantedThisBattle = false;
             Time.timeScale = 1f;
             LoadAndApplyAudioPreferences();
             InitializeSlotListeners();
@@ -177,6 +201,10 @@ namespace Antigravity.UI
             if (ResultModal != null)
             {
                 ResultModal.SetActive(false);
+            }
+            if (NextStageButton != null)
+            {
+                NextStageButton.gameObject.SetActive(false);
             }
 
             if (PauseModal != null)
@@ -206,6 +234,7 @@ namespace Antigravity.UI
         private void Update()
         {
             if (!IsEscapePressedThisFrame()) return;
+            if (isBattleEnding) return;
             if (TurnManager.Instance != null && TurnManager.Instance.IsBattleEnded) return;
             if (ResultModal != null && ResultModal.activeSelf) return;
             if (PauseModal == null) return;
@@ -215,24 +244,41 @@ namespace Antigravity.UI
 
         private void OnDestroy()
         {
+            if (delayedResultCoroutine != null)
+            {
+                StopCoroutine(delayedResultCoroutine);
+                delayedResultCoroutine = null;
+            }
             isPaused = false;
+            isBattleEnding = false;
+            rewardGrantedThisBattle = false;
             Time.timeScale = 1f;
+            activeActingEnemy = null;
 
-            DamagePipeline.OnDamageCalculated -= HandleDamageCalculated;
-            DamagePipeline.OnUnitDeath -= HandleUnitDeath;
-            DamagePipeline.OnCardGrayOutRequired -= HandleCardGrayOutRequired;
+            if (eventsBound)
+            {
+                eventsBound = false;
+                DamagePipeline.OnDamageCalculated -= HandleDamageCalculated;
+                DamagePipeline.OnFloatingTextRequested -= HandleFloatingTextForHitColor;
+                DamagePipeline.OnUnitDeath -= HandleUnitDeath;
+                DamagePipeline.OnCardGrayOutRequired -= HandleCardGrayOutRequired;
+            }
 
             if (FloatingTextManager.Instance != null)
             {
                 FloatingTextManager.Instance.TargetRectResolver = null;
             }
 
-            if (TurnManager.Instance != null)
+            if (turnEventsBound && TurnManager.Instance != null)
             {
                 TurnManager.Instance.OnTurnStateUpdated -= HandleTurnStateUpdated;
                 TurnManager.Instance.OnCombatLog -= HandleCombatLog;
                 TurnManager.Instance.OnBattleEnded -= HandleBattleEnded;
+                TurnManager.Instance.OnEnemyActionPreparing -= HandleEnemyActionPreparing;
+                TurnManager.Instance.OnEnemyActionExecuted -= HandleEnemyActionExecuted;
+                TurnManager.Instance.OnEnemyActionCompleted -= HandleEnemyActionCompleted;
             }
+            turnEventsBound = false;
 
             ClearRuntimeClonedCards();
         }
@@ -252,18 +298,24 @@ namespace Antigravity.UI
 
         private void BindStaticAndTurnEvents()
         {
-            if (eventsBound) return;
-            eventsBound = true;
-
-            DamagePipeline.OnDamageCalculated += HandleDamageCalculated;
-            DamagePipeline.OnUnitDeath += HandleUnitDeath;
-            DamagePipeline.OnCardGrayOutRequired += HandleCardGrayOutRequired;
-
-            if (TurnManager.Instance != null)
+            if (!eventsBound)
             {
+                eventsBound = true;
+                DamagePipeline.OnDamageCalculated += HandleDamageCalculated;
+                DamagePipeline.OnFloatingTextRequested += HandleFloatingTextForHitColor;
+                DamagePipeline.OnUnitDeath += HandleUnitDeath;
+                DamagePipeline.OnCardGrayOutRequired += HandleCardGrayOutRequired;
+            }
+
+            if (!turnEventsBound && TurnManager.Instance != null)
+            {
+                turnEventsBound = true;
                 TurnManager.Instance.OnTurnStateUpdated += HandleTurnStateUpdated;
                 TurnManager.Instance.OnCombatLog += HandleCombatLog;
                 TurnManager.Instance.OnBattleEnded += HandleBattleEnded;
+                TurnManager.Instance.OnEnemyActionPreparing += HandleEnemyActionPreparing;
+                TurnManager.Instance.OnEnemyActionExecuted += HandleEnemyActionExecuted;
+                TurnManager.Instance.OnEnemyActionCompleted += HandleEnemyActionCompleted;
             }
         }
 
@@ -319,6 +371,12 @@ namespace Antigravity.UI
             {
                 EndTurnButton.onClick.RemoveAllListeners();
                 EndTurnButton.onClick.AddListener(OnEndTurnButtonClicked);
+            }
+
+            if (NextStageButton != null)
+            {
+                NextStageButton.onClick.RemoveAllListeners();
+                NextStageButton.onClick.AddListener(OnNextStageClicked);
             }
 
             if (RetryButton != null)
@@ -403,6 +461,7 @@ namespace Antigravity.UI
         {
             if (paused)
             {
+                if (isBattleEnding) return;
                 if (TurnManager.Instance != null && TurnManager.Instance.IsBattleEnded) return;
                 if (ResultModal != null && ResultModal.activeSelf) return;
             }
@@ -428,12 +487,49 @@ namespace Antigravity.UI
 
         private void LoadTargetSceneUnpaused(string sceneName)
         {
+            if (delayedResultCoroutine != null)
+            {
+                StopCoroutine(delayedResultCoroutine);
+                delayedResultCoroutine = null;
+            }
             isPaused = false;
+            isBattleEnding = false;
             Time.timeScale = 1f;
             if (!string.IsNullOrEmpty(sceneName))
             {
                 SceneManager.LoadScene(sceneName);
             }
+        }
+
+        public void OnNextStageClicked()
+        {
+            if (!BattleSessionData.HasValidSetup())
+            {
+                BattleSessionData.ClearPlayerGrid();
+                if (FallbackPaladinStats != null)
+                {
+                    BattleSessionData.PlayerGridStats[(int)GridRow.Frontline, 1] = FallbackPaladinStats;
+                }
+                if (FallbackSniperStats != null)
+                {
+                    BattleSessionData.PlayerGridStats[(int)GridRow.Backline, 1] = FallbackSniperStats;
+                }
+
+                BattleSessionData.SelectedTacticalCards.Clear();
+                if (FallbackTacticalCards != null)
+                {
+                    for (int i = 0; i < FallbackTacticalCards.Count && BattleSessionData.SelectedTacticalCards.Count < BattleSessionData.MaxTacticalCards; i++)
+                    {
+                        if (FallbackTacticalCards[i] != null)
+                        {
+                            BattleSessionData.SelectedTacticalCards.Add(FallbackTacticalCards[i]);
+                        }
+                    }
+                }
+            }
+
+            BattleSessionData.ConfigureStage2ForNextBattle(FallbackGoblinStats, FallbackGoblinKingStats);
+            LoadTargetSceneUnpaused(CombatSceneName);
         }
 
         private void LoadAndApplyAudioPreferences()
@@ -474,10 +570,9 @@ namespace Antigravity.UI
                 cell.Row = i / GridManager.COLS;
                 cell.Column = i % GridManager.COLS;
 
-                if (cell.UnitVisualRoot != null && !cell.HasInitialVisualPos)
+                if (cell.UnitVisualRoot != null)
                 {
-                    cell.InitialVisualAnchoredPos = cell.UnitVisualRoot.anchoredPosition;
-                    cell.HasInitialVisualPos = true;
+                    GetOrCacheVisualOrigin(cell);
                 }
 
                 if (cell.FloatingPopupText != null)
@@ -821,7 +916,7 @@ namespace Antigravity.UI
 
         private void OnCardSlotClicked(CombatCardSlot slot)
         {
-            if (isPaused) return;
+            if (isPaused || isBattleEnding) return;
             if (slot == null || slot.Card == null) return;
             if (TurnManager.Instance == null || !TurnManager.Instance.IsPlayerTurn || TurnManager.Instance.IsEnemyTurnExecuting || TurnManager.Instance.IsBattleEnded)
             {
@@ -906,7 +1001,7 @@ namespace Antigravity.UI
 
         private void OnTacticalMoveButtonClicked()
         {
-            if (isPaused) return;
+            if (isPaused || isBattleEnding) return;
             if (TurnManager.Instance == null || !TurnManager.Instance.IsPlayerTurn || TurnManager.Instance.IsEnemyTurnExecuting || TurnManager.Instance.IsBattleEnded)
             {
                 return;
@@ -929,7 +1024,7 @@ namespace Antigravity.UI
 
         private void OnEndTurnButtonClicked()
         {
-            if (isPaused) return;
+            if (isPaused || isBattleEnding) return;
             if (TurnManager.Instance == null || !TurnManager.Instance.IsPlayerTurn || TurnManager.Instance.IsEnemyTurnExecuting || TurnManager.Instance.IsBattleEnded)
             {
                 return;
@@ -941,7 +1036,7 @@ namespace Antigravity.UI
 
         private void OnGridCellClicked(CombatCellSlot cell)
         {
-            if (isPaused) return;
+            if (isPaused || isBattleEnding) return;
             if (cell == null || TurnManager.Instance == null || !TurnManager.Instance.IsPlayerTurn || TurnManager.Instance.IsEnemyTurnExecuting || TurnManager.Instance.IsBattleEnded)
             {
                 return;
@@ -1479,12 +1574,35 @@ namespace Antigravity.UI
 
         private void HandleTurnStateUpdated()
         {
-            if (TurnManager.Instance != null && !TurnManager.Instance.IsPlayerTurn)
+            TurnManager tm = TurnManager.Instance;
+            if (tm == null || tm.IsPlayerTurn || !tm.IsEnemyTurnExecuting || tm.IsBattleEnded)
+            {
+                activeActingEnemy = null;
+            }
+
+            if (tm != null && !tm.IsPlayerTurn)
             {
                 selectedHero = null;
                 ResetPendingInteractionOnly();
             }
             RefreshAllUI();
+        }
+
+        private void HandleEnemyActionPreparing(BattleUnit enemy)
+        {
+            activeActingEnemy = enemy;
+            RefreshGridSlots(EnemyCells, false);
+        }
+
+        private void HandleEnemyActionExecuted(BattleUnit enemy)
+        {
+            TriggerLungeOnUnit(enemy);
+        }
+
+        private void HandleEnemyActionCompleted()
+        {
+            activeActingEnemy = null;
+            RefreshGridSlots(EnemyCells, false);
         }
 
         private void HandleCombatLog(string message)
@@ -1494,13 +1612,32 @@ namespace Antigravity.UI
             RefreshAllUI();
         }
 
-        private void HandleDamageCalculated(BattleUnit target, int amount, DamagePipeline.DamageType dmgType)
+        private void HandleFloatingTextForHitColor(BattleUnit target, string content, DamagePipeline.FloatingTextKind kind)
         {
             if (target == null) return;
+            if (kind != DamagePipeline.FloatingTextKind.ShieldLoss
+                && kind != DamagePipeline.FloatingTextKind.HPLoss
+                && kind != DamagePipeline.FloatingTextKind.TrueDamage)
+            {
+                return;
+            }
+
+            CombatCellSlot cell = FindCellForUnit(target);
+            if (cell == null) return;
+
+            cell.HitFlashColor = kind == DamagePipeline.FloatingTextKind.ShieldLoss
+                ? ColorHitFlashShield
+                : ColorHitFlashDamage;
+        }
+
+        private void HandleDamageCalculated(BattleUnit target, int amount, DamagePipeline.DamageType dmgType)
+        {
+            if (target == null || amount <= 0) return;
             Color popupColor = dmgType == DamagePipeline.DamageType.TrueDamage
                 ? new Color(0.85f, 0.45f, 1.0f)
                 : new Color(1.0f, 0.35f, 0.30f);
             TriggerPopupOnUnit(target, $"-{amount}", popupColor);
+            TriggerHitReactionOnUnit(target);
             RefreshAllUI();
         }
 
@@ -1509,6 +1646,10 @@ namespace Antigravity.UI
             if (unit != null)
             {
                 AppendCombatLog($"{unit.UnitName} đã bị hạ gục khỏi sân!");
+                if (activeActingEnemy == unit)
+                {
+                    activeActingEnemy = null;
+                }
                 if (validTargetUnits.Contains(unit))
                 {
                     validTargetUnits.Remove(unit);
@@ -1539,6 +1680,14 @@ namespace Antigravity.UI
 
         private void HandleBattleEnded(bool playerWon)
         {
+            if (isBattleEnding)
+            {
+                return;
+            }
+
+            isBattleEnding = true;
+            activeActingEnemy = null;
+
             if (isPaused || (PauseModal != null && PauseModal.activeSelf))
             {
                 SetPaused(false);
@@ -1551,33 +1700,120 @@ namespace Antigravity.UI
 
             selectedHero = null;
             CancelPendingSelection(false);
+
+            int stageIndex = BattleSessionData.StageIndex;
+            int rewardGold = 0;
+            int rewardDiamonds = 0;
+
+            if (playerWon && !rewardGrantedThisBattle)
+            {
+                rewardGrantedThisBattle = true;
+                if (stageIndex == 0)
+                {
+                    rewardGold = 250;
+                    rewardDiamonds = 10;
+                }
+                else
+                {
+                    rewardGold = 600;
+                    rewardDiamonds = 30;
+                }
+
+                PlayerCurrencyStore.AddCurrency(rewardGold, rewardDiamonds);
+                string stageLabel = !string.IsNullOrEmpty(BattleSessionData.StageName)
+                    ? BattleSessionData.StageName
+                    : (stageIndex == 0 ? BattleSessionData.Stage1Name : BattleSessionData.Stage2Name);
+                AppendCombatLog($"Phần thưởng {stageLabel}: +{rewardGold} Vàng, +{rewardDiamonds} Kim Cương!");
+            }
+
+            SetBannerText(playerWon
+                ? "CHIẾN THẮNG! Toàn bộ kẻ địch đã bị tiêu diệt!"
+                : "THẤT BẠI! Toàn bộ đội hình phe ta đã gục ngã...");
             RefreshAllUI();
 
             if (ResultModal == null) return;
+
+            if (delayedResultCoroutine != null)
+            {
+                StopCoroutine(delayedResultCoroutine);
+            }
+            delayedResultCoroutine = StartCoroutine(ShowResultModalAfterDelayCoroutine(playerWon, stageIndex, rewardGold, rewardDiamonds));
+        }
+
+        private IEnumerator ShowResultModalAfterDelayCoroutine(bool playerWon, int stageIndex, int rewardGold, int rewardDiamonds)
+        {
+            yield return new WaitForSecondsRealtime(ResultModalDelaySeconds);
+            delayedResultCoroutine = null;
+
+            if (ResultModal == null) yield break;
+
+            if (PauseModal != null && PauseModal.activeSelf)
+            {
+                PauseModal.SetActive(false);
+            }
+
             ResultModal.SetActive(true);
             ResultModal.transform.SetAsLastSibling();
 
+            if (NextStageButton != null)
+            {
+                NextStageButton.gameObject.SetActive(playerWon && stageIndex == 0);
+            }
+
             int turns = TurnManager.Instance != null ? TurnManager.Instance.TurnCount : 1;
             int aliveHeroes = GridManager.Instance != null ? GridManager.Instance.GetAllLivingUnits(true).Count : 0;
+            string stageName = !string.IsNullOrEmpty(BattleSessionData.StageName)
+                ? BattleSessionData.StageName
+                : (stageIndex == 0 ? BattleSessionData.Stage1Name : BattleSessionData.Stage2Name);
 
             if (ResultTitleText != null)
             {
-                ResultTitleText.text = playerWon ? "CHIẾN THẮNG!" : "THẤT BẠI...";
-                ResultTitleText.color = playerWon ? new Color(1.0f, 0.85f, 0.25f) : new Color(1.0f, 0.38f, 0.38f);
+                if (playerWon)
+                {
+                    ResultTitleText.text = stageIndex == 0 ? "CHIẾN THẮNG ẢI 1!" : "CHIẾN THẮNG HOÀN TẤT!";
+                    ResultTitleText.color = new Color(1.0f, 0.85f, 0.25f);
+                }
+                else
+                {
+                    ResultTitleText.text = "THẤT BẠI...";
+                    ResultTitleText.color = new Color(1.0f, 0.38f, 0.38f);
+                }
             }
 
             if (ResultDescText != null)
             {
-                ResultDescText.text = playerWon
-                    ? $"Toàn bộ kẻ địch đã bị tiêu diệt sau {turns} lượt!\nSố Tướng phe ta còn sống: {aliveHeroes}."
-                    : $"Toàn bộ đội hình phe ta đã gục ngã ở lượt {turns}.\nHãy điều chỉnh đội hình ở màn Chuẩn Bị và thử lại!";
+                if (playerWon)
+                {
+                    if (stageIndex == 0)
+                    {
+                        ResultDescText.text =
+                            $"Đã quét sạch {stageName} sau {turns} lượt | Tướng còn sống: {aliveHeroes}\n" +
+                            $"Phần thưởng: +{rewardGold} Vàng | +{rewardDiamonds} Kim Cương (Hiện có: {PlayerCurrencyStore.LoadGold():N0} Vàng, {PlayerCurrencyStore.LoadDiamonds():N0} KC)\n" +
+                            "Bấm [SANG ẢI 2] để tiếp tục khiêu chiến Điện Vua Goblin!";
+                    }
+                    else
+                    {
+                        ResultDescText.text =
+                            $"Đã hạ gục Vua Goblin tại {stageName} sau {turns} lượt | Tướng còn sống: {aliveHeroes}\n" +
+                            $"Phần thưởng: +{rewardGold} Vàng | +{rewardDiamonds} Kim Cương (Hiện có: {PlayerCurrencyStore.LoadGold():N0} Vàng, {PlayerCurrencyStore.LoadDiamonds():N0} KC)\n" +
+                            "Toàn bộ chiến dịch đã được chinh phục!";
+                    }
+                }
+                else
+                {
+                    ResultDescText.text =
+                        $"Đội hình phe ta đã gục ngã tại {stageName} ở lượt {turns}.\n" +
+                        "Phần thưởng: 0 Vàng | 0 Kim Cương.\n" +
+                        "Hãy quay về màn Đội Hình để điều chỉnh đội ngũ và thử lại!";
+                }
             }
         }
 
         private void SanitizeSelectionState()
         {
             TurnManager tm = TurnManager.Instance;
-            bool isPlayerTurn = tm != null && tm.IsPlayerTurn && !tm.IsEnemyTurnExecuting && !tm.IsBattleEnded;
+            bool ended = isBattleEnding || (tm != null && tm.IsBattleEnded);
+            bool isPlayerTurn = tm != null && tm.IsPlayerTurn && !tm.IsEnemyTurnExecuting && !ended;
 
             if (!isPlayerTurn)
             {
@@ -1617,7 +1853,7 @@ namespace Antigravity.UI
         {
             TurnManager tm = TurnManager.Instance;
             bool isPlayerTurn = tm != null && tm.IsPlayerTurn && !tm.IsEnemyTurnExecuting;
-            bool ended = tm != null && tm.IsBattleEnded;
+            bool ended = isBattleEnding || (tm != null && tm.IsBattleEnded);
 
             if (!isPlayerTurn || ended || selectedHero == null || selectedHero.IsDead)
             {
@@ -1688,7 +1924,7 @@ namespace Antigravity.UI
             int ap = tm != null ? tm.CurrentAP : 0;
             int maxAp = tm != null ? tm.MaxTurnCost : 0;
             bool isPlayerTurn = tm != null && tm.IsPlayerTurn && !tm.IsEnemyTurnExecuting;
-            bool ended = tm != null && tm.IsBattleEnded;
+            bool ended = isBattleEnding || (tm != null && tm.IsBattleEnded);
 
             if (TurnPhaseText != null)
             {
@@ -1738,11 +1974,17 @@ namespace Antigravity.UI
         private void RefreshGridSlots(CombatCellSlot[] cells, bool isPlayerSide)
         {
             if (cells == null || GridManager.Instance == null) return;
+            bool battleLocked = isBattleEnding || (TurnManager.Instance != null && TurnManager.Instance.IsBattleEnded);
 
             for (int i = 0; i < cells.Length; i++)
             {
                 CombatCellSlot cell = cells[i];
                 if (cell == null) continue;
+
+                if (cell.CellButton != null)
+                {
+                    cell.CellButton.interactable = !battleLocked;
+                }
 
                 BattleUnit unit = GridManager.Instance.GetUnitAt(isPlayerSide, cell.Row, cell.Column);
                 bool hasLivingUnit = unit != null && !unit.IsDead;
@@ -1761,11 +2003,9 @@ namespace Antigravity.UI
                     }
                 }
 
-                if (cell.BackgroundImage != null)
+                if (cell.BackgroundImage != null && cell.HitReactionCoroutine == null)
                 {
-                    cell.BackgroundImage.color = hasLivingUnit
-                        ? (isPlayerSide ? ColorPlayerCellOccupied : ColorEnemyCellOccupied)
-                        : ColorCellEmpty;
+                    cell.BackgroundImage.color = ResolveBaseBackgroundColor(cell, hasLivingUnit);
                 }
 
                 if (cell.SelectedHeroBorder != null)
@@ -1778,6 +2018,7 @@ namespace Antigravity.UI
                 {
                     bool highlight = false;
                     Color hColor = Color.clear;
+                    bool isPlayerTurn = TurnManager.Instance == null || TurnManager.Instance.IsPlayerTurn;
 
                     if (currentMode == InteractionMode.SelectingCardTarget && hasLivingUnit && validTargetUnits.Contains(unit))
                     {
@@ -1806,6 +2047,11 @@ namespace Antigravity.UI
                             hColor = ColorHighlightMove;
                         }
                     }
+                    else if (!isPlayerSide && !isPlayerTurn && hasLivingUnit && activeActingEnemy != null && unit == activeActingEnemy)
+                    {
+                        highlight = true;
+                        hColor = ColorHighlightEnemyActing;
+                    }
 
                     cell.HighlightFrame.gameObject.SetActive(highlight);
                     if (highlight) cell.HighlightFrame.color = hColor;
@@ -1817,9 +2063,10 @@ namespace Antigravity.UI
                 {
                     Sprite portrait = unit.CharacterData != null ? unit.CharacterData.Portrait : (unit.EnemyData != null ? unit.EnemyData.Portrait : null);
                     cell.PortraitImage.sprite = portrait;
-                    cell.PortraitImage.color = portrait != null
-                        ? Color.white
-                        : (isPlayerSide ? new Color(0.24f, 0.54f, 0.88f) : new Color(0.82f, 0.25f, 0.28f));
+                    if (cell.HitReactionCoroutine == null)
+                    {
+                        cell.PortraitImage.color = ResolveBasePortraitColor(cell, unit);
+                    }
                 }
 
                 GoblinKingBossAI boss = unit.GetComponent<GoblinKingBossAI>();
@@ -1966,7 +2213,8 @@ namespace Antigravity.UI
 
                 if (slot.CardButton != null)
                 {
-                    slot.CardButton.interactable = true;
+                    bool battleLocked = isBattleEnding || (TurnManager.Instance != null && TurnManager.Instance.IsBattleEnded);
+                    slot.CardButton.interactable = !battleLocked;
                 }
 
                 if (slot.BackgroundImage != null)
@@ -2270,6 +2518,40 @@ namespace Antigravity.UI
             cell.PopupCoroutine = null;
         }
 
+        private static Vector2 GetOrCacheVisualOrigin(CombatCellSlot cell)
+        {
+            if (cell == null || cell.UnitVisualRoot == null) return Vector2.zero;
+            if (!cell.HasCachedVisualPos)
+            {
+                cell.DefaultVisualAnchoredPos = cell.HasInitialVisualPos
+                    ? cell.InitialVisualAnchoredPos
+                    : cell.UnitVisualRoot.anchoredPosition;
+                cell.InitialVisualAnchoredPos = cell.DefaultVisualAnchoredPos;
+                cell.HasInitialVisualPos = true;
+                cell.HasCachedVisualPos = true;
+            }
+            return cell.DefaultVisualAnchoredPos;
+        }
+
+        private static Color ResolveBaseBackgroundColor(CombatCellSlot cell, bool hasLivingUnit)
+        {
+            if (cell == null) return ColorCellEmpty;
+            return hasLivingUnit
+                ? (cell.IsPlayerSide ? ColorPlayerCellOccupied : ColorEnemyCellOccupied)
+                : ColorCellEmpty;
+        }
+
+        private static Color ResolveBasePortraitColor(CombatCellSlot cell, BattleUnit unit)
+        {
+            bool hasPortrait = unit != null
+                && ((unit.CharacterData != null && unit.CharacterData.Portrait != null)
+                    || (unit.EnemyData != null && unit.EnemyData.Portrait != null)
+                    || (cell != null && cell.PortraitImage != null && cell.PortraitImage.sprite != null));
+            if (hasPortrait) return Color.white;
+            bool playerSide = cell != null && cell.IsPlayerSide;
+            return playerSide ? new Color(0.24f, 0.54f, 0.88f) : new Color(0.82f, 0.25f, 0.28f);
+        }
+
         private void TriggerLungeOnUnit(BattleUnit unit)
         {
             CombatCellSlot cell = FindCellForUnit(unit);
@@ -2278,36 +2560,133 @@ namespace Antigravity.UI
             if (cell.LungeCoroutine != null)
             {
                 StopCoroutine(cell.LungeCoroutine);
+                cell.LungeCoroutine = null;
             }
-            cell.LungeCoroutine = StartCoroutine(PlayLungeCoroutine(cell));
+
+            Vector2 origin = GetOrCacheVisualOrigin(cell);
+            cell.UnitVisualRoot.anchoredPosition = origin;
+
+            bool isBoss = unit != null && unit.GetComponent<GoblinKingBossAI>() != null;
+            cell.LungeCoroutine = StartCoroutine(PlayLungeCoroutine(cell, isBoss));
         }
 
-        private IEnumerator PlayLungeCoroutine(CombatCellSlot cell)
+        private IEnumerator PlayLungeCoroutine(CombatCellSlot cell, bool isBoss)
         {
             RectTransform rt = cell.UnitVisualRoot;
-            Vector2 origin = cell.HasInitialVisualPos ? cell.InitialVisualAnchoredPos : rt.anchoredPosition;
-            float dir = cell.IsPlayerSide ? 1f : -1f;
-            Vector2 peak = origin + new Vector2(dir * 26f, 0f);
+            if (rt == null)
+            {
+                cell.LungeCoroutine = null;
+                yield break;
+            }
 
-            float halfDur = 0.08f;
+            Vector2 origin = GetOrCacheVisualOrigin(cell);
+            float dir = cell.IsPlayerSide ? 1f : -1f;
+            float distance = isBoss ? 36f : 26f;
+            float forwardDur = isBoss ? 0.10f : 0.08f;
+            float returnDur = isBoss ? 0.14f : 0.08f;
+            Vector2 peak = origin + new Vector2(dir * distance, 0f);
+
             float elapsed = 0f;
-            while (elapsed < halfDur)
+            while (elapsed < forwardDur)
             {
                 elapsed += Time.deltaTime;
-                rt.anchoredPosition = Vector2.Lerp(origin, peak, Mathf.Clamp01(elapsed / halfDur));
+                rt.anchoredPosition = Vector2.Lerp(origin, peak, Mathf.Clamp01(elapsed / forwardDur));
                 yield return null;
             }
 
             elapsed = 0f;
-            while (elapsed < halfDur)
+            while (elapsed < returnDur)
             {
                 elapsed += Time.deltaTime;
-                rt.anchoredPosition = Vector2.Lerp(peak, origin, Mathf.Clamp01(elapsed / halfDur));
+                rt.anchoredPosition = Vector2.Lerp(peak, origin, Mathf.Clamp01(elapsed / returnDur));
                 yield return null;
             }
 
             rt.anchoredPosition = origin;
             cell.LungeCoroutine = null;
+        }
+
+        private void TriggerHitReactionOnUnit(BattleUnit target)
+        {
+            CombatCellSlot cell = FindCellForUnit(target);
+            if (cell == null) return;
+
+            cell.HitFlashColor = ColorHitFlashDamage;
+
+            if (cell.HitReactionCoroutine != null)
+            {
+                StopCoroutine(cell.HitReactionCoroutine);
+                cell.HitReactionCoroutine = null;
+            }
+
+            Vector2 origin = GetOrCacheVisualOrigin(cell);
+            if (cell.UnitVisualRoot != null && cell.LungeCoroutine == null)
+            {
+                cell.UnitVisualRoot.anchoredPosition = origin;
+            }
+
+            cell.HitReactionCoroutine = StartCoroutine(PlayHitReactionCoroutine(cell));
+        }
+
+        private IEnumerator PlayHitReactionCoroutine(CombatCellSlot cell)
+        {
+            const float duration = 0.20f;
+            float elapsed = 0f;
+            Vector2 origin = GetOrCacheVisualOrigin(cell);
+
+            while (elapsed < duration)
+            {
+                float t = Mathf.Clamp01(elapsed / duration);
+                float falloff = 1f - t;
+                Color flash = cell.HitFlashColor.a > 0f ? cell.HitFlashColor : ColorHitFlashDamage;
+
+                if (cell.UnitVisualRoot != null && cell.LungeCoroutine == null)
+                {
+                    float shakeX = Mathf.Sin(t * Mathf.PI * 6f) * 10f * falloff;
+                    cell.UnitVisualRoot.anchoredPosition = origin + new Vector2(shakeX, 0f);
+                }
+
+                BattleUnit currentUnit = GridManager.Instance != null
+                    ? GridManager.Instance.GetUnitAt(cell.IsPlayerSide, cell.Row, cell.Column)
+                    : null;
+                bool hasLiving = currentUnit != null && !currentUnit.IsDead;
+
+                if (cell.BackgroundImage != null)
+                {
+                    Color baseBg = ResolveBaseBackgroundColor(cell, hasLiving);
+                    cell.BackgroundImage.color = Color.Lerp(baseBg, flash, 0.55f * falloff);
+                }
+
+                if (cell.PortraitImage != null)
+                {
+                    Color basePortrait = ResolveBasePortraitColor(cell, currentUnit);
+                    cell.PortraitImage.color = Color.Lerp(basePortrait, flash, 0.85f * falloff);
+                }
+
+                yield return null;
+                elapsed += Time.deltaTime;
+            }
+
+            if (cell.UnitVisualRoot != null && cell.LungeCoroutine == null)
+            {
+                cell.UnitVisualRoot.anchoredPosition = origin;
+            }
+
+            BattleUnit finalUnit = GridManager.Instance != null
+                ? GridManager.Instance.GetUnitAt(cell.IsPlayerSide, cell.Row, cell.Column)
+                : null;
+            bool finalLiving = finalUnit != null && !finalUnit.IsDead;
+
+            if (cell.BackgroundImage != null)
+            {
+                cell.BackgroundImage.color = ResolveBaseBackgroundColor(cell, finalLiving);
+            }
+            if (cell.PortraitImage != null)
+            {
+                cell.PortraitImage.color = ResolveBasePortraitColor(cell, finalUnit);
+            }
+
+            cell.HitReactionCoroutine = null;
         }
     }
 }

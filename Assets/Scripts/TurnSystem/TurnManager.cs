@@ -29,6 +29,9 @@ public class TurnManager : MonoBehaviour
     public event Action OnTurnStateUpdated;
     public event Action<string> OnCombatLog;
     public event Action<bool> OnBattleEnded;
+    public event Action<BattleUnit> OnEnemyActionPreparing;
+    public event Action<BattleUnit> OnEnemyActionExecuted;
+    public event Action OnEnemyActionCompleted;
 
     private Coroutine enemyTurnCoroutine;
 
@@ -81,6 +84,12 @@ public class TurnManager : MonoBehaviour
             StopCoroutine(enemyTurnCoroutine);
             enemyTurnCoroutine = null;
         }
+        OnTurnStateUpdated = null;
+        OnCombatLog = null;
+        OnBattleEnded = null;
+        OnEnemyActionPreparing = null;
+        OnEnemyActionExecuted = null;
+        OnEnemyActionCompleted = null;
         if (Instance == this)
         {
             Instance = null;
@@ -222,12 +231,23 @@ public class TurnManager : MonoBehaviour
             NotifyTurnStateUpdated();
             if (CheckBattleEnd())
             {
+                OnEnemyActionCompleted?.Invoke();
                 IsEnemyTurnExecuting = false;
                 enemyTurnCoroutine = null;
                 yield break;
             }
 
-            // 2. Coroutine hành động tuần tự từng quái/Boss (cách nhau ~0.6s)
+            // Nghỉ ngắn đầu lượt địch để người chơi kịp quan sát chuyển pha
+            yield return new WaitForSeconds(0.35f);
+            if (IsBattleEnded)
+            {
+                OnEnemyActionCompleted?.Invoke();
+                IsEnemyTurnExecuting = false;
+                enemyTurnCoroutine = null;
+                yield break;
+            }
+
+            // 2. Coroutine hành động tuần tự từng quái/Boss (Telegraph -> Lunge/Đánh -> Nghỉ hậu chiêu)
             foreach (BattleUnit enemy in initialEnemies)
             {
                 if (IsBattleEnded) break;
@@ -236,26 +256,56 @@ public class TurnManager : MonoBehaviour
                 StatusEffectController status = enemy.GetComponent<StatusEffectController>();
                 if (status != null && status.IsStunned())
                 {
-                    NotifyCombatLog($"{enemy.UnitName} đang bị Choáng (Stun) → Bỏ qua lượt!");
-                    yield return new WaitForSeconds(0.5f);
+                    OnEnemyActionPreparing?.Invoke(enemy);
+                    NotifyCombatLog($"{enemy.UnitName} bị Choáng — bỏ qua lượt!");
+                    yield return new WaitForSeconds(0.55f);
+                    OnEnemyActionCompleted?.Invoke();
+                    if (IsBattleEnded)
+                    {
+                        IsEnemyTurnExecuting = false;
+                        enemyTurnCoroutine = null;
+                        yield break;
+                    }
                     continue;
-                }
-
-                yield return new WaitForSeconds(0.6f);
-                if (IsBattleEnded || enemy == null || enemy.IsDead) continue;
-
-                List<BattleUnit> livingPlayers = GridManager.Instance.GetAllLivingUnits(true);
-                if (livingPlayers.Count == 0)
-                {
-                    CheckBattleEnd();
-                    break;
                 }
 
                 GoblinKingBossAI bossAI = enemy.GetComponent<GoblinKingBossAI>();
                 GoblinEnemyAI goblinAI = enemy.GetComponent<GoblinEnemyAI>();
 
+                // Pha 1: Lấy đà / Định vị (Telegraph)
+                OnEnemyActionPreparing?.Invoke(enemy);
+                string preparingMsg = bossAI != null
+                    ? (bossAI.CurrentPhase >= 2
+                        ? $"{enemy.UnitName} [PHASE 2] chuẩn bị tung đòn Blast (30% Choáng)!"
+                        : $"{enemy.UnitName} [PHASE 1] chuẩn bị tung đòn Blast!")
+                    : $"{enemy.UnitName} đang nhắm mục tiêu...";
+                NotifyCombatLog(preparingMsg);
+                yield return new WaitForSeconds(0.35f);
+
+                if (IsBattleEnded || enemy == null || enemy.IsDead)
+                {
+                    OnEnemyActionCompleted?.Invoke();
+                    if (IsBattleEnded)
+                    {
+                        IsEnemyTurnExecuting = false;
+                        enemyTurnCoroutine = null;
+                        yield break;
+                    }
+                    continue;
+                }
+
+                List<BattleUnit> livingPlayers = GridManager.Instance.GetAllLivingUnits(true);
+                if (livingPlayers.Count == 0)
+                {
+                    OnEnemyActionCompleted?.Invoke();
+                    CheckBattleEnd();
+                    break;
+                }
+
+                // Pha 2: Tung chiêu (phát event Lunge đồng thời gọi AI ra đòn)
                 if (bossAI != null)
                 {
+                    OnEnemyActionExecuted?.Invoke(enemy);
                     if (bossAI.CurrentPhase >= 2)
                     {
                         bossAI.ExecutePhase2Action();
@@ -269,6 +319,7 @@ public class TurnManager : MonoBehaviour
                 }
                 else if (goblinAI != null)
                 {
+                    OnEnemyActionExecuted?.Invoke(enemy);
                     goblinAI.ExecuteAITurn(livingPlayers.ToArray());
                     NotifyCombatLog($"{enemy.UnitName} tập kích mục tiêu yếu máu nhất ({enemy.CurrentATK} ATK)!");
                 }
@@ -286,6 +337,7 @@ public class TurnManager : MonoBehaviour
                             BattleUnit fallbackTarget = FindFallbackTarget(enemy, livingPlayers);
                             if (fallbackTarget != null)
                             {
+                                OnEnemyActionExecuted?.Invoke(enemy);
                                 DamagePipeline.ApplyDamage(fallbackTarget, enemy.CurrentATK);
                                 NotifyCombatLog($"{enemy.UnitName} tấn công {fallbackTarget.UnitName} ({enemy.CurrentATK} ATK)!");
                             }
@@ -295,6 +347,17 @@ public class TurnManager : MonoBehaviour
 
                 NotifyTurnStateUpdated();
                 if (CheckBattleEnd())
+                {
+                    OnEnemyActionCompleted?.Invoke();
+                    IsEnemyTurnExecuting = false;
+                    enemyTurnCoroutine = null;
+                    yield break;
+                }
+
+                // Pha 3: Nghỉ hậu chiêu (bắt buộc cho cả con cuối / Boss để kịp xem Lunge, rung ô, sát thương & tên chiêu)
+                yield return new WaitForSeconds(0.75f);
+                OnEnemyActionCompleted?.Invoke();
+                if (IsBattleEnded)
                 {
                     IsEnemyTurnExecuting = false;
                     enemyTurnCoroutine = null;
@@ -317,9 +380,11 @@ public class TurnManager : MonoBehaviour
             if (!IsBattleEnded && BattleSessionData.StageIndex == 1)
             {
                 TriggerStage2FireEnvironment();
+                yield return new WaitForSeconds(0.60f);
             }
         }
 
+        OnEnemyActionCompleted?.Invoke();
         IsEnemyTurnExecuting = false;
         enemyTurnCoroutine = null;
 

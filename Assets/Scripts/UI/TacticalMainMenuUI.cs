@@ -167,6 +167,8 @@ namespace Antigravity.UI
 
         private void Start()
         {
+            PlayerGold = PlayerCurrencyStore.LoadGold();
+            PlayerDiamonds = PlayerCurrencyStore.LoadDiamonds();
             EnsureFeatureModalReferences();
             LoadAudioPreferences();
             ApplyAudioSettings();
@@ -365,19 +367,21 @@ namespace Antigravity.UI
 
         public bool TrySpendGold(int amount)
         {
-            if (amount < 0 || PlayerGold < amount)
+            if (!PlayerCurrencyStore.TrySpendGold(amount))
             {
                 return false;
             }
-            PlayerGold -= amount;
+            PlayerGold = PlayerCurrencyStore.LoadGold();
+            PlayerDiamonds = PlayerCurrencyStore.LoadDiamonds();
             UpdateCurrencyUI();
             return true;
         }
 
         public void AddCurrency(int gold, int diamonds)
         {
-            PlayerGold = Mathf.Max(0, PlayerGold + gold);
-            PlayerDiamonds = Mathf.Max(0, PlayerDiamonds + diamonds);
+            PlayerCurrencyStore.AddCurrency(gold, diamonds);
+            PlayerGold = PlayerCurrencyStore.LoadGold();
+            PlayerDiamonds = PlayerCurrencyStore.LoadDiamonds();
             UpdateCurrencyUI();
         }
 
