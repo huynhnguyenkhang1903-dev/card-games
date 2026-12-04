@@ -41,6 +41,39 @@ namespace Antigravity.Editor
         private const string GoblinStatsPath = "Assets/ScriptableObjects/Enemies/Goblin_Stats.asset";
         private const string GoblinKingStatsPath = "Assets/ScriptableObjects/Enemies/GoblinKing_Stats.asset";
 
+        [MenuItem("Tools/Antigravity/🛡️ Cập nhật riêng PrepScene (Hiện Hình Quái & Boss)")]
+        public static void RunPrepSceneOnlyUpdate()
+        {
+            if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
+            {
+                return;
+            }
+
+            if (IsPhase1DataMissing())
+            {
+                Debug.LogWarning("[Phase2Tool] Thiếu một số asset Đợt 1 -> Tự động chạy Phase1DataAndPrefabTool trước...");
+                Phase1DataAndPrefabTool.RunPhase1Setup(showDialog: false);
+            }
+
+            int connectedHeroes, connectedTacticals, connectedEnemies;
+            SetupPrepScene(out connectedHeroes, out connectedTacticals, out connectedEnemies);
+            AssetDatabase.SaveAssets();
+            Debug.Log($"[Phase2Tool] Đã cập nhật riêng PrepScene.unity (Hiện Hình Quái & Boss, Heroes={connectedHeroes}, Tactical={connectedTacticals}, Enemies={connectedEnemies})!");
+
+            if (!Application.isBatchMode)
+            {
+                EditorUtility.DisplayDialog(
+                    "Cập nhật PrepScene Thành Công",
+                    $"Đã cập nhật riêng PrepScene.unity (1920×1080 + SafeAreaFitter):\n\n" +
+                    $"• Đã thêm Portrait quái & Boss cho 6 ô EnemySlots\n" +
+                    $"• Đã căn lại vùng chữ + Pill BOSS · 2 PHASE\n" +
+                    $"• Đã chỉnh RosterCard & nút VÀO TRẬN chuẩn LiberationSans.ttf\n" +
+                    $"• Đã nối {connectedHeroes} Tướng, {connectedTacticals} Thẻ phụ trợ, {connectedEnemies} EnemyStats\n" +
+                    $"• Giữ nguyên 100% BootScene / MainMenuScene / CombatScene",
+                    "OK");
+            }
+        }
+
         [MenuItem("Tools/Antigravity/🏛️ Cập nhật Sảnh Chờ (Thêm Tướng & Thư Viện Thẻ)")]
         public static void RunMainMenuCollectionUpdate()
         {
@@ -723,6 +756,7 @@ namespace Antigravity.Editor
             // 3. BOTTOM AREA: KHO TƯỚNG | THẺ PHỤ TRỢ | TỔNG KẾT & VÀO TRẬN (y: 0.02..0.345)
             BuildPrepBottomSection(safeRoot, prepUI, rootCanvas, uiFont);
 
+            SerializePrepUIFields(prepUI);
             EditorUtility.SetDirty(prepUI);
             EditorSceneManager.MarkSceneDirty(scene);
             EditorSceneManager.SaveScene(scene);
@@ -868,31 +902,59 @@ namespace Antigravity.Editor
                     GameObject slotObj = CreateAnchoredPanel($"EnemySlot_{r}_{c}", enemyArea.transform, new Vector2(x1, y1), new Vector2(x2, y2), new Color(0.12f, 0.08f, 0.11f, 0.72f));
 
                     Text coordTxt = CreateText("Coord", slotObj.transform, $"{(r == 0 ? "Tiền tuyến" : "Hậu phương")} · Cột {c + 1}", 12, FontStyle.Normal, TextAnchor.MiddleLeft);
-                    SetAnchors(coordTxt.rectTransform, new Vector2(0.05f, 0.74f), new Vector2(0.55f, 0.96f));
+                    SetAnchors(coordTxt.rectTransform, new Vector2(0.04f, 0.74f), new Vector2(0.46f, 0.96f));
                     coordTxt.color = new Color(0.75f, 0.62f, 0.66f);
+                    coordTxt.resizeTextForBestFit = true;
+                    coordTxt.resizeTextMinSize = 9;
+                    coordTxt.resizeTextMaxSize = 12;
 
-                    Text bossBadge = CreateText("BossBadge", slotObj.transform, "BOSS · 2 THANH MÁU", 11, FontStyle.Bold, TextAnchor.MiddleRight);
-                    SetAnchors(bossBadge.rectTransform, new Vector2(0.45f, 0.74f), new Vector2(0.96f, 0.96f));
-                    bossBadge.color = new Color(1f, 0.82f, 0.25f);
+                    GameObject bossBadgeBg = CreateAnchoredPanel("BossBadgeBg", slotObj.transform, new Vector2(0.48f, 0.75f), new Vector2(0.96f, 0.95f), new Color(0.58f, 0.12f, 0.16f, 0.96f));
+                    Image bossBadgeBgImg = bossBadgeBg.GetComponent<Image>();
+                    bossBadgeBgImg.raycastTarget = false;
+                    Outline bossOutline = bossBadgeBg.AddComponent<Outline>();
+                    bossOutline.effectColor = new Color(0.98f, 0.78f, 0.22f, 0.95f);
+                    bossOutline.effectDistance = new Vector2(1.5f, -1.5f);
+
+                    Text bossBadge = CreateText("BossBadge", bossBadgeBg.transform, "BOSS · 2 PHASE", 11, FontStyle.Bold, TextAnchor.MiddleCenter);
+                    SetAnchors(bossBadge.rectTransform, new Vector2(0.04f, 0.04f), new Vector2(0.96f, 0.96f));
+                    bossBadge.color = new Color(1f, 0.88f, 0.30f);
+                    bossBadge.resizeTextForBestFit = true;
+                    bossBadge.resizeTextMinSize = 9;
+                    bossBadge.resizeTextMaxSize = 11;
+                    bossBadge.raycastTarget = false;
                     bossBadge.gameObject.SetActive(false);
+                    bossBadgeBg.SetActive(false);
+
+                    Image enemyPortrait = CreateSpriteImage("Portrait", slotObj.transform, null, new Vector2(0.04f, 0.08f), new Vector2(0.31f, 0.72f), Color.white);
+                    enemyPortrait.color = Color.white;
+                    enemyPortrait.preserveAspect = true;
+                    enemyPortrait.raycastTarget = false;
+                    enemyPortrait.gameObject.SetActive(false);
 
                     Text enemyName = CreateText("EnemyName", slotObj.transform, "Trống", 16, FontStyle.Bold, TextAnchor.MiddleLeft);
-                    SetAnchors(enemyName.rectTransform, new Vector2(0.06f, 0.36f), new Vector2(0.95f, 0.72f));
+                    SetAnchors(enemyName.rectTransform, new Vector2(0.34f, 0.36f), new Vector2(0.96f, 0.72f));
+                    enemyName.resizeTextForBestFit = true;
+                    enemyName.resizeTextMinSize = 12;
+                    enemyName.resizeTextMaxSize = 16;
 
                     Text statsTxt = CreateText("Stats", slotObj.transform, "", 13, FontStyle.Normal, TextAnchor.MiddleLeft);
-                    SetAnchors(statsTxt.rectTransform, new Vector2(0.06f, 0.06f), new Vector2(0.95f, 0.38f));
+                    SetAnchors(statsTxt.rectTransform, new Vector2(0.34f, 0.08f), new Vector2(0.96f, 0.36f));
                     statsTxt.color = new Color(0.95f, 0.75f, 0.75f);
+                    statsTxt.resizeTextForBestFit = true;
+                    statsTxt.resizeTextMinSize = 10;
+                    statsTxt.resizeTextMaxSize = 13;
 
                     prepUI.EnemySlots.Add(new TacticalPrepUI.EnemyGridSlotUI
                     {
                         Row = r,
                         Column = c,
                         Background = slotObj.GetComponent<Image>(),
-                        PortraitImage = null,
+                        PortraitImage = enemyPortrait,
                         CoordText = coordTxt,
                         EnemyNameText = enemyName,
                         StatsText = statsTxt,
-                        BossBadgeText = bossBadge
+                        BossBadgeText = bossBadge,
+                        BossBadgeRoot = bossBadgeBg
                     });
                 }
             }
@@ -930,19 +992,31 @@ namespace Antigravity.Editor
                 portrait.raycastTarget = false;
 
                 Text nameTxt = CreateText("Name", cardObj.transform, "Tướng", 13, FontStyle.Bold, TextAnchor.MiddleCenter);
-                SetAnchors(nameTxt.rectTransform, new Vector2(0.04f, 0.36f), new Vector2(0.96f, 0.50f));
+                SetAnchors(nameTxt.rectTransform, new Vector2(0.04f, 0.365f), new Vector2(0.96f, 0.50f));
+                nameTxt.resizeTextForBestFit = true;
+                nameTxt.resizeTextMinSize = 11;
+                nameTxt.resizeTextMaxSize = 13;
 
                 Text statsTxt = CreateText("Stats", cardObj.transform, "HP | ATK | DEF | AP", 11, FontStyle.Normal, TextAnchor.MiddleCenter);
-                SetAnchors(statsTxt.rectTransform, new Vector2(0.04f, 0.22f), new Vector2(0.96f, 0.36f));
+                SetAnchors(statsTxt.rectTransform, new Vector2(0.04f, 0.245f), new Vector2(0.96f, 0.365f));
                 statsTxt.color = new Color(0.75f, 0.85f, 0.94f);
+                statsTxt.resizeTextForBestFit = true;
+                statsTxt.resizeTextMinSize = 9;
+                statsTxt.resizeTextMaxSize = 11;
 
                 Text passiveTxt = CreateText("Passive", cardObj.transform, "Bị động:", 10, FontStyle.Normal, TextAnchor.MiddleCenter);
-                SetAnchors(passiveTxt.rectTransform, new Vector2(0.04f, 0.12f), new Vector2(0.96f, 0.22f));
+                SetAnchors(passiveTxt.rectTransform, new Vector2(0.04f, 0.125f), new Vector2(0.96f, 0.24f));
                 passiveTxt.color = new Color(0.55f, 0.85f, 0.90f);
+                passiveTxt.resizeTextForBestFit = true;
+                passiveTxt.resizeTextMinSize = 8;
+                passiveTxt.resizeTextMaxSize = 10;
 
                 Text badgeTxt = CreateText("Badge", cardObj.transform, "CHỌN / KÉO", 11, FontStyle.Bold, TextAnchor.MiddleCenter);
-                SetAnchors(badgeTxt.rectTransform, new Vector2(0.04f, 0.02f), new Vector2(0.96f, 0.12f));
+                SetAnchors(badgeTxt.rectTransform, new Vector2(0.04f, 0.02f), new Vector2(0.96f, 0.11f));
                 badgeTxt.color = new Color(0.96f, 0.75f, 0.25f);
+                badgeTxt.resizeTextForBestFit = true;
+                badgeTxt.resizeTextMinSize = 9;
+                badgeTxt.resizeTextMaxSize = 11;
 
                 prepUI.RosterItems.Add(new TacticalPrepUI.RosterHeroItemUI
                 {
@@ -1023,7 +1097,7 @@ namespace Antigravity.Editor
             hintTxt.color = new Color(0.85f, 0.88f, 0.92f);
             prepUI.HintText = hintTxt;
 
-            Button startBtn = CreateStyledButton("StartBattleButton", summaryPanel.transform, "⚔ VÀO TRẬN", new Color(0.95f, 0.68f, 0.18f, 1f), new Vector2(0.06f, 0.04f), new Vector2(0.94f, 0.25f), 22);
+            Button startBtn = CreateStyledButton("StartBattleButton", summaryPanel.transform, "VÀO TRẬN", new Color(0.95f, 0.68f, 0.18f, 1f), new Vector2(0.06f, 0.04f), new Vector2(0.94f, 0.25f), 22);
             startBtn.GetComponentInChildren<Text>().color = new Color(0.08f, 0.06f, 0.02f);
             prepUI.StartBattleButton = startBtn;
             prepUI.StartBattleButtonLabel = startBtn.GetComponentInChildren<Text>();
@@ -1197,6 +1271,74 @@ namespace Antigravity.Editor
             slider.handleRect = handleRect;
             slider.targetGraphic = handleObj.GetComponent<Image>();
             return slider;
+        }
+
+        private static void SerializePrepUIFields(TacticalPrepUI prepUI)
+        {
+            if (prepUI == null) return;
+
+            SerializedObject so = new SerializedObject(prepUI);
+            so.Update();
+
+            AssignPropRef(so, "GoblinStats", prepUI.GoblinStats);
+            AssignPropRef(so, "GoblinKingStats", prepUI.GoblinKingStats);
+            AssignPropRef(so, "StartBattleButton", prepUI.StartBattleButton);
+            AssignPropRef(so, "StartBattleButtonLabel", prepUI.StartBattleButtonLabel);
+
+            SerializedProperty alliedProp = so.FindProperty("AlliedSlots");
+            if (alliedProp != null && prepUI.AlliedSlots != null)
+            {
+                alliedProp.arraySize = prepUI.AlliedSlots.Count;
+                for (int i = 0; i < prepUI.AlliedSlots.Count; i++)
+                {
+                    TacticalPrepUI.AlliedGridSlotUI slot = prepUI.AlliedSlots[i];
+                    if (slot == null) continue;
+                    SerializedProperty elem = alliedProp.GetArrayElementAtIndex(i);
+                    AssignPropRef(elem, "SlotButton", slot.SlotButton);
+                    AssignPropRef(elem, "RemoveButton", slot.RemoveButton);
+                    AssignPropRef(elem, "Background", slot.Background);
+                    AssignPropRef(elem, "PortraitImage", slot.PortraitImage);
+                    AssignPropRef(elem, "CoordText", slot.CoordText);
+                    AssignPropRef(elem, "HeroNameText", slot.HeroNameText);
+                    AssignPropRef(elem, "APBadgeText", slot.APBadgeText);
+                    AssignPropRef(elem, "DragHandler", slot.DragHandler);
+                }
+            }
+
+            SerializedProperty enemyProp = so.FindProperty("EnemySlots");
+            if (enemyProp != null && prepUI.EnemySlots != null)
+            {
+                enemyProp.arraySize = prepUI.EnemySlots.Count;
+                for (int i = 0; i < prepUI.EnemySlots.Count; i++)
+                {
+                    TacticalPrepUI.EnemyGridSlotUI slot = prepUI.EnemySlots[i];
+                    if (slot == null) continue;
+                    SerializedProperty elem = enemyProp.GetArrayElementAtIndex(i);
+                    AssignPropRef(elem, "Background", slot.Background);
+                    AssignPropRef(elem, "PortraitImage", slot.PortraitImage);
+                    AssignPropRef(elem, "CoordText", slot.CoordText);
+                    AssignPropRef(elem, "EnemyNameText", slot.EnemyNameText);
+                    AssignPropRef(elem, "StatsText", slot.StatsText);
+                    AssignPropRef(elem, "BossBadgeText", slot.BossBadgeText);
+                    AssignPropRef(elem, "BossBadgeRoot", slot.BossBadgeRoot);
+                }
+            }
+
+            so.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        private static void AssignPropRef(SerializedObject so, string propName, Object obj)
+        {
+            if (so == null) return;
+            SerializedProperty prop = so.FindProperty(propName);
+            if (prop != null) prop.objectReferenceValue = obj;
+        }
+
+        private static void AssignPropRef(SerializedProperty parentProp, string relName, Object obj)
+        {
+            if (parentProp == null) return;
+            SerializedProperty prop = parentProp.FindPropertyRelative(relName);
+            if (prop != null) prop.objectReferenceValue = obj;
         }
 
         private static void SetAnchors(RectTransform rect, Vector2 aMin, Vector2 aMax)

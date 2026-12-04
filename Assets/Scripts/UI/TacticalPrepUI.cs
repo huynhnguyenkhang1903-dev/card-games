@@ -34,6 +34,7 @@ namespace Antigravity.UI
             public Text EnemyNameText;
             public Text StatsText;
             public Text BossBadgeText;
+            [SerializeField] public GameObject BossBadgeRoot;
         }
 
         [Serializable]
@@ -700,6 +701,27 @@ namespace Antigravity.UI
                     slot.CoordText.text = $"{rowLabel} · Cột {slot.Column + 1}";
                 }
 
+                if (slot.PortraitImage != null)
+                {
+                    Sprite enemySprite = hasEnemy ? (enemy.Portrait != null ? enemy.Portrait : enemy.FullBody) : null;
+                    bool showPortrait = hasEnemy && enemySprite != null;
+                    slot.PortraitImage.gameObject.SetActive(showPortrait);
+                    if (showPortrait)
+                    {
+                        slot.PortraitImage.sprite = enemySprite;
+                        slot.PortraitImage.color = Color.white;
+                        slot.PortraitImage.preserveAspect = true;
+                        slot.PortraitImage.rectTransform.localScale = isBoss
+                            ? Vector3.one
+                            : new Vector3(-1f, 1f, 1f);
+                    }
+                    else
+                    {
+                        slot.PortraitImage.sprite = null;
+                        slot.PortraitImage.rectTransform.localScale = Vector3.one;
+                    }
+                }
+
                 if (slot.EnemyNameText != null)
                 {
                     slot.EnemyNameText.text = hasEnemy ? enemy.EnemyName : "Trống";
@@ -721,12 +743,24 @@ namespace Antigravity.UI
                     }
                 }
 
+                bool showBossBadge = hasEnemy && isBoss;
+                if (slot.BossBadgeRoot != null)
+                {
+                    slot.BossBadgeRoot.SetActive(showBossBadge);
+                }
+                else if (slot.BossBadgeText != null
+                         && slot.BossBadgeText.transform.parent != null
+                         && slot.BossBadgeText.transform.parent.name == "BossBadgeBg")
+                {
+                    slot.BossBadgeText.transform.parent.gameObject.SetActive(showBossBadge);
+                }
+
                 if (slot.BossBadgeText != null)
                 {
-                    slot.BossBadgeText.gameObject.SetActive(isBoss);
-                    if (isBoss)
+                    slot.BossBadgeText.gameObject.SetActive(showBossBadge);
+                    if (showBossBadge)
                     {
-                        slot.BossBadgeText.text = $"BOSS · {enemy.MaxHealthBars} THANH MÁU";
+                        slot.BossBadgeText.text = $"BOSS · {enemy.MaxHealthBars} PHASE";
                     }
                 }
             }
@@ -827,7 +861,7 @@ namespace Antigravity.UI
 
                 if (item.SelectedBadgeText != null)
                 {
-                    item.SelectedBadgeText.text = isSelected ? "✓ ĐÃ CHỌN" : "CHỌN";
+                    item.SelectedBadgeText.text = isSelected ? "ĐÃ CHỌN" : "CHỌN";
                     item.SelectedBadgeText.color = isSelected ? new Color(0.35f, 0.95f, 0.55f) : new Color(0.75f, 0.82f, 0.90f);
                 }
             }
@@ -861,7 +895,7 @@ namespace Antigravity.UI
 
             if (StartBattleButtonLabel != null)
             {
-                StartBattleButtonLabel.text = deployed > 0 ? "⚔ VÀO TRẬN" : "CHỌN TƯỚNG TRƯỚC";
+                StartBattleButtonLabel.text = deployed > 0 ? "VÀO TRẬN" : "CHỌN TƯỚNG TRƯỚC";
             }
 
             if (deployed <= 0 && HintText != null)
