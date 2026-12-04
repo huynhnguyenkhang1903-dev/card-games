@@ -18,6 +18,7 @@ namespace Antigravity.UI
 
             public Button CellButton;
             public Image BackgroundImage;
+            [SerializeField] public Image PedestalDisc = null;
             public Image HighlightFrame;
             public GameObject SelectedHeroBorder;
             public RectTransform UnitVisualRoot;
@@ -40,10 +41,22 @@ namespace Antigravity.UI
             public Text RoyalAuthorityBadgeText;
             public Slider BossSecondHpBarSlider;
 
+            [Header("Đứng trên bệ & Thanh Năng lượng / Tuyệt kỹ")]
+            [SerializeField] public Image GroundShadow = null;
+            [SerializeField] public Slider ResourceSlider = null;
+            [SerializeField] public Image ResourceFillImage = null;
+            [SerializeField] public Text ResourceText = null;
+
             [HideInInspector] public Vector2 InitialVisualAnchoredPos;
             [HideInInspector] public bool HasInitialVisualPos;
             [HideInInspector] public Vector2 DefaultVisualAnchoredPos;
             [HideInInspector] public bool HasCachedVisualPos;
+            [HideInInspector] public RectTransform StandRectTransform;
+            [HideInInspector] public Vector3 BaseStandScale = Vector3.one;
+            [HideInInspector] public Vector2 BaseStandAnchoredPos;
+            [HideInInspector] public bool HasCachedStandTransform;
+            [HideInInspector] public float IdleBreathPhase;
+            [HideInInspector] public BattleUnit LastBoundUnit;
             [HideInInspector] public Coroutine PopupCoroutine;
             [HideInInspector] public Coroutine LungeCoroutine;
             [HideInInspector] public Coroutine HitReactionCoroutine;
@@ -132,6 +145,12 @@ namespace Antigravity.UI
         [Header("VFX & Status Icon Prefab (Đợt 4)")]
         public StatusIconUI StatusIconPrefab;
 
+        [Header("Arena Backdrop & Animation Layer")]
+        [SerializeField] public Image ArenaBackgroundImage = null;
+        [SerializeField] private Sprite Stage1ArenaSprite = null;
+        [SerializeField] private Sprite Stage2ArenaSprite = null;
+        [SerializeField] public RectTransform CombatAnimationLayer = null;
+
         [Header("Scene Navigation")]
         public string CombatSceneName = "CombatScene";
         public string PrepSceneName = "PrepScene";
@@ -159,16 +178,61 @@ namespace Antigravity.UI
         private Coroutine delayedResultCoroutine;
         private float audioMasterVolume = 1.0f;
         private bool isAudioMuted = false;
+        private Texture2D groundShadowTexture;
+        private Sprite groundShadowSprite;
+        private Sprite pedestalDiscSprite;
+        private Sprite pedestalRingSprite;
+        private Sprite slashArcSprite;
+        private Sprite impactSparkSprite;
+        private Sprite projectileSprite;
+        private Sprite orbSprite;
+        private readonly List<Texture2D> runtimeProceduralTextures = new List<Texture2D>();
+        private readonly List<Sprite> runtimeProceduralSprites = new List<Sprite>();
+        private readonly List<ActiveAttackAnim> activeAttackAnims = new List<ActiveAttackAnim>();
+        private readonly List<Coroutine> activeStandaloneVfxCoroutines = new List<Coroutine>();
+        private readonly List<GameObject> activeStandaloneVfxObjects = new List<GameObject>();
+
+        private enum CombatAttackVisualKind
+        {
+            None,
+            MeleeSlash,
+            RangedProjectile,
+            MageMeteor
+        }
+
+        private class ActiveAttackAnim
+        {
+            public BattleUnit Attacker;
+            public CombatCellSlot AttackerCell;
+            public RectTransform StandRt;
+            public Transform OriginalParent;
+            public int OriginalSiblingIndex;
+            public Vector2 OriginalAnchorMin;
+            public Vector2 OriginalAnchorMax;
+            public Vector2 OriginalOffsetMin;
+            public Vector2 OriginalOffsetMax;
+            public Vector2 OriginalAnchoredPos;
+            public Vector2 OriginalPivot;
+            public Vector3 OriginalLocalScale;
+            public Coroutine Coroutine;
+            public readonly List<GameObject> SpawnedVfxObjects = new List<GameObject>();
+        }
 
         private const float ResultModalDelaySeconds = 0.65f;
 
-        private static readonly Color ColorPlayerCellOccupied = new Color(0.11f, 0.21f, 0.34f, 0.96f);
-        private static readonly Color ColorEnemyCellOccupied = new Color(0.30f, 0.13f, 0.17f, 0.96f);
-        private static readonly Color ColorCellEmpty = new Color(0.09f, 0.12f, 0.18f, 0.72f);
-        private static readonly Color ColorHighlightAttack = new Color(1.00f, 0.32f, 0.28f, 0.95f);
-        private static readonly Color ColorHighlightAlly = new Color(0.24f, 0.88f, 0.56f, 0.95f);
-        private static readonly Color ColorHighlightMove = new Color(0.28f, 0.76f, 1.00f, 0.95f);
-        private static readonly Color ColorHighlightEnemyActing = new Color(1.00f, 0.45f, 0.15f, 0.95f);
+        private static readonly Color ColorPlayerCellOccupied = new Color(1f, 1f, 1f, 0f);
+        private static readonly Color ColorEnemyCellOccupied = new Color(1f, 1f, 1f, 0f);
+        private static readonly Color ColorCellEmpty = new Color(1f, 1f, 1f, 0f);
+        private static readonly Color ColorPedestalPlayerOccupied = new Color(0.16f, 0.44f, 0.72f, 0.78f);
+        private static readonly Color ColorPedestalPlayerEmpty = new Color(0.12f, 0.25f, 0.42f, 0.42f);
+        private static readonly Color ColorPedestalEnemyOccupied = new Color(0.66f, 0.18f, 0.24f, 0.78f);
+        private static readonly Color ColorPedestalEnemyEmpty = new Color(0.36f, 0.14f, 0.18f, 0.42f);
+        private static readonly Color ColorHighlightAttack = new Color(1.00f, 0.34f, 0.28f, 0.92f);
+        private static readonly Color ColorHighlightAlly = new Color(0.24f, 0.90f, 0.56f, 0.92f);
+        private static readonly Color ColorHighlightMove = new Color(0.28f, 0.78f, 1.00f, 0.92f);
+        private static readonly Color ColorHighlightEnemyActing = new Color(1.00f, 0.50f, 0.15f, 0.95f);
+        private static readonly Color ColorUltReadyFill = new Color(0.95f, 0.76f, 0.20f, 1.00f);
+        private static readonly Color ColorUltChargingFill = new Color(0.18f, 0.48f, 0.86f, 1.00f);
         private static readonly Color ColorHitFlashDamage = new Color(1.00f, 0.30f, 0.30f, 1.00f);
         private static readonly Color ColorHitFlashShield = new Color(0.28f, 0.85f, 1.00f, 1.00f);
         private static readonly Color ColorCardReadyHero = new Color(0.14f, 0.20f, 0.32f, 0.96f);
@@ -214,6 +278,9 @@ namespace Antigravity.UI
 
             BindStaticAndTurnEvents();
             EnsureManagersExist();
+            EnsureGroundShadowSprite();
+            EnsureArenaAndCombatVfxAssets();
+            ApplyArenaBackdropForStage(BattleSessionData.StageIndex);
             SetupBattlefieldFromSessionOrFallback();
 
             if (FloatingTextManager.Instance != null)
@@ -233,6 +300,12 @@ namespace Antigravity.UI
 
         private void Update()
         {
+            if (!isPaused && !isBattleEnding && Time.timeScale > 0f)
+            {
+                UpdateIdleBreathing(PlayerCells);
+                UpdateIdleBreathing(EnemyCells);
+            }
+
             if (!IsEscapePressedThisFrame()) return;
             if (isBattleEnding) return;
             if (TurnManager.Instance != null && TurnManager.Instance.IsBattleEnded) return;
@@ -249,11 +322,16 @@ namespace Antigravity.UI
                 StopCoroutine(delayedResultCoroutine);
                 delayedResultCoroutine = null;
             }
+            CleanupAllActiveCombatAnimations();
+            ClearCellCoroutines(PlayerCells);
+            ClearCellCoroutines(EnemyCells);
             isPaused = false;
             isBattleEnding = false;
             rewardGrantedThisBattle = false;
             Time.timeScale = 1f;
             activeActingEnemy = null;
+
+            DestroyAllProceduralAssets();
 
             if (eventsBound)
             {
@@ -276,6 +354,7 @@ namespace Antigravity.UI
                 TurnManager.Instance.OnBattleEnded -= HandleBattleEnded;
                 TurnManager.Instance.OnEnemyActionPreparing -= HandleEnemyActionPreparing;
                 TurnManager.Instance.OnEnemyActionExecuted -= HandleEnemyActionExecuted;
+                TurnManager.Instance.OnEnemyAttackTargeted -= HandleEnemyAttackTargeted;
                 TurnManager.Instance.OnEnemyActionCompleted -= HandleEnemyActionCompleted;
             }
             turnEventsBound = false;
@@ -315,6 +394,7 @@ namespace Antigravity.UI
                 TurnManager.Instance.OnBattleEnded += HandleBattleEnded;
                 TurnManager.Instance.OnEnemyActionPreparing += HandleEnemyActionPreparing;
                 TurnManager.Instance.OnEnemyActionExecuted += HandleEnemyActionExecuted;
+                TurnManager.Instance.OnEnemyAttackTargeted += HandleEnemyAttackTargeted;
                 TurnManager.Instance.OnEnemyActionCompleted += HandleEnemyActionCompleted;
             }
         }
@@ -492,6 +572,7 @@ namespace Antigravity.UI
                 StopCoroutine(delayedResultCoroutine);
                 delayedResultCoroutine = null;
             }
+            CleanupAllActiveCombatAnimations();
             isPaused = false;
             isBattleEnding = false;
             Time.timeScale = 1f;
@@ -1108,6 +1189,9 @@ namespace Antigravity.UI
 
                 HeroSniper sniper = selectedMoveUnit.GetComponent<HeroSniper>();
                 int moveCost = (sniper != null && !sniper.HasUsedFreeMoveThisTurn) ? 0 : 1;
+                CombatCellSlot sourceCell = FindCellForUnit(selectedMoveUnit);
+
+                CleanupAllActiveCombatAnimations();
 
                 bool moved = GridManager.Instance != null &&
                              GridManager.Instance.TryTacticalMove(selectedMoveUnit, cell.Row, cell.Column, TurnManager.Instance, moveCost);
@@ -1118,6 +1202,8 @@ namespace Antigravity.UI
                     {
                         sniper.GetTacticalMoveCost();
                     }
+                    ResetCellMotionAndFlash(sourceCell, false);
+                    ResetCellMotionAndFlash(cell, true);
                     string msg = moveCost == 0
                         ? $"{selectedMoveUnit.UnitName} dùng Bước Chân Khinh Linh dịch chuyển sang ({GetCellCoordLabel(cell.Row, cell.Column)}) tốn 0 AP!"
                         : $"{selectedMoveUnit.UnitName} di chuyển chiến thuật sang ({GetCellCoordLabel(cell.Row, cell.Column)}) (-1 AP).";
@@ -1209,6 +1295,7 @@ namespace Antigravity.UI
             float turnBuff = TurnManager.Instance.PlayerTurnDamageBuffPercent;
             bool isAttackCard = false;
             StatusEffectController casterStatus = caster.GetComponent<StatusEffectController>();
+            CombatCellSlot preActionTargetCell = FindCellForUnit(target);
 
             switch (card.CardID)
             {
@@ -1434,7 +1521,19 @@ namespace Antigravity.UI
 
             if (isAttackCard)
             {
-                TriggerLungeOnUnit(caster);
+                CombatCellSlot resolvedTargetCell = card.CardID == "CARD_GOLEM_BASIC"
+                    ? (preActionTargetCell ?? FindCellForUnit(target))
+                    : (FindCellForUnit(target) ?? preActionTargetCell);
+                TriggerCardAttackAnimation(caster, target, card, resolvedTargetCell);
+            }
+            else if (card != null)
+            {
+                Color supportColor = card.CardID == "CARD_PALADIN_ULT" || card.CardID == "CARD_TACTICAL_ATTACK_UP"
+                    ? ColorUltReadyFill
+                    : (card.CardID == "CARD_PALADIN_SKILL" || card.CardID == "CARD_TACTICAL_SHIELD"
+                        ? ColorHitFlashShield
+                        : ColorHighlightAlly);
+                TriggerSupportPulseVfx(target != null ? target : caster, supportColor);
             }
 
             CancelPendingSelection(false);
@@ -1596,7 +1695,13 @@ namespace Antigravity.UI
 
         private void HandleEnemyActionExecuted(BattleUnit enemy)
         {
-            TriggerLungeOnUnit(enemy);
+            // Giữ tương thích chữ ký event cũ; hiệu ứng lao chém chuẩn mục tiêu chạy qua HandleEnemyAttackTargeted
+        }
+
+        private void HandleEnemyAttackTargeted(BattleUnit attacker, BattleUnit primaryTarget)
+        {
+            if (attacker == null || attacker.IsDead) return;
+            TriggerEnemyAttackAnimation(attacker, primaryTarget);
         }
 
         private void HandleEnemyActionCompleted()
@@ -1645,6 +1750,7 @@ namespace Antigravity.UI
         {
             if (unit != null)
             {
+                CleanupActiveAttackForAttacker(unit);
                 AppendCombatLog($"{unit.UnitName} đã bị hạ gục khỏi sân!");
                 if (activeActingEnemy == unit)
                 {
@@ -1731,7 +1837,11 @@ namespace Antigravity.UI
                 : "THẤT BẠI! Toàn bộ đội hình phe ta đã gục ngã...");
             RefreshAllUI();
 
-            if (ResultModal == null) return;
+            if (ResultModal == null)
+            {
+                CleanupAllActiveCombatAnimations();
+                return;
+            }
 
             if (delayedResultCoroutine != null)
             {
@@ -1744,6 +1854,8 @@ namespace Antigravity.UI
         {
             yield return new WaitForSecondsRealtime(ResultModalDelaySeconds);
             delayedResultCoroutine = null;
+
+            CleanupAllActiveCombatAnimations();
 
             if (ResultModal == null) yield break;
 
@@ -1988,10 +2100,48 @@ namespace Antigravity.UI
 
                 BattleUnit unit = GridManager.Instance.GetUnitAt(isPlayerSide, cell.Row, cell.Column);
                 bool hasLivingUnit = unit != null && !unit.IsDead;
+                bool isAttackingCell = HasActiveAttackForCell(cell);
+
+                if (cell.LastBoundUnit != unit || !hasLivingUnit)
+                {
+                    if (isAttackingCell || cell.LungeCoroutine != null || cell.HitReactionCoroutine != null || cell.LastBoundUnit != null)
+                    {
+                        CleanupActiveAttackForCell(cell);
+                        ResetCellMotionAndFlash(cell, hasLivingUnit);
+                    }
+                    cell.LastBoundUnit = hasLivingUnit ? unit : null;
+                    isAttackingCell = false;
+                }
 
                 if (cell.UnitVisualRoot != null)
                 {
                     cell.UnitVisualRoot.gameObject.SetActive(hasLivingUnit);
+                }
+
+                if (cell.PedestalDisc != null)
+                {
+                    EnsureArenaAndCombatVfxAssets();
+                    if (pedestalDiscSprite != null && cell.PedestalDisc.sprite != pedestalDiscSprite)
+                    {
+                        cell.PedestalDisc.sprite = pedestalDiscSprite;
+                        cell.PedestalDisc.preserveAspect = false;
+                    }
+                    cell.PedestalDisc.color = isPlayerSide
+                        ? (hasLivingUnit ? ColorPedestalPlayerOccupied : ColorPedestalPlayerEmpty)
+                        : (hasLivingUnit ? ColorPedestalEnemyOccupied : ColorPedestalEnemyEmpty);
+                    cell.PedestalDisc.gameObject.SetActive(true);
+                }
+
+                if (cell.GroundShadow != null)
+                {
+                    EnsureGroundShadowSprite();
+                    if (groundShadowSprite != null && cell.GroundShadow.sprite != groundShadowSprite)
+                    {
+                        cell.GroundShadow.sprite = groundShadowSprite;
+                        cell.GroundShadow.color = new Color(0f, 0f, 0f, 0.72f);
+                        cell.GroundShadow.preserveAspect = false;
+                    }
+                    cell.GroundShadow.gameObject.SetActive(hasLivingUnit);
                 }
 
                 if (cell.EmptyLabelText != null)
@@ -1999,7 +2149,7 @@ namespace Antigravity.UI
                     cell.EmptyLabelText.gameObject.SetActive(!hasLivingUnit);
                     if (!hasLivingUnit)
                     {
-                        cell.EmptyLabelText.text = GetCellCoordLabel(cell.Row, cell.Column);
+                        cell.EmptyLabelText.text = GetCompactCellCoordLabel(cell.Row, cell.Column);
                     }
                 }
 
@@ -2010,12 +2160,26 @@ namespace Antigravity.UI
 
                 if (cell.SelectedHeroBorder != null)
                 {
+                    EnsureArenaAndCombatVfxAssets();
+                    Image borderImg = cell.SelectedHeroBorder.GetComponent<Image>();
+                    if (borderImg != null && pedestalRingSprite != null && borderImg.sprite != pedestalRingSprite)
+                    {
+                        borderImg.sprite = pedestalRingSprite;
+                        borderImg.preserveAspect = false;
+                    }
                     bool showSelectedHero = isPlayerSide && hasLivingUnit && selectedHero != null && unit == selectedHero;
                     cell.SelectedHeroBorder.SetActive(showSelectedHero);
                 }
 
                 if (cell.HighlightFrame != null)
                 {
+                    EnsureArenaAndCombatVfxAssets();
+                    if (pedestalRingSprite != null && cell.HighlightFrame.sprite != pedestalRingSprite)
+                    {
+                        cell.HighlightFrame.sprite = pedestalRingSprite;
+                        cell.HighlightFrame.preserveAspect = false;
+                    }
+
                     bool highlight = false;
                     Color hColor = Color.clear;
                     bool isPlayerTurn = TurnManager.Instance == null || TurnManager.Instance.IsPlayerTurn;
@@ -2039,7 +2203,7 @@ namespace Antigravity.UI
                         if (unit == selectedMoveUnit)
                         {
                             highlight = true;
-                            hColor = new Color(1f, 0.85f, 0.2f, 0.95f);
+                            hColor = new Color(1f, 0.85f, 0.2f, 0.92f);
                         }
                         else if (!hasLivingUnit || (!unit.IsRooted && (unit.GetComponent<StatusEffectController>()?.IsRooted() != true)))
                         {
@@ -2057,33 +2221,58 @@ namespace Antigravity.UI
                     if (highlight) cell.HighlightFrame.color = hColor;
                 }
 
-                if (!hasLivingUnit) continue;
+                if (!hasLivingUnit)
+                {
+                    if (cell.StandRectTransform != null && !isAttackingCell)
+                    {
+                        cell.StandRectTransform.localScale = Vector3.one;
+                    }
+                    continue;
+                }
 
                 if (cell.PortraitImage != null)
                 {
-                    Sprite portrait = unit.CharacterData != null ? unit.CharacterData.Portrait : (unit.EnemyData != null ? unit.EnemyData.Portrait : null);
-                    cell.PortraitImage.sprite = portrait;
+                    Sprite standSprite = ResolveStandSprite(unit);
+                    cell.PortraitImage.sprite = standSprite;
+                    cell.PortraitImage.preserveAspect = true;
                     if (cell.HitReactionCoroutine == null)
                     {
                         cell.PortraitImage.color = ResolveBasePortraitColor(cell, unit);
+                    }
+
+                    RectTransform standRt = cell.StandRectTransform != null
+                        ? cell.StandRectTransform
+                        : cell.PortraitImage.rectTransform;
+                    cell.StandRectTransform = standRt;
+                    if (standRt != null)
+                    {
+                        if (!cell.HasCachedStandTransform && !isAttackingCell)
+                        {
+                            cell.BaseStandAnchoredPos = standRt.anchoredPosition;
+                            cell.HasCachedStandTransform = true;
+                            cell.IdleBreathPhase = ((cell.Row * GridManager.COLS + cell.Column) * 1.15f) + (isPlayerSide ? 0f : 0.65f);
+                        }
+
+                        float facingX = ResolveStandFacingScaleX(unit);
+                        cell.BaseStandScale = new Vector3(facingX, 1f, 1f);
+                        if (cell.LungeCoroutine == null && cell.HitReactionCoroutine == null && !isAttackingCell)
+                        {
+                            standRt.localScale = cell.BaseStandScale;
+                        }
                     }
                 }
 
                 GoblinKingBossAI boss = unit.GetComponent<GoblinKingBossAI>();
                 if (cell.NameText != null)
                 {
-                    string roleTag = boss != null ? $" [BOSS P{boss.CurrentPhase}]" : string.Empty;
-                    cell.NameText.text = $"{unit.UnitName}{roleTag}";
+                    string shortName = GetShortName(unit.UnitName);
+                    string roleTag = boss != null ? $" [P{boss.CurrentPhase}]" : string.Empty;
+                    cell.NameText.text = $"{shortName}{roleTag}";
                 }
 
                 if (cell.PassiveBadgeText != null)
                 {
-                    bool showPassive = isPlayerSide && unit.CharacterData != null && !string.IsNullOrEmpty(unit.CharacterData.PassiveName);
-                    cell.PassiveBadgeText.gameObject.SetActive(showPassive);
-                    if (showPassive)
-                    {
-                        cell.PassiveBadgeText.text = $"Bị động: {unit.CharacterData.PassiveName}";
-                    }
+                    cell.PassiveBadgeText.gameObject.SetActive(false);
                 }
 
                 if (cell.BossPhaseBarRoot != null)
@@ -2146,9 +2335,10 @@ namespace Antigravity.UI
 
                 if (cell.ShieldText != null)
                 {
-                    cell.ShieldText.text = unit.CurrentShield > 0 ? $"Khiên: +{unit.CurrentShield}" : string.Empty;
+                    cell.ShieldText.text = unit.CurrentShield > 0 ? $"Khiên +{unit.CurrentShield}" : string.Empty;
                 }
 
+                RefreshCellResourceBar(cell, unit, isPlayerSide);
                 RefreshCellStatusIcons(cell, unit);
             }
         }
@@ -2418,6 +2608,23 @@ namespace Antigravity.UI
             return $"{rowPrefix} {col + 1}";
         }
 
+        private static string GetCompactCellCoordLabel(int row, int col)
+        {
+            string rowPrefix = row == (int)GridRow.Frontline ? "TT" : "HT";
+            return $"{rowPrefix} {col + 1}";
+        }
+
+        private CombatCellSlot FindCellByCoord(bool isPlayerSide, int row, int col)
+        {
+            CombatCellSlot[] pool = isPlayerSide ? PlayerCells : EnemyCells;
+            int idx = row * GridManager.COLS + col;
+            if (pool != null && idx >= 0 && idx < pool.Length)
+            {
+                return pool[idx];
+            }
+            return null;
+        }
+
         private static string GetShortName(string fullName)
         {
             if (string.IsNullOrEmpty(fullName)) return "Đơn vị";
@@ -2543,13 +2750,1441 @@ namespace Antigravity.UI
 
         private static Color ResolveBasePortraitColor(CombatCellSlot cell, BattleUnit unit)
         {
-            bool hasPortrait = unit != null
-                && ((unit.CharacterData != null && unit.CharacterData.Portrait != null)
-                    || (unit.EnemyData != null && unit.EnemyData.Portrait != null)
-                    || (cell != null && cell.PortraitImage != null && cell.PortraitImage.sprite != null));
-            if (hasPortrait) return Color.white;
+            bool hasVisual = ResolveStandSprite(unit) != null
+                || (cell != null && cell.PortraitImage != null && cell.PortraitImage.sprite != null);
+            if (hasVisual) return Color.white;
             bool playerSide = cell != null && cell.IsPlayerSide;
             return playerSide ? new Color(0.24f, 0.54f, 0.88f) : new Color(0.82f, 0.25f, 0.28f);
+        }
+
+        private void EnsureGroundShadowSprite()
+        {
+            if (groundShadowSprite != null) return;
+
+            const int width = 128;
+            const int height = 64;
+            groundShadowTexture = new Texture2D(width, height, TextureFormat.RGBA32, false);
+            groundShadowTexture.wrapMode = TextureWrapMode.Clamp;
+            groundShadowTexture.filterMode = FilterMode.Bilinear;
+
+            Color[] pixels = new Color[width * height];
+            float halfW = (width - 1) * 0.5f;
+            float halfH = (height - 1) * 0.5f;
+            for (int y = 0; y < height; y++)
+            {
+                float ny = (y - halfH) / halfH;
+                for (int x = 0; x < width; x++)
+                {
+                    float nx = (x - halfW) / halfW;
+                    float dist = Mathf.Sqrt(nx * nx + ny * ny);
+                    float alpha = Mathf.Pow(Mathf.Clamp01(1f - dist), 1.8f) * 0.72f;
+                    pixels[y * width + x] = new Color(0f, 0f, 0f, alpha);
+                }
+            }
+
+            groundShadowTexture.SetPixels(pixels);
+            groundShadowTexture.Apply();
+            groundShadowSprite = Sprite.Create(
+                groundShadowTexture,
+                new Rect(0f, 0f, width, height),
+                new Vector2(0.5f, 0.5f),
+                100f);
+        }
+
+        private static Sprite ResolveStandSprite(BattleUnit unit)
+        {
+            if (unit == null) return null;
+            if (unit.CharacterData != null)
+            {
+                return unit.CharacterData.FullBody != null ? unit.CharacterData.FullBody : unit.CharacterData.Portrait;
+            }
+            if (unit.EnemyData != null)
+            {
+                return unit.EnemyData.FullBody != null ? unit.EnemyData.FullBody : unit.EnemyData.Portrait;
+            }
+            return null;
+        }
+
+        private static float ResolveStandFacingScaleX(BattleUnit unit)
+        {
+            if (unit == null) return 1f;
+            if (unit.IsPlayerSide)
+            {
+                string id = unit.CharacterData != null ? unit.CharacterData.CharacterID : string.Empty;
+                string unitName = unit.UnitName ?? string.Empty;
+                bool flipToRight =
+                    ContainsIgnoreCase(id, "Sniper") || ContainsIgnoreCase(unitName, "Sniper") || ContainsIgnoreCase(unitName, "Xạ Thủ") ||
+                    ContainsIgnoreCase(id, "Mage") || ContainsIgnoreCase(unitName, "Mage") || ContainsIgnoreCase(unitName, "Phù Thủy") ||
+                    ContainsIgnoreCase(id, "Assassin") || ContainsIgnoreCase(unitName, "Assassin") || ContainsIgnoreCase(unitName, "Sát Thủ");
+                return flipToRight ? -1f : 1f;
+            }
+
+            bool isBoss = (unit.EnemyData != null && unit.EnemyData.IsBoss) || unit.GetComponent<GoblinKingBossAI>() != null;
+            return isBoss ? 1f : -1f;
+        }
+
+        private static bool ContainsIgnoreCase(string source, string token)
+        {
+            if (string.IsNullOrEmpty(source) || string.IsNullOrEmpty(token)) return false;
+            return source.IndexOf(token, StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        private void RefreshCellResourceBar(CombatCellSlot cell, BattleUnit unit, bool isPlayerSide)
+        {
+            if (cell == null || cell.ResourceSlider == null) return;
+
+            if (!isPlayerSide)
+            {
+                cell.ResourceSlider.gameObject.SetActive(false);
+                return;
+            }
+
+            cell.ResourceSlider.gameObject.SetActive(true);
+            heroCardDecks.TryGetValue(unit, out List<CardData> deck);
+            CardData ultCard = ResolveUltimateCard(deck);
+
+            float readyRatio;
+            string label;
+            if (ultCard != null && ultCard.Cooldown > 0 && ultCard.CurrentCooldown > 0)
+            {
+                readyRatio = Mathf.Clamp01((float)(ultCard.Cooldown - ultCard.CurrentCooldown) / ultCard.Cooldown);
+                label = $"ULT:{ultCard.CurrentCooldown}L | +{unit.APContribution}AP";
+            }
+            else
+            {
+                readyRatio = 1f;
+                label = $"ULT SẴN | +{unit.APContribution}AP";
+            }
+
+            cell.ResourceSlider.maxValue = 1f;
+            cell.ResourceSlider.value = readyRatio;
+
+            if (cell.ResourceFillImage != null)
+            {
+                cell.ResourceFillImage.color = readyRatio >= 0.999f ? ColorUltReadyFill : ColorUltChargingFill;
+            }
+            else if (cell.ResourceSlider.fillRect != null)
+            {
+                Image fillImg = cell.ResourceSlider.fillRect.GetComponent<Image>();
+                if (fillImg != null)
+                {
+                    fillImg.color = readyRatio >= 0.999f ? ColorUltReadyFill : ColorUltChargingFill;
+                }
+            }
+
+            if (cell.ResourceText != null)
+            {
+                cell.ResourceText.text = label;
+            }
+        }
+
+        private static CardData ResolveUltimateCard(List<CardData> deck)
+        {
+            if (deck == null || deck.Count == 0) return null;
+            CardData maxCdCard = null;
+            int maxCd = -1;
+            for (int i = 0; i < deck.Count; i++)
+            {
+                CardData card = deck[i];
+                if (card == null) continue;
+                if (card.CardType == CardType.Ultimate) return card;
+                if (card.Cooldown >= maxCd)
+                {
+                    maxCd = card.Cooldown;
+                    maxCdCard = card;
+                }
+            }
+            return deck.Count >= 3 && deck[2] != null ? deck[2] : maxCdCard;
+        }
+
+        private void UpdateIdleBreathing(CombatCellSlot[] cells)
+        {
+            if (cells == null) return;
+            float now = Time.time;
+            for (int i = 0; i < cells.Length; i++)
+            {
+                CombatCellSlot cell = cells[i];
+                if (cell == null || cell.StandRectTransform == null) continue;
+                if (cell.LastBoundUnit == null || cell.LastBoundUnit.IsDead) continue;
+                if (cell.UnitVisualRoot == null || !cell.UnitVisualRoot.gameObject.activeInHierarchy) continue;
+                if (cell.StandRectTransform.parent != cell.UnitVisualRoot) continue;
+                if (cell.LungeCoroutine != null || cell.HitReactionCoroutine != null || HasActiveAttackForCell(cell)) continue;
+
+                float scaleYOffset = Mathf.Sin(now * 2.4f + cell.IdleBreathPhase) * 0.025f;
+                Vector3 baseScale = cell.BaseStandScale.sqrMagnitude > 0.001f ? cell.BaseStandScale : Vector3.one;
+                cell.StandRectTransform.localScale = new Vector3(baseScale.x, baseScale.y * (1f + scaleYOffset), baseScale.z);
+
+                if (Mathf.Abs(cell.StandRectTransform.pivot.y) > 0.01f && cell.HasCachedStandTransform)
+                {
+                    float compY = cell.StandRectTransform.rect.height * scaleYOffset * cell.StandRectTransform.pivot.y;
+                    cell.StandRectTransform.anchoredPosition = cell.BaseStandAnchoredPos + new Vector2(0f, compY);
+                }
+            }
+        }
+
+        private void ClearCellCoroutines(CombatCellSlot[] cells)
+        {
+            if (cells == null) return;
+            for (int i = 0; i < cells.Length; i++)
+            {
+                CombatCellSlot cell = cells[i];
+                if (cell == null) continue;
+                if (cell.PopupCoroutine != null)
+                {
+                    StopCoroutine(cell.PopupCoroutine);
+                    cell.PopupCoroutine = null;
+                }
+                if (cell.LungeCoroutine != null)
+                {
+                    StopCoroutine(cell.LungeCoroutine);
+                    cell.LungeCoroutine = null;
+                }
+                if (cell.HitReactionCoroutine != null)
+                {
+                    StopCoroutine(cell.HitReactionCoroutine);
+                    cell.HitReactionCoroutine = null;
+                }
+            }
+        }
+
+        private void ResetCellMotionAndFlash(CombatCellSlot cell, bool hasLivingUnit)
+        {
+            if (cell == null) return;
+            CleanupActiveAttackForCell(cell);
+            if (cell.LungeCoroutine != null)
+            {
+                StopCoroutine(cell.LungeCoroutine);
+                cell.LungeCoroutine = null;
+            }
+            if (cell.HitReactionCoroutine != null)
+            {
+                StopCoroutine(cell.HitReactionCoroutine);
+                cell.HitReactionCoroutine = null;
+            }
+            if (cell.UnitVisualRoot != null)
+            {
+                cell.UnitVisualRoot.anchoredPosition = GetOrCacheVisualOrigin(cell);
+            }
+            if (cell.StandRectTransform != null)
+            {
+                cell.StandRectTransform.localRotation = Quaternion.identity;
+            }
+            if (cell.BackgroundImage != null)
+            {
+                cell.BackgroundImage.color = ResolveBaseBackgroundColor(cell, hasLivingUnit);
+            }
+            if (cell.PortraitImage != null)
+            {
+                cell.PortraitImage.color = Color.white;
+            }
+        }
+
+        private RectTransform EnsureCombatAnimationLayer()
+        {
+            if (CombatAnimationLayer == null)
+            {
+                Transform found = transform.Find("SafeAreaRoot/CombatAnimationLayer");
+                if (found != null) CombatAnimationLayer = found as RectTransform;
+            }
+            return CombatAnimationLayer;
+        }
+
+        private void EnsureArenaAndCombatVfxAssets()
+        {
+            if (pedestalDiscSprite == null)
+            {
+                pedestalDiscSprite = CreatePedestalDiscSprite(128, 64);
+            }
+            if (pedestalRingSprite == null)
+            {
+                pedestalRingSprite = CreatePedestalRingSprite(128, 64);
+            }
+            if (slashArcSprite == null)
+            {
+                slashArcSprite = CreateSlashArcSprite(128, 128);
+            }
+            if (impactSparkSprite == null)
+            {
+                impactSparkSprite = CreateImpactSparkSprite(64, 64);
+            }
+            if (projectileSprite == null)
+            {
+                projectileSprite = CreateProjectileBoltSprite(96, 32);
+            }
+            if (orbSprite == null)
+            {
+                orbSprite = CreateGlowingOrbSprite(64, 64);
+            }
+        }
+
+        private void ApplyArenaBackdropForStage(int stageIndex)
+        {
+            if (ArenaBackgroundImage == null)
+            {
+                Transform foundBg = transform.Find("CombatBackdrop");
+                if (foundBg != null) ArenaBackgroundImage = foundBg.GetComponent<Image>();
+            }
+            if (ArenaBackgroundImage == null) return;
+
+            bool isStage2 = stageIndex == 1;
+            Sprite stageSprite = isStage2 ? Stage2ArenaSprite : Stage1ArenaSprite;
+            if (stageSprite == null)
+            {
+                stageSprite = CreateArenaGradientSprite(isStage2);
+            }
+
+            ArenaBackgroundImage.sprite = stageSprite;
+            ArenaBackgroundImage.preserveAspect = false;
+            ArenaBackgroundImage.color = Color.white;
+        }
+
+        private Sprite RegisterRuntimeSprite(Texture2D tex, float pixelsPerUnit = 100f)
+        {
+            if (tex == null) return null;
+            runtimeProceduralTextures.Add(tex);
+            Sprite sp = Sprite.Create(tex, new Rect(0f, 0f, tex.width, tex.height), new Vector2(0.5f, 0.5f), pixelsPerUnit);
+            if (sp != null) runtimeProceduralSprites.Add(sp);
+            return sp;
+        }
+
+        private void DestroyAllProceduralAssets()
+        {
+            for (int i = 0; i < runtimeProceduralSprites.Count; i++)
+            {
+                if (runtimeProceduralSprites[i] != null) Destroy(runtimeProceduralSprites[i]);
+            }
+            runtimeProceduralSprites.Clear();
+
+            for (int i = 0; i < runtimeProceduralTextures.Count; i++)
+            {
+                if (runtimeProceduralTextures[i] != null) Destroy(runtimeProceduralTextures[i]);
+            }
+            runtimeProceduralTextures.Clear();
+
+            pedestalDiscSprite = null;
+            pedestalRingSprite = null;
+            slashArcSprite = null;
+            impactSparkSprite = null;
+            projectileSprite = null;
+            orbSprite = null;
+
+            if (groundShadowSprite != null)
+            {
+                Destroy(groundShadowSprite);
+                groundShadowSprite = null;
+            }
+            if (groundShadowTexture != null)
+            {
+                Destroy(groundShadowTexture);
+                groundShadowTexture = null;
+            }
+        }
+
+        private Sprite CreatePedestalDiscSprite(int width, int height)
+        {
+            Texture2D tex = new Texture2D(width, height, TextureFormat.RGBA32, false);
+            tex.wrapMode = TextureWrapMode.Clamp;
+            tex.filterMode = FilterMode.Bilinear;
+            Color[] pixels = new Color[width * height];
+            float halfW = (width - 1) * 0.5f;
+            float halfH = (height - 1) * 0.5f;
+
+            for (int y = 0; y < height; y++)
+            {
+                float ny = (y - halfH) / halfH;
+                for (int x = 0; x < width; x++)
+                {
+                    float nx = (x - halfW) / halfW;
+                    float d = Mathf.Sqrt(nx * nx + ny * ny);
+                    float fillAlpha = d < 0.85f ? 0.34f * (1f - d * 0.35f) : 0f;
+                    float rimDelta = Mathf.Abs(d - 0.89f);
+                    float rimAlpha = d <= 1.0f ? Mathf.Clamp01(1f - rimDelta / 0.11f) * 0.92f : 0f;
+                    float alpha = Mathf.Max(fillAlpha, rimAlpha);
+                    pixels[y * width + x] = new Color(1f, 1f, 1f, alpha);
+                }
+            }
+
+            tex.SetPixels(pixels);
+            tex.Apply();
+            return RegisterRuntimeSprite(tex);
+        }
+
+        private Sprite CreatePedestalRingSprite(int width, int height)
+        {
+            Texture2D tex = new Texture2D(width, height, TextureFormat.RGBA32, false);
+            tex.wrapMode = TextureWrapMode.Clamp;
+            tex.filterMode = FilterMode.Bilinear;
+            Color[] pixels = new Color[width * height];
+            float halfW = (width - 1) * 0.5f;
+            float halfH = (height - 1) * 0.5f;
+
+            for (int y = 0; y < height; y++)
+            {
+                float ny = (y - halfH) / halfH;
+                for (int x = 0; x < width; x++)
+                {
+                    float nx = (x - halfW) / halfW;
+                    float d = Mathf.Sqrt(nx * nx + ny * ny);
+                    float ringDelta = Mathf.Abs(d - 0.86f);
+                    float alpha = (d >= 0.70f && d <= 1.0f) ? Mathf.Pow(Mathf.Clamp01(1f - ringDelta / 0.15f), 1.2f) : 0f;
+                    pixels[y * width + x] = new Color(1f, 1f, 1f, alpha);
+                }
+            }
+
+            tex.SetPixels(pixels);
+            tex.Apply();
+            return RegisterRuntimeSprite(tex);
+        }
+
+        private Sprite CreateSlashArcSprite(int width, int height)
+        {
+            Texture2D tex = new Texture2D(width, height, TextureFormat.RGBA32, false);
+            tex.wrapMode = TextureWrapMode.Clamp;
+            tex.filterMode = FilterMode.Bilinear;
+            Color[] pixels = new Color[width * height];
+            float halfW = (width - 1) * 0.5f;
+            float halfH = (height - 1) * 0.5f;
+
+            for (int y = 0; y < height; y++)
+            {
+                float ny = (y - halfH) / halfH;
+                for (int x = 0; x < width; x++)
+                {
+                    float nx = (x - halfW) / halfW;
+                    float dOuter = Mathf.Sqrt(nx * nx + ny * ny);
+                    float dxInner = nx + 0.28f;
+                    float dyInner = ny - 0.28f;
+                    float dInner = Mathf.Sqrt(dxInner * dxInner + dyInner * dyInner);
+
+                    float diagFocus = Mathf.Clamp01(((nx - ny) * 0.5f + 0.55f));
+                    float arcMask = 0f;
+                    if (dOuter <= 0.96f && dInner >= 0.72f)
+                    {
+                        float edgeOuter = Mathf.Clamp01((0.96f - dOuter) / 0.16f);
+                        float edgeInner = Mathf.Clamp01((dInner - 0.72f) / 0.22f);
+                        float tipTaper = Mathf.Clamp01((nx - ny + 0.85f) * 0.75f);
+                        arcMask = Mathf.Pow(edgeOuter * edgeInner, 0.75f) * tipTaper * diagFocus;
+                    }
+
+                    float alpha = Mathf.Clamp01(arcMask * 1.35f);
+                    pixels[y * width + x] = new Color(1f, 1f, 1f, alpha);
+                }
+            }
+
+            tex.SetPixels(pixels);
+            tex.Apply();
+            return RegisterRuntimeSprite(tex);
+        }
+
+        private Sprite CreateImpactSparkSprite(int width, int height)
+        {
+            Texture2D tex = new Texture2D(width, height, TextureFormat.RGBA32, false);
+            tex.wrapMode = TextureWrapMode.Clamp;
+            tex.filterMode = FilterMode.Bilinear;
+            Color[] pixels = new Color[width * height];
+            float halfW = (width - 1) * 0.5f;
+            float halfH = (height - 1) * 0.5f;
+
+            for (int y = 0; y < height; y++)
+            {
+                float ny = (y - halfH) / halfH;
+                for (int x = 0; x < width; x++)
+                {
+                    float nx = (x - halfW) / halfW;
+                    float d = Mathf.Sqrt(nx * nx + ny * ny);
+                    float core = Mathf.Exp(-d * 4.2f);
+                    float rayH = Mathf.Exp(-Mathf.Abs(ny) * 14f) * Mathf.Clamp01(1f - Mathf.Abs(nx));
+                    float rayV = Mathf.Exp(-Mathf.Abs(nx) * 14f) * Mathf.Clamp01(1f - Mathf.Abs(ny));
+                    float diagA = Mathf.Exp(-Mathf.Abs(nx - ny) * 16f) * Mathf.Clamp01(1f - d) * 0.7f;
+                    float diagB = Mathf.Exp(-Mathf.Abs(nx + ny) * 16f) * Mathf.Clamp01(1f - d) * 0.7f;
+                    float alpha = Mathf.Clamp01(Mathf.Max(core, Mathf.Max(Mathf.Max(rayH, rayV), Mathf.Max(diagA, diagB))));
+                    pixels[y * width + x] = new Color(1f, 1f, 1f, alpha);
+                }
+            }
+
+            tex.SetPixels(pixels);
+            tex.Apply();
+            return RegisterRuntimeSprite(tex);
+        }
+
+        private Sprite CreateProjectileBoltSprite(int width, int height)
+        {
+            Texture2D tex = new Texture2D(width, height, TextureFormat.RGBA32, false);
+            tex.wrapMode = TextureWrapMode.Clamp;
+            tex.filterMode = FilterMode.Bilinear;
+            Color[] pixels = new Color[width * height];
+            float halfW = (width - 1) * 0.5f;
+            float halfH = (height - 1) * 0.5f;
+
+            for (int y = 0; y < height; y++)
+            {
+                float ny = (y - halfH) / halfH;
+                for (int x = 0; x < width; x++)
+                {
+                    float nx = (x - halfW) / halfW; // -1 đuôi .. +1 mũi nhọn
+                    float headTaper = nx > 0.30f ? Mathf.Clamp01((1f - nx) / 0.70f) : Mathf.Clamp01((nx + 1f) / 1.30f);
+                    float thickness = Mathf.Max(0.06f, headTaper * 0.68f);
+                    float radialY = Mathf.Abs(ny) / thickness;
+                    float alpha = radialY < 1f ? Mathf.Pow(1f - radialY, 1.3f) * headTaper : 0f;
+                    if (nx > 0.45f)
+                    {
+                        float tipBoost = Mathf.Clamp01(1f - Mathf.Abs(ny) / Mathf.Max(0.05f, (1f - nx) * 1.4f));
+                        alpha = Mathf.Max(alpha, tipBoost);
+                    }
+                    pixels[y * width + x] = new Color(1f, 1f, 1f, Mathf.Clamp01(alpha));
+                }
+            }
+
+            tex.SetPixels(pixels);
+            tex.Apply();
+            return RegisterRuntimeSprite(tex);
+        }
+
+        private Sprite CreateGlowingOrbSprite(int width, int height)
+        {
+            Texture2D tex = new Texture2D(width, height, TextureFormat.RGBA32, false);
+            tex.wrapMode = TextureWrapMode.Clamp;
+            tex.filterMode = FilterMode.Bilinear;
+            Color[] pixels = new Color[width * height];
+            float halfW = (width - 1) * 0.5f;
+            float halfH = (height - 1) * 0.5f;
+
+            for (int y = 0; y < height; y++)
+            {
+                float ny = (y - halfH) / halfH;
+                for (int x = 0; x < width; x++)
+                {
+                    float nx = (x - halfW) / halfW;
+                    float d = Mathf.Sqrt(nx * nx + ny * ny);
+                    float alpha = Mathf.Pow(Mathf.Clamp01(1f - d), 1.35f);
+                    pixels[y * width + x] = new Color(1f, 1f, 1f, alpha);
+                }
+            }
+
+            tex.SetPixels(pixels);
+            tex.Apply();
+            return RegisterRuntimeSprite(tex);
+        }
+
+        private Sprite CreateArenaGradientSprite(bool isStage2)
+        {
+            const int width = 256;
+            const int height = 144;
+            Texture2D tex = new Texture2D(width, height, TextureFormat.RGBA32, false);
+            tex.wrapMode = TextureWrapMode.Clamp;
+            tex.filterMode = FilterMode.Bilinear;
+            Color[] pixels = new Color[width * height];
+
+            Color skyTop = isStage2 ? new Color(0.08f, 0.03f, 0.05f, 1f) : new Color(0.04f, 0.07f, 0.14f, 1f);
+            Color horizon = isStage2 ? new Color(0.32f, 0.10f, 0.08f, 1f) : new Color(0.11f, 0.24f, 0.30f, 1f);
+            Color floorColor = isStage2 ? new Color(0.14f, 0.05f, 0.06f, 1f) : new Color(0.07f, 0.14f, 0.19f, 1f);
+            Color centerGlow = isStage2 ? new Color(0.55f, 0.20f, 0.07f, 1f) : new Color(0.14f, 0.36f, 0.44f, 1f);
+
+            for (int y = 0; y < height; y++)
+            {
+                float v = y / (float)(height - 1);
+                for (int x = 0; x < width; x++)
+                {
+                    float u = x / (float)(width - 1);
+                    Color baseCol = v > 0.64f
+                        ? Color.Lerp(horizon, skyTop, Mathf.Clamp01((v - 0.64f) / 0.36f))
+                        : Color.Lerp(floorColor, horizon, Mathf.Clamp01(v / 0.64f));
+
+                    float dx = (u - 0.5f) * 1.4f;
+                    float dy = (v - 0.52f) * 2.1f;
+                    float arenaDist = Mathf.Sqrt(dx * dx + dy * dy);
+                    float glowMask = Mathf.Exp(-arenaDist * arenaDist * 2.4f) * 0.35f;
+                    baseCol = Color.Lerp(baseCol, centerGlow, glowMask);
+
+                    // Đường tròn đấu trường mờ giữa sân (0.50, 0.52)
+                    float ringDelta = Mathf.Abs(arenaDist - 0.56f);
+                    if (ringDelta < 0.04f)
+                    {
+                        float ringStrength = (1f - ringDelta / 0.04f) * 0.22f;
+                        baseCol = Color.Lerp(baseCol, centerGlow * 1.5f, ringStrength);
+                    }
+
+                    // Vignette tối bốn góc để tôn nổi nhân vật & thanh máu
+                    float edgeDist = Mathf.Max(Mathf.Abs(u - 0.5f), Mathf.Abs(v - 0.5f)) * 2f;
+                    float vignette = Mathf.Lerp(1f, 0.55f, Mathf.Pow(Mathf.Clamp01(edgeDist), 2.2f));
+                    pixels[y * width + x] = new Color(baseCol.r * vignette, baseCol.g * vignette, baseCol.b * vignette, 1f);
+                }
+            }
+
+            tex.SetPixels(pixels);
+            tex.Apply();
+            return RegisterRuntimeSprite(tex);
+        }
+
+        private bool HasActiveAttackForCell(CombatCellSlot cell)
+        {
+            if (cell == null) return false;
+            for (int i = 0; i < activeAttackAnims.Count; i++)
+            {
+                if (activeAttackAnims[i].AttackerCell == cell) return true;
+            }
+            return false;
+        }
+
+        private void CleanupActiveAttackForCell(CombatCellSlot cell)
+        {
+            if (cell == null) return;
+            for (int i = activeAttackAnims.Count - 1; i >= 0; i--)
+            {
+                if (activeAttackAnims[i].AttackerCell == cell)
+                {
+                    StopAndRestoreAttackAnimAt(i);
+                }
+            }
+        }
+
+        private void CleanupActiveAttackForAttacker(BattleUnit attacker)
+        {
+            if (attacker == null) return;
+            for (int i = activeAttackAnims.Count - 1; i >= 0; i--)
+            {
+                if (activeAttackAnims[i].Attacker == attacker)
+                {
+                    StopAndRestoreAttackAnimAt(i);
+                }
+            }
+        }
+
+        private void CleanupAllActiveCombatAnimations()
+        {
+            for (int i = activeAttackAnims.Count - 1; i >= 0; i--)
+            {
+                StopAndRestoreAttackAnimAt(i);
+            }
+            activeAttackAnims.Clear();
+
+            for (int i = 0; i < activeStandaloneVfxCoroutines.Count; i++)
+            {
+                if (activeStandaloneVfxCoroutines[i] != null)
+                {
+                    StopCoroutine(activeStandaloneVfxCoroutines[i]);
+                }
+            }
+            activeStandaloneVfxCoroutines.Clear();
+
+            for (int i = 0; i < activeStandaloneVfxObjects.Count; i++)
+            {
+                if (activeStandaloneVfxObjects[i] != null)
+                {
+                    Destroy(activeStandaloneVfxObjects[i]);
+                }
+            }
+            activeStandaloneVfxObjects.Clear();
+        }
+
+        private void StopAndRestoreAttackAnimAt(int index)
+        {
+            if (index < 0 || index >= activeAttackAnims.Count) return;
+            ActiveAttackAnim anim = activeAttackAnims[index];
+            activeAttackAnims.RemoveAt(index);
+            if (anim == null) return;
+
+            if (anim.Coroutine != null)
+            {
+                StopCoroutine(anim.Coroutine);
+                anim.Coroutine = null;
+            }
+
+            RestoreActiveAttackAnim(anim);
+        }
+
+        private void RestoreActiveAttackAnim(ActiveAttackAnim anim)
+        {
+            if (anim == null) return;
+
+            for (int i = 0; i < anim.SpawnedVfxObjects.Count; i++)
+            {
+                if (anim.SpawnedVfxObjects[i] != null)
+                {
+                    Destroy(anim.SpawnedVfxObjects[i]);
+                }
+            }
+            anim.SpawnedVfxObjects.Clear();
+
+            if (anim.StandRt != null && anim.OriginalParent != null)
+            {
+                anim.StandRt.SetParent(anim.OriginalParent, false);
+                anim.StandRt.SetSiblingIndex(anim.OriginalSiblingIndex);
+                anim.StandRt.pivot = anim.OriginalPivot;
+                anim.StandRt.anchorMin = anim.OriginalAnchorMin;
+                anim.StandRt.anchorMax = anim.OriginalAnchorMax;
+                anim.StandRt.offsetMin = anim.OriginalOffsetMin;
+                anim.StandRt.offsetMax = anim.OriginalOffsetMax;
+                anim.StandRt.anchoredPosition = anim.OriginalAnchoredPos;
+                anim.StandRt.localRotation = Quaternion.identity;
+                anim.StandRt.localScale = anim.OriginalLocalScale;
+            }
+        }
+
+        private void TriggerCardAttackAnimation(BattleUnit caster, BattleUnit primaryTarget, CardData card, CombatCellSlot resolvedTargetCell)
+        {
+            if (caster == null || card == null) return;
+            EnsureArenaAndCombatVfxAssets();
+            RectTransform animLayer = EnsureCombatAnimationLayer();
+            CombatCellSlot casterCell = FindCellForUnit(caster);
+            if (casterCell == null || animLayer == null)
+            {
+                TriggerLungeOnUnit(caster);
+                return;
+            }
+
+            ClassifyCardAttackVisual(
+                caster,
+                card,
+                out CombatAttackVisualKind kind,
+                out Color vfxColor,
+                out bool doubleSlash,
+                out bool isHeavySlam);
+
+            if (kind == CombatAttackVisualKind.None)
+            {
+                TriggerLungeOnUnit(caster);
+                return;
+            }
+
+            if (resolvedTargetCell == null && primaryTarget != null)
+            {
+                resolvedTargetCell = FindCellForUnit(primaryTarget);
+            }
+
+            List<CombatCellSlot> extraHitCells = new List<CombatCellSlot>();
+            if (GridManager.Instance != null)
+            {
+                if (card.TargetRange == TargetRange.BlastRow && resolvedTargetCell != null)
+                {
+                    List<BattleUnit> blastUnits = GridManager.Instance.GetBlastTargets(false, resolvedTargetCell.Row, resolvedTargetCell.Column);
+                    for (int i = 0; i < blastUnits.Count; i++)
+                    {
+                        CombatCellSlot c = FindCellForUnit(blastUnits[i]);
+                        if (c != null && c != resolvedTargetCell && !extraHitCells.Contains(c))
+                        {
+                            extraHitCells.Add(c);
+                        }
+                    }
+                }
+                else if (card.TargetRange == TargetRange.PierceColumn && resolvedTargetCell != null)
+                {
+                    CombatCellSlot backCell = FindCellByCoord(false, (int)GridRow.Backline, resolvedTargetCell.Column);
+                    if (backCell != null && backCell != resolvedTargetCell)
+                    {
+                        extraHitCells.Add(backCell);
+                    }
+                }
+                else if (card.TargetRange == TargetRange.AllEnemies)
+                {
+                    List<BattleUnit> allEnemies = GridManager.Instance.GetAllLivingUnits(false);
+                    for (int i = 0; i < allEnemies.Count; i++)
+                    {
+                        CombatCellSlot c = FindCellForUnit(allEnemies[i]);
+                        if (c != null && !extraHitCells.Contains(c))
+                        {
+                            extraHitCells.Add(c);
+                        }
+                    }
+                    if (resolvedTargetCell != null && !extraHitCells.Contains(resolvedTargetCell))
+                    {
+                        extraHitCells.Add(resolvedTargetCell);
+                    }
+                }
+            }
+
+            if (kind == CombatAttackVisualKind.MeleeSlash)
+            {
+                if (resolvedTargetCell == null)
+                {
+                    TriggerLungeOnUnit(caster);
+                    return;
+                }
+                LaunchMeleeSlashAnim(caster, casterCell, resolvedTargetCell, extraHitCells, vfxColor, doubleSlash, isHeavySlam, 0.14f, 0.14f, 0.16f);
+            }
+            else if (kind == CombatAttackVisualKind.RangedProjectile)
+            {
+                if (resolvedTargetCell == null)
+                {
+                    TriggerLungeOnUnit(caster);
+                    return;
+                }
+                bool isEnergyArrow = card.CardID.StartsWith("CARD_SNIPER_", StringComparison.OrdinalIgnoreCase)
+                    || card.CardID == "CARD_ASSASSIN_SKILL";
+                LaunchRangedProjectileAnim(caster, casterCell, resolvedTargetCell, extraHitCells, vfxColor, isEnergyArrow);
+            }
+            else if (kind == CombatAttackVisualKind.MageMeteor)
+            {
+                LaunchMageMeteorAnim(caster, casterCell, extraHitCells.Count > 0 ? extraHitCells : new List<CombatCellSlot> { resolvedTargetCell }, vfxColor);
+            }
+        }
+
+        private void TriggerEnemyAttackAnimation(BattleUnit attacker, BattleUnit primaryTarget)
+        {
+            if (attacker == null || attacker.IsDead) return;
+            EnsureArenaAndCombatVfxAssets();
+            RectTransform animLayer = EnsureCombatAnimationLayer();
+            CombatCellSlot attackerCell = FindCellForUnit(attacker);
+            if (attackerCell == null || animLayer == null)
+            {
+                TriggerLungeOnUnit(attacker);
+                return;
+            }
+
+            GoblinKingBossAI boss = attacker.GetComponent<GoblinKingBossAI>();
+            bool isBoss = boss != null || (attacker.EnemyData != null && attacker.EnemyData.IsBoss);
+
+            CombatCellSlot primaryCell = FindCellForUnit(primaryTarget);
+            if (primaryCell == null && boss != null && boss.LastTargetRow >= 0 && boss.LastTargetCol >= 0)
+            {
+                primaryCell = FindCellByCoord(true, boss.LastTargetRow, boss.LastTargetCol);
+            }
+            if (primaryCell == null)
+            {
+                BattleUnit fallbackHero = GetAnyLivingPlayerUnit();
+                primaryCell = FindCellForUnit(fallbackHero);
+            }
+            if (primaryCell == null)
+            {
+                TriggerLungeOnUnit(attacker);
+                return;
+            }
+
+            List<CombatCellSlot> secondaryCells = new List<CombatCellSlot>();
+            if (isBoss && GridManager.Instance != null && boss != null && boss.LastTargetRow >= 0 && boss.LastTargetCol >= 0)
+            {
+                List<BattleUnit> blastHits = GridManager.Instance.GetBlastTargets(true, boss.LastTargetRow, boss.LastTargetCol);
+                for (int i = 0; i < blastHits.Count; i++)
+                {
+                    CombatCellSlot c = FindCellForUnit(blastHits[i]);
+                    if (c != null && c != primaryCell && !secondaryCells.Contains(c))
+                    {
+                        secondaryCells.Add(c);
+                    }
+                }
+            }
+
+            Color slashColor = isBoss
+                ? new Color(1.0f, 0.38f, 0.16f, 1f)
+                : new Color(1.0f, 0.28f, 0.28f, 1f);
+
+            if (isBoss)
+            {
+                LaunchMeleeSlashAnim(attacker, attackerCell, primaryCell, secondaryCells, slashColor, doubleSlash: true, isHeavySlam: true, 0.15f, 0.15f, 0.17f);
+            }
+            else
+            {
+                LaunchMeleeSlashAnim(attacker, attackerCell, primaryCell, secondaryCells, slashColor, doubleSlash: false, isHeavySlam: false, 0.13f, 0.13f, 0.15f);
+            }
+        }
+
+        private static void ClassifyCardAttackVisual(
+            BattleUnit caster,
+            CardData card,
+            out CombatAttackVisualKind kind,
+            out Color vfxColor,
+            out bool doubleSlash,
+            out bool isHeavySlam)
+        {
+            doubleSlash = false;
+            isHeavySlam = false;
+            string id = card != null ? (card.CardID ?? string.Empty) : string.Empty;
+
+            switch (id)
+            {
+                case "CARD_PALADIN_BASIC":
+                    kind = CombatAttackVisualKind.MeleeSlash;
+                    vfxColor = new Color(1.0f, 0.86f, 0.25f, 1f);
+                    return;
+
+                case "CARD_ASSASSIN_BASIC":
+                    kind = CombatAttackVisualKind.MeleeSlash;
+                    vfxColor = new Color(0.76f, 0.28f, 1.0f, 1f);
+                    return;
+
+                case "CARD_ASSASSIN_ULT":
+                    kind = CombatAttackVisualKind.MeleeSlash;
+                    vfxColor = new Color(0.84f, 0.22f, 1.0f, 1f);
+                    doubleSlash = true;
+                    return;
+
+                case "CARD_ASSASSIN_SKILL":
+                    kind = CombatAttackVisualKind.RangedProjectile;
+                    vfxColor = new Color(0.32f, 0.94f, 0.48f, 1f);
+                    return;
+
+                case "CARD_GOLEM_BASIC":
+                case "CARD_GOLEM_SKILL":
+                case "CARD_GOLEM_ULT":
+                    kind = CombatAttackVisualKind.MeleeSlash;
+                    vfxColor = new Color(1.0f, 0.42f, 0.14f, 1f);
+                    isHeavySlam = true;
+                    return;
+
+                case "CARD_SNIPER_BASIC":
+                case "CARD_SNIPER_SKILL":
+                case "CARD_SNIPER_ULT":
+                    kind = CombatAttackVisualKind.RangedProjectile;
+                    vfxColor = new Color(0.35f, 1.0f, 0.68f, 1f);
+                    return;
+
+                case "CARD_MAGE_BASIC":
+                    kind = CombatAttackVisualKind.RangedProjectile;
+                    vfxColor = new Color(1.0f, 0.52f, 0.16f, 1f);
+                    return;
+
+                case "CARD_MAGE_SKILL":
+                    kind = CombatAttackVisualKind.RangedProjectile;
+                    vfxColor = new Color(0.76f, 0.36f, 1.0f, 1f);
+                    return;
+
+                case "CARD_MAGE_ULT":
+                    kind = CombatAttackVisualKind.MageMeteor;
+                    vfxColor = new Color(1.0f, 0.42f, 0.12f, 1f);
+                    return;
+            }
+
+            if (caster != null && caster.GetComponent<HeroSniper>() != null)
+            {
+                kind = CombatAttackVisualKind.RangedProjectile;
+                vfxColor = new Color(0.35f, 1.0f, 0.68f, 1f);
+            }
+            else if (caster != null && caster.CharacterData != null && ContainsIgnoreCase(caster.CharacterData.CharacterID, "Mage"))
+            {
+                kind = card != null && card.TargetRange == TargetRange.AllEnemies ? CombatAttackVisualKind.MageMeteor : CombatAttackVisualKind.RangedProjectile;
+                vfxColor = new Color(1.0f, 0.50f, 0.18f, 1f);
+            }
+            else
+            {
+                kind = CombatAttackVisualKind.MeleeSlash;
+                vfxColor = new Color(1.0f, 0.85f, 0.28f, 1f);
+            }
+        }
+
+        private void LaunchMeleeSlashAnim(
+            BattleUnit attacker,
+            CombatCellSlot attackerCell,
+            CombatCellSlot targetCell,
+            List<CombatCellSlot> secondaryCells,
+            Color slashColor,
+            bool doubleSlash,
+            bool isHeavySlam,
+            float dashDur,
+            float slashDur,
+            float returnDur)
+        {
+            if (attackerCell == null || targetCell == null || CombatAnimationLayer == null) return;
+            RectTransform standRt = attackerCell.StandRectTransform != null
+                ? attackerCell.StandRectTransform
+                : (attackerCell.PortraitImage != null ? attackerCell.PortraitImage.rectTransform : null);
+            if (standRt == null) return;
+
+            CleanupActiveAttackForAttacker(attacker);
+            CleanupActiveAttackForCell(attackerCell);
+
+            ActiveAttackAnim anim = new ActiveAttackAnim
+            {
+                Attacker = attacker,
+                AttackerCell = attackerCell,
+                StandRt = standRt,
+                OriginalParent = standRt.parent,
+                OriginalSiblingIndex = standRt.GetSiblingIndex(),
+                OriginalAnchorMin = standRt.anchorMin,
+                OriginalAnchorMax = standRt.anchorMax,
+                OriginalOffsetMin = standRt.offsetMin,
+                OriginalOffsetMax = standRt.offsetMax,
+                OriginalAnchoredPos = standRt.anchoredPosition,
+                OriginalPivot = standRt.pivot,
+                OriginalLocalScale = attackerCell.BaseStandScale.sqrMagnitude > 0.001f ? attackerCell.BaseStandScale : standRt.localScale
+            };
+
+            activeAttackAnims.Add(anim);
+            anim.Coroutine = StartCoroutine(PlayMeleeSlashCoroutine(anim, targetCell, secondaryCells, slashColor, doubleSlash, isHeavySlam, dashDur, slashDur, returnDur));
+        }
+
+        private IEnumerator PlayMeleeSlashCoroutine(
+            ActiveAttackAnim anim,
+            CombatCellSlot targetCell,
+            List<CombatCellSlot> secondaryCells,
+            Color slashColor,
+            bool doubleSlash,
+            bool isHeavySlam,
+            float dashDur,
+            float slashDur,
+            float returnDur)
+        {
+            RectTransform standRt = anim.StandRt;
+            RectTransform layer = CombatAnimationLayer;
+            if (standRt == null || layer == null || targetCell == null)
+            {
+                activeAttackAnims.Remove(anim);
+                RestoreActiveAttackAnim(anim);
+                yield break;
+            }
+
+            Vector2 cachedSize = standRt.rect.size;
+            if (cachedSize.x < 40f || cachedSize.y < 40f)
+            {
+                cachedSize = new Vector2(160f, 120f);
+            }
+            Vector3 startWorldPos = standRt.position;
+            Vector3 startFootWorld = standRt.TransformPoint(new Vector3(standRt.rect.center.x, standRt.rect.yMin, 0f));
+
+            RectTransform targetRefRt = targetCell.PortraitImage != null
+                ? targetCell.PortraitImage.rectTransform
+                : targetCell.CellButton.GetComponent<RectTransform>();
+            Vector3 targetFootWorld = targetRefRt.TransformPoint(new Vector3(targetRefRt.rect.center.x, targetRefRt.rect.yMin, 0f));
+            Vector3 targetTorsoWorld = targetRefRt.TransformPoint(targetRefRt.rect.center);
+
+            standRt.SetParent(layer, false);
+            standRt.anchorMin = new Vector2(0.5f, 0.5f);
+            standRt.anchorMax = new Vector2(0.5f, 0.5f);
+            standRt.sizeDelta = cachedSize;
+            standRt.SetAsLastSibling();
+            standRt.position = startWorldPos;
+            standRt.localScale = anim.OriginalLocalScale;
+
+            Vector2 startLocal = standRt.anchoredPosition;
+            Vector2 startFootLocal = WorldToLayerAnchoredPos(layer, startFootWorld);
+            Vector2 pivotOffsetFromFoot = startLocal - startFootLocal;
+
+            Vector2 targetFootLocal = WorldToLayerAnchoredPos(layer, targetFootWorld);
+            Vector2 targetTorsoLocal = WorldToLayerAnchoredPos(layer, targetTorsoWorld);
+
+            float dir = anim.AttackerCell.IsPlayerSide ? 1f : -1f;
+            float stopOffset = isHeavySlam ? 84f : 72f;
+            Vector2 strikeSpotLocal = new Vector2(targetFootLocal.x - dir * stopOffset, targetFootLocal.y) + pivotOffsetFromFoot;
+
+            // Pha 1: Lao áp sát tới ngay trước mặt mục tiêu (~0.13-0.15s)
+            float leanForwardDeg = anim.AttackerCell.IsPlayerSide ? -12f : 12f;
+            float elapsed = 0f;
+            while (elapsed < dashDur)
+            {
+                elapsed += Time.deltaTime;
+                float u = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(elapsed / dashDur));
+                standRt.anchoredPosition = Vector2.Lerp(startLocal, strikeSpotLocal, u);
+                standRt.localRotation = Quaternion.Euler(0f, 0f, Mathf.Lerp(0f, leanForwardDeg, u));
+                yield return null;
+            }
+
+            // Pha 2: Vung vũ khí + Vệt chém kiếm + Tia va chạm + Lan nổ (~0.13-0.15s)
+            Image primarySlash = CreateLayerVfxImage("SlashVfx", layer, slashArcSprite, slashColor, targetTorsoLocal,
+                isHeavySlam ? new Vector2(205f, 205f) : new Vector2(165f, 165f));
+            primarySlash.rectTransform.localScale = new Vector3(dir, 1f, 1f);
+            anim.SpawnedVfxObjects.Add(primarySlash.gameObject);
+
+            Image secondSlash = null;
+            if (doubleSlash)
+            {
+                secondSlash = CreateLayerVfxImage("CrossSlashVfx", layer, slashArcSprite, new Color(slashColor.r, slashColor.g, slashColor.b, 0.9f),
+                    targetTorsoLocal + new Vector2(0f, 10f), new Vector2(150f, 150f));
+                secondSlash.rectTransform.localScale = new Vector3(-dir, 1f, 1f);
+                anim.SpawnedVfxObjects.Add(secondSlash.gameObject);
+            }
+
+            Image impactSpark = CreateLayerVfxImage("ImpactSpark", layer, impactSparkSprite, Color.Lerp(slashColor, Color.white, 0.45f),
+                targetTorsoLocal, isHeavySlam ? new Vector2(150f, 150f) : new Vector2(118f, 118f));
+            anim.SpawnedVfxObjects.Add(impactSpark.gameObject);
+
+            List<Image> extraSparks = new List<Image>();
+            if (secondaryCells != null)
+            {
+                for (int i = 0; i < secondaryCells.Count; i++)
+                {
+                    CombatCellSlot sc = secondaryCells[i];
+                    if (sc == null) continue;
+                    RectTransform scRt = sc.PortraitImage != null ? sc.PortraitImage.rectTransform : sc.CellButton.GetComponent<RectTransform>();
+                    Vector2 scLocal = WorldToLayerAnchoredPos(layer, scRt.TransformPoint(scRt.rect.center));
+                    Image exSlash = CreateLayerVfxImage("BlastWave", layer, impactSparkSprite, slashColor, scLocal, new Vector2(110f, 110f));
+                    anim.SpawnedVfxObjects.Add(exSlash.gameObject);
+                    extraSparks.Add(exSlash);
+                }
+            }
+
+            float chopDeg = anim.AttackerCell.IsPlayerSide ? -18f : 18f;
+            float slashStartAngle = anim.AttackerCell.IsPlayerSide ? 42f : -42f;
+            float slashEndAngle = anim.AttackerCell.IsPlayerSide ? -48f : 48f;
+
+            elapsed = 0f;
+            while (elapsed < slashDur)
+            {
+                elapsed += Time.deltaTime;
+                float t = Mathf.Clamp01(elapsed / slashDur);
+                float bodySwing = Mathf.Sin(t * Mathf.PI);
+                standRt.localRotation = Quaternion.Euler(0f, 0f, Mathf.Lerp(leanForwardDeg, chopDeg, bodySwing));
+
+                float angle = Mathf.Lerp(slashStartAngle, slashEndAngle, t);
+                primarySlash.rectTransform.localRotation = Quaternion.Euler(0f, 0f, angle);
+                Color sc = slashColor;
+                sc.a = 1f - Mathf.Pow(t, 1.5f);
+                primarySlash.color = sc;
+
+                if (secondSlash != null)
+                {
+                    float t2 = Mathf.Clamp01((t - 0.15f) / 0.85f);
+                    secondSlash.rectTransform.localRotation = Quaternion.Euler(0f, 0f, Mathf.Lerp(-slashStartAngle, -slashEndAngle, t2));
+                    Color c2 = slashColor;
+                    c2.a = (1f - t2) * 0.92f;
+                    secondSlash.color = c2;
+                }
+
+                float sparkScale = Mathf.Lerp(0.45f, 1.35f, t);
+                impactSpark.rectTransform.localScale = new Vector3(sparkScale, sparkScale, 1f);
+                Color ic = impactSpark.color;
+                ic.a = 1f - t;
+                impactSpark.color = ic;
+
+                for (int i = 0; i < extraSparks.Count; i++)
+                {
+                    if (extraSparks[i] == null) continue;
+                    extraSparks[i].rectTransform.localScale = new Vector3(sparkScale * 0.9f, sparkScale * 0.9f, 1f);
+                    Color ec = slashColor;
+                    ec.a = (1f - t) * 0.9f;
+                    extraSparks[i].color = ec;
+                }
+
+                yield return null;
+            }
+
+            for (int i = anim.SpawnedVfxObjects.Count - 1; i >= 0; i--)
+            {
+                if (anim.SpawnedVfxObjects[i] != null) Destroy(anim.SpawnedVfxObjects[i]);
+            }
+            anim.SpawnedVfxObjects.Clear();
+
+            // Pha 3: Lướt lùi gọn về bệ đứng cũ (~0.15-0.17s)
+            elapsed = 0f;
+            while (elapsed < returnDur)
+            {
+                elapsed += Time.deltaTime;
+                float u = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(elapsed / returnDur));
+                standRt.anchoredPosition = Vector2.Lerp(strikeSpotLocal, startLocal, u);
+                standRt.localRotation = Quaternion.Euler(0f, 0f, Mathf.Lerp(leanForwardDeg, 0f, u));
+                yield return null;
+            }
+
+            activeAttackAnims.Remove(anim);
+            RestoreActiveAttackAnim(anim);
+        }
+
+        private void LaunchRangedProjectileAnim(
+            BattleUnit attacker,
+            CombatCellSlot attackerCell,
+            CombatCellSlot targetCell,
+            List<CombatCellSlot> pierceExtraCells,
+            Color projColor,
+            bool useEnergyArrow)
+        {
+            RectTransform layer = CombatAnimationLayer;
+            if (attackerCell == null || targetCell == null || layer == null) return;
+            RectTransform standRt = attackerCell.StandRectTransform != null
+                ? attackerCell.StandRectTransform
+                : (attackerCell.PortraitImage != null ? attackerCell.PortraitImage.rectTransform : null);
+            if (standRt == null) return;
+
+            CleanupActiveAttackForAttacker(attacker);
+            CleanupActiveAttackForCell(attackerCell);
+
+            ActiveAttackAnim anim = new ActiveAttackAnim
+            {
+                Attacker = attacker,
+                AttackerCell = attackerCell,
+                StandRt = standRt,
+                OriginalParent = standRt.parent,
+                OriginalSiblingIndex = standRt.GetSiblingIndex(),
+                OriginalAnchorMin = standRt.anchorMin,
+                OriginalAnchorMax = standRt.anchorMax,
+                OriginalOffsetMin = standRt.offsetMin,
+                OriginalOffsetMax = standRt.offsetMax,
+                OriginalAnchoredPos = standRt.anchoredPosition,
+                OriginalPivot = standRt.pivot,
+                OriginalLocalScale = attackerCell.BaseStandScale.sqrMagnitude > 0.001f ? attackerCell.BaseStandScale : standRt.localScale
+            };
+
+            activeAttackAnims.Add(anim);
+            anim.Coroutine = StartCoroutine(PlayRangedProjectileCoroutine(anim, targetCell, pierceExtraCells, projColor, useEnergyArrow));
+        }
+
+        private IEnumerator PlayRangedProjectileCoroutine(
+            ActiveAttackAnim anim,
+            CombatCellSlot targetCell,
+            List<CombatCellSlot> pierceExtraCells,
+            Color projColor,
+            bool useEnergyArrow)
+        {
+            RectTransform standRt = anim.StandRt;
+            RectTransform layer = CombatAnimationLayer;
+            if (standRt == null || layer == null || targetCell == null)
+            {
+                activeAttackAnims.Remove(anim);
+                RestoreActiveAttackAnim(anim);
+                yield break;
+            }
+
+            Vector3 startCenterWorld = standRt.TransformPoint(standRt.rect.center);
+            RectTransform targetRefRt = targetCell.PortraitImage != null ? targetCell.PortraitImage.rectTransform : targetCell.CellButton.GetComponent<RectTransform>();
+            Vector3 targetCenterWorld = targetRefRt.TransformPoint(targetRefRt.rect.center);
+
+            Vector2 originLocal = WorldToLayerAnchoredPos(layer, startCenterWorld);
+            Vector2 destLocal = WorldToLayerAnchoredPos(layer, targetCenterWorld);
+            Vector2 flightDelta = destLocal - originLocal;
+            float angleDeg = Mathf.Atan2(flightDelta.y, flightDelta.x) * Mathf.Rad2Deg;
+
+            // Nâng nhẹ giật lùi khi bắn
+            float dir = anim.AttackerCell.IsPlayerSide ? 1f : -1f;
+            Vector2 recoilStart = anim.OriginalAnchoredPos;
+            Vector2 recoilPeak = recoilStart + new Vector2(-dir * 12f, 0f);
+
+            Sprite boltSp = useEnergyArrow ? projectileSprite : orbSprite;
+            Vector2 boltSize = useEnergyArrow ? new Vector2(106f, 34f) : new Vector2(56f, 56f);
+            Image boltImg = CreateLayerVfxImage("ProjectileVfx", layer, boltSp, projColor, originLocal, boltSize);
+            boltImg.rectTransform.localRotation = Quaternion.Euler(0f, 0f, angleDeg);
+            anim.SpawnedVfxObjects.Add(boltImg.gameObject);
+
+            const float flightDur = 0.16f;
+            float elapsed = 0f;
+            while (elapsed < flightDur)
+            {
+                elapsed += Time.deltaTime;
+                float t = Mathf.Clamp01(elapsed / flightDur);
+                boltImg.rectTransform.anchoredPosition = Vector2.Lerp(originLocal, destLocal, t);
+                float recoilCurve = Mathf.Sin(t * Mathf.PI);
+                standRt.anchoredPosition = Vector2.Lerp(recoilStart, recoilPeak, recoilCurve);
+                yield return null;
+            }
+
+            standRt.anchoredPosition = recoilStart;
+
+            if (boltImg != null) Destroy(boltImg.gameObject);
+            anim.SpawnedVfxObjects.Clear();
+
+            // Tia va chạm tại mục tiêu + mục tiêu xuyên/lan phụ
+            List<Image> bursts = new List<Image>();
+            Image mainBurst = CreateLayerVfxImage("RangedImpact", layer, impactSparkSprite, Color.Lerp(projColor, Color.white, 0.35f), destLocal, new Vector2(128f, 128f));
+            anim.SpawnedVfxObjects.Add(mainBurst.gameObject);
+            bursts.Add(mainBurst);
+
+            if (pierceExtraCells != null)
+            {
+                for (int i = 0; i < pierceExtraCells.Count; i++)
+                {
+                    CombatCellSlot sc = pierceExtraCells[i];
+                    if (sc == null) continue;
+                    RectTransform scRt = sc.PortraitImage != null ? sc.PortraitImage.rectTransform : sc.CellButton.GetComponent<RectTransform>();
+                    Vector2 scLocal = WorldToLayerAnchoredPos(layer, scRt.TransformPoint(scRt.rect.center));
+                    Image exBurst = CreateLayerVfxImage("RangedSplash", layer, impactSparkSprite, projColor, scLocal, new Vector2(110f, 110f));
+                    anim.SpawnedVfxObjects.Add(exBurst.gameObject);
+                    bursts.Add(exBurst);
+                }
+            }
+
+            const float burstDur = 0.15f;
+            elapsed = 0f;
+            while (elapsed < burstDur)
+            {
+                elapsed += Time.deltaTime;
+                float t = Mathf.Clamp01(elapsed / burstDur);
+                float scale = Mathf.Lerp(0.4f, 1.35f, t);
+                for (int i = 0; i < bursts.Count; i++)
+                {
+                    if (bursts[i] == null) continue;
+                    bursts[i].rectTransform.localScale = new Vector3(scale, scale, 1f);
+                    Color c = bursts[i].color;
+                    c.a = 1f - t;
+                    bursts[i].color = c;
+                }
+                yield return null;
+            }
+
+            activeAttackAnims.Remove(anim);
+            RestoreActiveAttackAnim(anim);
+        }
+
+        private void LaunchMageMeteorAnim(BattleUnit attacker, CombatCellSlot attackerCell, List<CombatCellSlot> hitCells, Color meteorColor)
+        {
+            RectTransform layer = CombatAnimationLayer;
+            if (attackerCell == null || layer == null || hitCells == null || hitCells.Count == 0) return;
+
+            CleanupActiveAttackForAttacker(attacker);
+            CleanupActiveAttackForCell(attackerCell);
+
+            RectTransform standRt = attackerCell.StandRectTransform != null
+                ? attackerCell.StandRectTransform
+                : (attackerCell.PortraitImage != null ? attackerCell.PortraitImage.rectTransform : null);
+            if (standRt == null) return;
+
+            ActiveAttackAnim anim = new ActiveAttackAnim
+            {
+                Attacker = attacker,
+                AttackerCell = attackerCell,
+                StandRt = standRt,
+                OriginalParent = standRt.parent,
+                OriginalSiblingIndex = standRt.GetSiblingIndex(),
+                OriginalAnchorMin = standRt.anchorMin,
+                OriginalAnchorMax = standRt.anchorMax,
+                OriginalOffsetMin = standRt.offsetMin,
+                OriginalOffsetMax = standRt.offsetMax,
+                OriginalAnchoredPos = standRt.anchoredPosition,
+                OriginalPivot = standRt.pivot,
+                OriginalLocalScale = attackerCell.BaseStandScale.sqrMagnitude > 0.001f ? attackerCell.BaseStandScale : standRt.localScale
+            };
+
+            activeAttackAnims.Add(anim);
+            anim.Coroutine = StartCoroutine(PlayMageMeteorCoroutine(anim, hitCells, meteorColor));
+        }
+
+        private IEnumerator PlayMageMeteorCoroutine(ActiveAttackAnim anim, List<CombatCellSlot> hitCells, Color meteorColor)
+        {
+            RectTransform layer = CombatAnimationLayer;
+            if (layer == null)
+            {
+                activeAttackAnims.Remove(anim);
+                RestoreActiveAttackAnim(anim);
+                yield break;
+            }
+
+            List<Vector2> targetLocals = new List<Vector2>();
+            List<Image> meteors = new List<Image>();
+
+            for (int i = 0; i < hitCells.Count; i++)
+            {
+                CombatCellSlot cell = hitCells[i];
+                if (cell == null) continue;
+                RectTransform cellRefRt = cell.PortraitImage != null ? cell.PortraitImage.rectTransform : cell.CellButton.GetComponent<RectTransform>();
+                Vector2 dst = WorldToLayerAnchoredPos(layer, cellRefRt.TransformPoint(cellRefRt.rect.center));
+                Vector2 src = dst + new Vector2(-130f, 240f);
+                targetLocals.Add(dst);
+
+                Image m = CreateLayerVfxImage("MeteorOrb", layer, orbSprite, meteorColor, src, new Vector2(68f, 68f));
+                anim.SpawnedVfxObjects.Add(m.gameObject);
+                meteors.Add(m);
+            }
+
+            Vector2 originPos = anim.OriginalAnchoredPos;
+            const float dropDur = 0.22f;
+            float elapsed = 0f;
+            while (elapsed < dropDur)
+            {
+                elapsed += Time.deltaTime;
+                float t = Mathf.Clamp01(elapsed / dropDur);
+                float lift = Mathf.Sin(t * Mathf.PI) * 10f;
+                if (anim.StandRt != null) anim.StandRt.anchoredPosition = originPos + new Vector2(0f, lift);
+
+                for (int i = 0; i < meteors.Count; i++)
+                {
+                    if (meteors[i] == null) continue;
+                    Vector2 dst = targetLocals[i];
+                    Vector2 src = dst + new Vector2(-130f, 240f);
+                    meteors[i].rectTransform.anchoredPosition = Vector2.Lerp(src, dst, t * t);
+                }
+                yield return null;
+            }
+
+            if (anim.StandRt != null) anim.StandRt.anchoredPosition = originPos;
+
+            for (int i = 0; i < meteors.Count; i++)
+            {
+                if (meteors[i] != null) Destroy(meteors[i].gameObject);
+            }
+            anim.SpawnedVfxObjects.Clear();
+
+            List<Image> blasts = new List<Image>();
+            for (int i = 0; i < targetLocals.Count; i++)
+            {
+                Image b = CreateLayerVfxImage("MeteorBlast", layer, impactSparkSprite, Color.Lerp(meteorColor, Color.yellow, 0.3f), targetLocals[i], new Vector2(138f, 138f));
+                anim.SpawnedVfxObjects.Add(b.gameObject);
+                blasts.Add(b);
+            }
+
+            const float blastDur = 0.16f;
+            elapsed = 0f;
+            while (elapsed < blastDur)
+            {
+                elapsed += Time.deltaTime;
+                float t = Mathf.Clamp01(elapsed / blastDur);
+                float sc = Mathf.Lerp(0.4f, 1.4f, t);
+                for (int i = 0; i < blasts.Count; i++)
+                {
+                    if (blasts[i] == null) continue;
+                    blasts[i].rectTransform.localScale = new Vector3(sc, sc, 1f);
+                    Color c = blasts[i].color;
+                    c.a = 1f - t;
+                    blasts[i].color = c;
+                }
+                yield return null;
+            }
+
+            activeAttackAnims.Remove(anim);
+            RestoreActiveAttackAnim(anim);
+        }
+
+        private void TriggerSupportPulseVfx(BattleUnit recipient, Color pulseColor)
+        {
+            if (recipient == null) return;
+            EnsureArenaAndCombatVfxAssets();
+            RectTransform layer = EnsureCombatAnimationLayer();
+            CombatCellSlot cell = FindCellForUnit(recipient);
+            if (cell == null || layer == null || pedestalRingSprite == null) return;
+
+            RectTransform refRt = cell.PedestalDisc != null
+                ? cell.PedestalDisc.rectTransform
+                : (cell.PortraitImage != null ? cell.PortraitImage.rectTransform : cell.CellButton.GetComponent<RectTransform>());
+            Vector2 centerLocal = WorldToLayerAnchoredPos(layer, refRt.TransformPoint(refRt.rect.center));
+
+            Image ringImg = CreateLayerVfxImage("SupportAuraVfx", layer, pedestalRingSprite, pulseColor, centerLocal, new Vector2(175f, 50f));
+            activeStandaloneVfxObjects.Add(ringImg.gameObject);
+            Coroutine co = StartCoroutine(PlaySupportAuraCoroutine(ringImg));
+            activeStandaloneVfxCoroutines.Add(co);
+        }
+
+        private IEnumerator PlaySupportAuraCoroutine(Image ringImg)
+        {
+            const float dur = 0.30f;
+            float elapsed = 0f;
+            while (elapsed < dur && ringImg != null)
+            {
+                elapsed += Time.deltaTime;
+                float t = Mathf.Clamp01(elapsed / dur);
+                float sx = Mathf.Lerp(0.85f, 1.28f, t);
+                float sy = Mathf.Lerp(0.85f, 1.40f, t);
+                ringImg.rectTransform.localScale = new Vector3(sx, sy, 1f);
+                Color c = ringImg.color;
+                c.a = 1f - t;
+                ringImg.color = c;
+                yield return null;
+            }
+
+            if (ringImg != null)
+            {
+                activeStandaloneVfxObjects.Remove(ringImg.gameObject);
+                Destroy(ringImg.gameObject);
+            }
+        }
+
+        private static Image CreateLayerVfxImage(string name, RectTransform layer, Sprite sprite, Color color, Vector2 anchoredPos, Vector2 sizeDelta)
+        {
+            GameObject go = new GameObject(name, typeof(RectTransform), typeof(Image));
+            go.transform.SetParent(layer, false);
+            RectTransform rt = go.GetComponent<RectTransform>();
+            rt.anchorMin = new Vector2(0.5f, 0.5f);
+            rt.anchorMax = new Vector2(0.5f, 0.5f);
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.sizeDelta = sizeDelta;
+            rt.anchoredPosition = anchoredPos;
+
+            Image img = go.GetComponent<Image>();
+            img.sprite = sprite;
+            img.color = color;
+            img.preserveAspect = false;
+            img.raycastTarget = false;
+            return img;
+        }
+
+        private static Vector2 WorldToLayerAnchoredPos(RectTransform layer, Vector3 worldPos)
+        {
+            if (layer == null) return Vector2.zero;
+            Vector3 local = layer.InverseTransformPoint(worldPos);
+            return new Vector2(local.x, local.y);
         }
 
         private void TriggerLungeOnUnit(BattleUnit unit)

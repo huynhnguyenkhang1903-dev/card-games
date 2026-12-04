@@ -5,6 +5,7 @@ public class GoblinEnemyAI : MonoBehaviour
     public BattleUnit Unit;
     public StatusEffectController StatusController;
     public Animator UnitAnimator;
+    public BattleUnit LastPrimaryTarget { get; private set; }
 
     private void Awake()
     {
@@ -45,6 +46,7 @@ public class GoblinEnemyAI : MonoBehaviour
     /// </summary>
     public void ExecuteAITurn(BattleUnit[] playerUnits)
     {
+        LastPrimaryTarget = null;
         if (Unit == null || Unit.IsDead || playerUnits == null || playerUnits.Length == 0) return;
 
         if (StatusController == null) StatusController = GetComponent<StatusEffectController>();
@@ -87,6 +89,7 @@ public class GoblinEnemyAI : MonoBehaviour
 
         if (target != null)
         {
+            LastPrimaryTarget = target;
             TriggerAttackAnimation();
             Debug.Log($"[Goblin AI] {Unit.UnitName} nhắm vào mục tiêu: {target.UnitName} (%HP: {minHPRatio:P0})");
             DamagePipeline.ApplyDamage(target, Unit.CurrentATK);

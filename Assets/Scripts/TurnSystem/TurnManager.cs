@@ -31,6 +31,7 @@ public class TurnManager : MonoBehaviour
     public event Action<bool> OnBattleEnded;
     public event Action<BattleUnit> OnEnemyActionPreparing;
     public event Action<BattleUnit> OnEnemyActionExecuted;
+    public event Action<BattleUnit, BattleUnit> OnEnemyAttackTargeted;
     public event Action OnEnemyActionCompleted;
 
     private Coroutine enemyTurnCoroutine;
@@ -89,6 +90,7 @@ public class TurnManager : MonoBehaviour
         OnBattleEnded = null;
         OnEnemyActionPreparing = null;
         OnEnemyActionExecuted = null;
+        OnEnemyAttackTargeted = null;
         OnEnemyActionCompleted = null;
         if (Instance == this)
         {
@@ -302,26 +304,37 @@ public class TurnManager : MonoBehaviour
                     break;
                 }
 
-                // Pha 2: Tung chiêu (phát event Lunge đồng thời gọi AI ra đòn)
+                // Pha 2: Tung chiêu (phát event Lunge đồng thời gọi AI ra đòn & truyền đúng mục tiêu chính)
                 if (bossAI != null)
                 {
-                    OnEnemyActionExecuted?.Invoke(enemy);
-                    if (bossAI.CurrentPhase >= 2)
+                    bool wasPhase2 = bossAI.CurrentPhase >= 2;
+                    if (wasPhase2)
                     {
                         bossAI.ExecutePhase2Action();
-                        NotifyCombatLog($"{enemy.UnitName} [PHASE 2] giáng đòn Blast ({enemy.CurrentATK} ATK + 30% Choáng)!");
                     }
                     else
                     {
                         bossAI.ExecutePhase1Action();
-                        NotifyCombatLog($"{enemy.UnitName} [PHASE 1] tung đòn Blast ({enemy.CurrentATK} ATK) vào đội hình phe ta!");
+                    }
+
+                    if (bossAI.LastPrimaryTarget != null || bossAI.LastTargetRow >= 0)
+                    {
+                        NotifyCombatLog(wasPhase2
+                            ? $"{enemy.UnitName} [PHASE 2] giáng đòn Blast ({enemy.CurrentATK} ATK + 30% Choáng)!"
+                            : $"{enemy.UnitName} [PHASE 1] tung đòn Blast ({enemy.CurrentATK} ATK) vào đội hình phe ta!");
+                        OnEnemyActionExecuted?.Invoke(enemy);
+                        OnEnemyAttackTargeted?.Invoke(enemy, bossAI.LastPrimaryTarget);
                     }
                 }
                 else if (goblinAI != null)
                 {
-                    OnEnemyActionExecuted?.Invoke(enemy);
                     goblinAI.ExecuteAITurn(livingPlayers.ToArray());
-                    NotifyCombatLog($"{enemy.UnitName} tập kích mục tiêu yếu máu nhất ({enemy.CurrentATK} ATK)!");
+                    if (goblinAI.LastPrimaryTarget != null)
+                    {
+                        NotifyCombatLog($"{enemy.UnitName} tập kích mục tiêu yếu máu nhất ({enemy.CurrentATK} ATK)!");
+                        OnEnemyActionExecuted?.Invoke(enemy);
+                        OnEnemyAttackTargeted?.Invoke(enemy, goblinAI.LastPrimaryTarget);
+                    }
                 }
                 else
                 {
@@ -338,6 +351,7 @@ public class TurnManager : MonoBehaviour
                             if (fallbackTarget != null)
                             {
                                 OnEnemyActionExecuted?.Invoke(enemy);
+                                OnEnemyAttackTargeted?.Invoke(enemy, fallbackTarget);
                                 DamagePipeline.ApplyDamage(fallbackTarget, enemy.CurrentATK);
                                 NotifyCombatLog($"{enemy.UnitName} tấn công {fallbackTarget.UnitName} ({enemy.CurrentATK} ATK)!");
                             }

@@ -360,34 +360,34 @@ namespace Antigravity.Editor
 
             GameObject root = new GameObject("StatusIconItem", typeof(RectTransform));
             RectTransform rt = root.GetComponent<RectTransform>();
-            rt.sizeDelta = new Vector2(112f, 24f);
+            rt.sizeDelta = new Vector2(68f, 16f);
 
             Image bg = root.AddComponent<Image>();
             bg.color = new Color(0.2f, 0.3f, 0.45f, 0.96f);
             bg.raycastTarget = false;
 
             LayoutElement le = root.AddComponent<LayoutElement>();
-            le.preferredWidth = 112f;
-            le.preferredHeight = 24f;
-            le.minWidth = 96f;
-            le.minHeight = 22f;
+            le.preferredWidth = 68f;
+            le.preferredHeight = 16f;
+            le.minWidth = 60f;
+            le.minHeight = 15f;
 
             StatusIconUI iconUI = root.AddComponent<StatusIconUI>();
             iconUI.IconImage = bg;
 
-            Text codeTxt = CreateText("CodeText", root.transform, uiFont, "CH", 11, FontStyle.Bold, Color.white, TextAnchor.MiddleLeft);
-            SetRectAnchors(codeTxt.rectTransform, 0.04f, 0f, 0.50f, 1f);
-            ConfigureBestFitSingleLine(codeTxt, 8, 11);
+            Text codeTxt = CreateText("CodeText", root.transform, uiFont, "CH", 9, FontStyle.Bold, Color.white, TextAnchor.MiddleLeft);
+            SetRectAnchors(codeTxt.rectTransform, 0.03f, 0f, 0.54f, 1f);
+            ConfigureBestFitSingleLine(codeTxt, 7, 9);
             iconUI.CodeText = codeTxt;
 
-            Text stackTxt = CreateText("StackText", root.transform, uiFont, "x2", 11, FontStyle.Bold, new Color(1.0f, 0.90f, 0.30f), TextAnchor.MiddleCenter);
-            SetRectAnchors(stackTxt.rectTransform, 0.51f, 0f, 0.70f, 1f);
-            ConfigureBestFitSingleLine(stackTxt, 8, 11);
+            Text stackTxt = CreateText("StackText", root.transform, uiFont, "x2", 9, FontStyle.Bold, new Color(1.0f, 0.90f, 0.30f), TextAnchor.MiddleCenter);
+            SetRectAnchors(stackTxt.rectTransform, 0.54f, 0f, 0.72f, 1f);
+            ConfigureBestFitSingleLine(stackTxt, 7, 9);
             iconUI.StackText = stackTxt;
 
-            Text durTxt = CreateText("DurationText", root.transform, uiFont, "(2L)", 11, FontStyle.Normal, Color.white, TextAnchor.MiddleRight);
-            SetRectAnchors(durTxt.rectTransform, 0.71f, 0f, 0.97f, 1f);
-            ConfigureBestFitSingleLine(durTxt, 8, 11);
+            Text durTxt = CreateText("DurationText", root.transform, uiFont, "(2L)", 8, FontStyle.Normal, Color.white, TextAnchor.MiddleRight);
+            SetRectAnchors(durTxt.rectTransform, 0.72f, 0f, 0.97f, 1f);
+            ConfigureBestFitSingleLine(durTxt, 7, 9);
             iconUI.DurationText = durTxt;
 
             GameObject saved = PrefabUtility.SaveAsPrefabAsset(root, StatusIconPrefabPath);
@@ -435,7 +435,10 @@ namespace Antigravity.Editor
 
             GameObject backdrop = CreatePanel("CombatBackdrop", canvasObj.transform, new Color(0.043f, 0.063f, 0.098f, 1f));
             StretchFull(backdrop.GetComponent<RectTransform>());
-            backdrop.GetComponent<Image>().raycastTarget = false;
+            Image backdropImg = backdrop.GetComponent<Image>();
+            backdropImg.preserveAspect = false;
+            backdropImg.raycastTarget = false;
+            combatUI.ArenaBackgroundImage = backdropImg;
 
             GameObject safeRoot = CreateUIObject("SafeAreaRoot", canvasObj.transform);
             StretchFull(safeRoot.GetComponent<RectTransform>());
@@ -448,7 +451,13 @@ namespace Antigravity.Editor
             BuildBattlefieldPanel(safeRoot.transform, combatUI, uiFont);
             BuildBottomCardDock(safeRoot.transform, combatUI, uiFont);
 
-            // Lớp nổi cho ObjectPool FloatingTextManager (nằm trên Battlefield & Card Dock, dưới ResultModal & PauseModal)
+            // Lớp hoạt ảnh lao đánh & chém kiếm (nằm TRÊN 2 lưới, DƯỚI FloatingTextLayer & Modals)
+            GameObject combatAnimLayer = CreateUIObject("CombatAnimationLayer", safeRoot.transform);
+            RectTransform combatAnimLayerRt = combatAnimLayer.GetComponent<RectTransform>();
+            StretchFull(combatAnimLayerRt);
+            combatUI.CombatAnimationLayer = combatAnimLayerRt;
+
+            // Lớp nổi cho ObjectPool FloatingTextManager (nằm trên CombatAnimationLayer & Card Dock, dưới ResultModal & PauseModal)
             GameObject floatingLayer = CreateUIObject("FloatingTextLayer", safeRoot.transform);
             RectTransform floatingLayerRt = floatingLayer.GetComponent<RectTransform>();
             StretchFull(floatingLayerRt);
@@ -456,6 +465,7 @@ namespace Antigravity.Editor
             BuildResultModal(safeRoot.transform, combatUI, uiFont);
             BuildPauseModal(safeRoot.transform, combatUI, uiFont);
             WireFallbackAssets(combatUI);
+            VerifyAndSerializeCombatUI(combatUI);
 
             // Gắn ObjectPool + FloatingTextManager lên FloatingTextSystem
             GameObject vfxSystem = new GameObject("FloatingTextSystem");
@@ -547,30 +557,37 @@ namespace Antigravity.Editor
             rt.anchorMin = new Vector2(0f, 1f);
             rt.anchorMax = new Vector2(1f, 1f);
             rt.pivot = new Vector2(0.5f, 1f);
-            rt.offsetMin = new Vector2(16f, -86f);
-            rt.offsetMax = new Vector2(-16f, -8f);
+            rt.offsetMin = new Vector2(16f, -72f);
+            rt.offsetMax = new Vector2(-16f, -6f);
 
-            combatUI.StageTitleText = CreateText("StageTitleText", topBar.transform, uiFont, "Ải 1: Tiền Đồn Goblin", 22, FontStyle.Bold, new Color(0.96f, 0.82f, 0.42f), TextAnchor.MiddleLeft);
+            combatUI.StageTitleText = CreateText("StageTitleText", topBar.transform, uiFont, "Ải 1: Tiền Đồn Goblin", 20, FontStyle.Bold, new Color(0.96f, 0.82f, 0.42f), TextAnchor.MiddleLeft);
             SetRectAnchors(combatUI.StageTitleText.rectTransform, 0.01f, 0.46f, 0.32f, 0.96f);
+            ConfigureBestFitSingleLine(combatUI.StageTitleText, 14, 20);
 
-            combatUI.EnvironmentText = CreateText("EnvironmentText", topBar.transform, uiFont, "Môi trường: Bình nguyên quang đãng", 14, FontStyle.Normal, new Color(0.66f, 0.78f, 0.94f), TextAnchor.MiddleLeft);
+            combatUI.EnvironmentText = CreateText("EnvironmentText", topBar.transform, uiFont, "Môi trường: Bình nguyên quang đãng", 13, FontStyle.Normal, new Color(0.66f, 0.78f, 0.94f), TextAnchor.MiddleLeft);
             SetRectAnchors(combatUI.EnvironmentText.rectTransform, 0.01f, 0.06f, 0.32f, 0.48f);
+            ConfigureBestFitSingleLine(combatUI.EnvironmentText, 10, 14);
 
-            combatUI.TurnPhaseText = CreateText("TurnPhaseText", topBar.transform, uiFont, "LƯỢT 1 | PHE TA HÀNH ĐỘNG", 19, FontStyle.Bold, Color.white, TextAnchor.MiddleCenter);
+            combatUI.TurnPhaseText = CreateText("TurnPhaseText", topBar.transform, uiFont, "LƯỢT 1 | PHE TA HÀNH ĐỘNG", 18, FontStyle.Bold, Color.white, TextAnchor.MiddleCenter);
             SetRectAnchors(combatUI.TurnPhaseText.rectTransform, 0.33f, 0.48f, 0.63f, 0.96f);
+            ConfigureBestFitSingleLine(combatUI.TurnPhaseText, 13, 18);
 
-            combatUI.ApValueText = CreateText("ApValueText", topBar.transform, uiFont, "AP: 6 / 6", 21, FontStyle.Bold, new Color(0.42f, 0.90f, 1.0f), TextAnchor.MiddleCenter);
+            combatUI.ApValueText = CreateText("ApValueText", topBar.transform, uiFont, "AP: 6 / 6", 19, FontStyle.Bold, new Color(0.42f, 0.90f, 1.0f), TextAnchor.MiddleCenter);
             SetRectAnchors(combatUI.ApValueText.rectTransform, 0.33f, 0.05f, 0.63f, 0.50f);
+            ConfigureBestFitSingleLine(combatUI.ApValueText, 14, 19);
 
-            combatUI.TacticalMoveButton = CreateActionButton("TacticalMoveButton", topBar.transform, uiFont, "DI CHUYỂN (1 AP)", 15, new Color(0.12f, 0.36f, 0.47f, 1f), out Text moveTxt);
+            combatUI.TacticalMoveButton = CreateActionButton("TacticalMoveButton", topBar.transform, uiFont, "DI CHUYỂN (1 AP)", 14, new Color(0.12f, 0.36f, 0.47f, 1f), out Text moveTxt);
             combatUI.TacticalMoveButtonText = moveTxt;
+            ConfigureBestFitSingleLine(moveTxt, 11, 14);
             SetRectAnchors(combatUI.TacticalMoveButton.GetComponent<RectTransform>(), 0.64f, 0.14f, 0.77f, 0.86f);
 
-            combatUI.EndTurnButton = CreateActionButton("EndTurnButton", topBar.transform, uiFont, "KẾT THÚC LƯỢT", 15, new Color(0.71f, 0.25f, 0.16f, 1f), out Text endTxt);
+            combatUI.EndTurnButton = CreateActionButton("EndTurnButton", topBar.transform, uiFont, "KẾT THÚC LƯỢT", 14, new Color(0.71f, 0.25f, 0.16f, 1f), out Text endTxt);
             combatUI.EndTurnButtonText = endTxt;
+            ConfigureBestFitSingleLine(endTxt, 11, 14);
             SetRectAnchors(combatUI.EndTurnButton.GetComponent<RectTransform>(), 0.78f, 0.14f, 0.90f, 0.86f);
 
-            combatUI.PauseButton = CreateActionButton("PauseButton", topBar.transform, uiFont, "|| TẠM DỪNG", 14, new Color(0.18f, 0.24f, 0.34f, 1f), out _);
+            combatUI.PauseButton = CreateActionButton("PauseButton", topBar.transform, uiFont, "|| TẠM DỪNG", 14, new Color(0.18f, 0.24f, 0.34f, 1f), out Text pauseTxt);
+            ConfigureBestFitSingleLine(pauseTxt, 10, 14);
             SetRectAnchors(combatUI.PauseButton.GetComponent<RectTransform>(), 0.91f, 0.14f, 0.99f, 0.86f);
         }
 
@@ -581,14 +598,16 @@ namespace Antigravity.Editor
             rt.anchorMin = new Vector2(0f, 1f);
             rt.anchorMax = new Vector2(1f, 1f);
             rt.pivot = new Vector2(0.5f, 1f);
-            rt.offsetMin = new Vector2(16f, -158f);
-            rt.offsetMax = new Vector2(-16f, -92f);
+            rt.offsetMin = new Vector2(16f, -124f);
+            rt.offsetMax = new Vector2(-16f, -78f);
 
-            combatUI.ActionBannerText = CreateText("ActionBannerText", strip.transform, uiFont, "Chọn một lá bài ở dưới hoặc bấm [DI CHUYỂN] để ra lệnh cho Tướng.", 16, FontStyle.Bold, new Color(0.95f, 0.97f, 1.0f), TextAnchor.MiddleLeft);
-            SetRectAnchors(combatUI.ActionBannerText.rectTransform, 0.01f, 0.08f, 0.58f, 0.92f);
+            combatUI.ActionBannerText = CreateText("ActionBannerText", strip.transform, uiFont, "Chọn một lá bài ở dưới hoặc bấm [DI CHUYỂN] để ra lệnh cho Tướng.", 15, FontStyle.Bold, new Color(0.95f, 0.97f, 1.0f), TextAnchor.MiddleLeft);
+            SetRectAnchors(combatUI.ActionBannerText.rectTransform, 0.01f, 0.06f, 0.58f, 0.94f);
+            ConfigureBestFitSingleLine(combatUI.ActionBannerText, 11, 15);
 
-            combatUI.CombatLogHistoryText = CreateText("CombatLogHistoryText", strip.transform, uiFont, "• Sẵn sàng giao tranh.", 13, FontStyle.Normal, new Color(0.74f, 0.82f, 0.92f), TextAnchor.MiddleLeft);
-            SetRectAnchors(combatUI.CombatLogHistoryText.rectTransform, 0.595f, 0.06f, 0.99f, 0.94f);
+            combatUI.CombatLogHistoryText = CreateText("CombatLogHistoryText", strip.transform, uiFont, "• Sẵn sàng giao tranh.", 12, FontStyle.Normal, new Color(0.74f, 0.82f, 0.92f), TextAnchor.MiddleLeft);
+            SetRectAnchors(combatUI.CombatLogHistoryText.rectTransform, 0.595f, 0.04f, 0.99f, 0.96f);
+            ConfigureBestFitSingleLine(combatUI.CombatLogHistoryText, 9, 12);
         }
 
         private static void BuildBattlefieldPanel(Transform parent, TacticalCombatUI combatUI, Font uiFont)
@@ -597,19 +616,20 @@ namespace Antigravity.Editor
             RectTransform rt = arena.GetComponent<RectTransform>();
             rt.anchorMin = Vector2.zero;
             rt.anchorMax = Vector2.one;
-            rt.offsetMin = new Vector2(16f, 326f);
-            rt.offsetMax = new Vector2(-16f, -166f);
+            rt.offsetMin = new Vector2(16f, 294f);
+            rt.offsetMax = new Vector2(-16f, -132f);
 
-            GameObject playerSide = CreatePanel("PlayerGridSide", arena.transform, new Color(0.055f, 0.085f, 0.135f, 0.68f));
-            SetRectAnchors(playerSide.GetComponent<RectTransform>(), 0.0f, 0.0f, 0.47f, 1.0f);
+            GameObject playerSide = CreatePanel("PlayerGridSide", arena.transform, new Color(0f, 0f, 0f, 0f));
+            playerSide.GetComponent<Image>().raycastTarget = false;
+            SetRectAnchors(playerSide.GetComponent<RectTransform>(), 0.0f, 0.0f, 0.34f, 1.0f);
             BuildGridHeaders(playerSide.transform, uiFont, true);
 
             GameObject playerGridContainer = CreateUIObject("PlayerCellsContainer", playerSide.transform);
             RectTransform pgRt = playerGridContainer.GetComponent<RectTransform>();
             pgRt.anchorMin = Vector2.zero;
             pgRt.anchorMax = Vector2.one;
-            pgRt.offsetMin = new Vector2(8f, 8f);
-            pgRt.offsetMax = new Vector2(-8f, -38f);
+            pgRt.offsetMin = new Vector2(4f, 6f);
+            pgRt.offsetMax = new Vector2(-4f, -32f);
 
             combatUI.PlayerCells = new TacticalCombatUI.CombatCellSlot[6];
             for (int r = 0; r < 2; r++)
@@ -623,22 +643,23 @@ namespace Antigravity.Editor
             }
 
             GameObject centerVs = CreateUIObject("CenterVsDivider", arena.transform);
-            SetRectAnchors(centerVs.GetComponent<RectTransform>(), 0.47f, 0.0f, 0.53f, 1.0f);
-            Text vsText = CreateText("VsText", centerVs.transform, uiFont, "VS", 30, FontStyle.Bold, new Color(0.98f, 0.78f, 0.25f), TextAnchor.MiddleCenter);
-            SetRectAnchors(vsText.rectTransform, 0.0f, 0.46f, 1.0f, 0.66f);
-            Text lockHint = CreateText("FrontlineLockHint", centerVs.transform, uiFont, "Tiền Tuyến\nchắn đòn\nHậu Tuyến", 12, FontStyle.Normal, new Color(0.58f, 0.69f, 0.84f), TextAnchor.MiddleCenter);
-            SetRectAnchors(lockHint.rectTransform, 0.0f, 0.22f, 1.0f, 0.46f);
+            SetRectAnchors(centerVs.GetComponent<RectTransform>(), 0.34f, 0.0f, 0.66f, 1.0f);
+            Text vsText = CreateText("VsText", centerVs.transform, uiFont, "VS", 18, FontStyle.Bold, new Color(0.98f, 0.78f, 0.25f, 0.50f), TextAnchor.MiddleCenter);
+            SetRectAnchors(vsText.rectTransform, 0.35f, 0.90f, 0.65f, 0.99f);
+            Text lockHint = CreateText("FrontlineLockHint", centerVs.transform, uiFont, "Tiền Tuyến chắn đòn Hậu Tuyến", 11, FontStyle.Normal, new Color(0.68f, 0.78f, 0.90f, 0.55f), TextAnchor.MiddleCenter);
+            SetRectAnchors(lockHint.rectTransform, 0.15f, 0.82f, 0.85f, 0.90f);
 
-            GameObject enemySide = CreatePanel("EnemyGridSide", arena.transform, new Color(0.12f, 0.06f, 0.08f, 0.68f));
-            SetRectAnchors(enemySide.GetComponent<RectTransform>(), 0.53f, 0.0f, 1.0f, 1.0f);
+            GameObject enemySide = CreatePanel("EnemyGridSide", arena.transform, new Color(0f, 0f, 0f, 0f));
+            enemySide.GetComponent<Image>().raycastTarget = false;
+            SetRectAnchors(enemySide.GetComponent<RectTransform>(), 0.66f, 0.0f, 1.0f, 1.0f);
             BuildGridHeaders(enemySide.transform, uiFont, false);
 
             GameObject enemyGridContainer = CreateUIObject("EnemyCellsContainer", enemySide.transform);
             RectTransform egRt = enemyGridContainer.GetComponent<RectTransform>();
             egRt.anchorMin = Vector2.zero;
             egRt.anchorMax = Vector2.one;
-            egRt.offsetMin = new Vector2(8f, 8f);
-            egRt.offsetMax = new Vector2(-8f, -38f);
+            egRt.offsetMin = new Vector2(4f, 6f);
+            egRt.offsetMax = new Vector2(-4f, -32f);
 
             combatUI.EnemyCells = new TacticalCombatUI.CombatCellSlot[6];
             for (int r = 0; r < 2; r++)
@@ -659,127 +680,171 @@ namespace Antigravity.Editor
             hRt.anchorMin = new Vector2(0f, 1f);
             hRt.anchorMax = new Vector2(1f, 1f);
             hRt.pivot = new Vector2(0.5f, 1f);
-            hRt.offsetMin = new Vector2(8f, -34f);
-            hRt.offsetMax = new Vector2(-8f, -4f);
+            hRt.offsetMin = new Vector2(4f, -30f);
+            hRt.offsetMax = new Vector2(-4f, -2f);
 
-            string leftLabel = isPlayerSide ? "HẬU TUYẾN (R1)" : "TIỀN TUYẾN (R0)";
-            string rightLabel = isPlayerSide ? "TIỀN TUYẾN (R0)" : "HẬU TUYẾN (R1)";
-            Color leftColor = isPlayerSide ? new Color(0.58f, 0.72f, 0.90f) : new Color(1.0f, 0.55f, 0.55f);
-            Color rightColor = isPlayerSide ? new Color(0.45f, 0.88f, 0.72f) : new Color(0.84f, 0.64f, 0.68f);
+            string leftLabel = isPlayerSide ? "HẬU TUYẾN (HT)" : "TIỀN TUYẾN (TT)";
+            string rightLabel = isPlayerSide ? "TIỀN TUYẾN (TT)" : "HẬU TUYẾN (HT)";
+            Color leftColor = isPlayerSide ? new Color(0.58f, 0.72f, 0.90f, 0.85f) : new Color(1.0f, 0.55f, 0.55f, 0.85f);
+            Color rightColor = isPlayerSide ? new Color(0.45f, 0.88f, 0.72f, 0.85f) : new Color(0.84f, 0.64f, 0.68f, 0.85f);
 
-            Text lText = CreateText("LeftColumnLabel", header.transform, uiFont, leftLabel, 14, FontStyle.Bold, leftColor, TextAnchor.MiddleCenter);
-            SetRectAnchors(lText.rectTransform, 0.0f, 0.0f, 0.49f, 1.0f);
+            Text lText = CreateText("LeftColumnLabel", header.transform, uiFont, leftLabel, 12, FontStyle.Bold, leftColor, TextAnchor.MiddleCenter);
+            SetRectAnchors(lText.rectTransform, 0.0f, 0.0f, 0.46f, 1.0f);
+            AddTextLegibilityOutline(lText.gameObject);
 
-            Text rText = CreateText("RightColumnLabel", header.transform, uiFont, rightLabel, 14, FontStyle.Bold, rightColor, TextAnchor.MiddleCenter);
-            SetRectAnchors(rText.rectTransform, 0.51f, 0.0f, 1.0f, 1.0f);
+            Text rText = CreateText("RightColumnLabel", header.transform, uiFont, rightLabel, 12, FontStyle.Bold, rightColor, TextAnchor.MiddleCenter);
+            SetRectAnchors(rText.rectTransform, 0.54f, 0.0f, 1.0f, 1.0f);
+            AddTextLegibilityOutline(rText.gameObject);
         }
 
         private static TacticalCombatUI.CombatCellSlot CreateCellSlot(Transform container, Font uiFont, bool isPlayerSide, int row, int col, int visualCol)
         {
-            float minX = visualCol == 0 ? 0.0f : 0.51f;
-            float maxX = visualCol == 0 ? 0.49f : 1.0f;
+            float minX = visualCol == 0 ? 0.0f : 0.54f;
+            float maxX = visualCol == 0 ? 0.46f : 1.0f;
 
-            float slotHeight = 0.315f;
-            float gapY = 0.027f;
+            float slotHeight = 0.312f;
+            float gapY = 0.032f;
             float maxY = 1.0f - col * (slotHeight + gapY);
             float minY = Mathf.Max(0f, maxY - slotHeight);
 
             string coordName = $"{(isPlayerSide ? "Player" : "Enemy")}_Cell_R{row}_C{col}";
-            GameObject cellObj = CreatePanel(coordName, container, new Color(0.09f, 0.12f, 0.18f, 0.72f));
+            GameObject cellObj = CreatePanel(coordName, container, new Color(1f, 1f, 1f, 0f));
             RectTransform cellRt = cellObj.GetComponent<RectTransform>();
             SetRectAnchors(cellRt, minX, minY, maxX, maxY);
 
             Button btn = cellObj.AddComponent<Button>();
             Image bgImg = cellObj.GetComponent<Image>();
+            bgImg.raycastTarget = true;
             btn.targetGraphic = bgImg;
 
-            GameObject highlightObj = CreatePanel("HighlightFrame", cellObj.transform, new Color(1f, 0.35f, 0.3f, 0.36f));
-            StretchFull(highlightObj.GetComponent<RectTransform>());
+            // Đĩa bệ đứng elip gọn dưới chân (~167x40 px) thay khung chữ nhật lớn để lộ tối đa sàn đấu
+            Color pedestalColor = isPlayerSide
+                ? new Color(0.14f, 0.30f, 0.48f, 0.52f)
+                : new Color(0.45f, 0.16f, 0.22f, 0.52f);
+            GameObject pedestalObj = CreatePanel("PedestalDisc", cellObj.transform, pedestalColor);
+            SetRectAnchors(pedestalObj.GetComponent<RectTransform>(), 0.21f, 0.23f, 0.79f, 0.44f);
+            Image pedestalImg = pedestalObj.GetComponent<Image>();
+            pedestalImg.raycastTarget = false;
+
+            GameObject highlightObj = CreatePanel("HighlightFrame", cellObj.transform, new Color(1f, 0.35f, 0.3f, 0.55f));
+            SetRectAnchors(highlightObj.GetComponent<RectTransform>(), 0.19f, 0.21f, 0.81f, 0.46f);
             Image highlightImg = highlightObj.GetComponent<Image>();
             highlightImg.raycastTarget = false;
             highlightObj.SetActive(false);
 
-            Text emptyText = CreateText("EmptyLabel", cellObj.transform, uiFont, $"{(row == 0 ? "Tiền Tuyến" : "Hậu Tuyến")} {col + 1}", 15, FontStyle.Normal, new Color(0.45f, 0.56f, 0.70f), TextAnchor.MiddleCenter);
-            StretchFull(emptyText.rectTransform);
+            GameObject selectedHeroBorder = null;
+            if (isPlayerSide)
+            {
+                selectedHeroBorder = CreatePanel("SelectedHeroBorder", cellObj.transform, new Color(1.0f, 0.86f, 0.22f, 0.95f));
+                SetRectAnchors(selectedHeroBorder.GetComponent<RectTransform>(), 0.18f, 0.20f, 0.82f, 0.47f);
+                selectedHeroBorder.GetComponent<Image>().raycastTarget = false;
+                selectedHeroBorder.SetActive(false);
+            }
+
+            string emptyCoord = $"{(row == 0 ? "TT" : "HT")} {col + 1}";
+            Text emptyText = CreateText("EmptyLabel", cellObj.transform, uiFont, emptyCoord, 11, FontStyle.Bold, new Color(0.65f, 0.78f, 0.92f, 0.65f), TextAnchor.MiddleCenter);
+            SetRectAnchors(emptyText.rectTransform, 0.23f, 0.25f, 0.77f, 0.42f);
+            ConfigureBestFitSingleLine(emptyText, 9, 12);
 
             GameObject visualRoot = CreateUIObject("UnitVisualRoot", cellObj.transform);
             RectTransform visualRt = visualRoot.GetComponent<RectTransform>();
             StretchFull(visualRt);
 
-            // Portrait + Nhãn Bị động bên dưới
-            GameObject portraitObj = CreatePanel("Portrait", visualRoot.transform, isPlayerSide ? new Color(0.24f, 0.54f, 0.88f) : new Color(0.82f, 0.25f, 0.28f));
-            SetRectAnchors(portraitObj.GetComponent<RectTransform>(), 0.03f, 0.20f, 0.24f, 0.90f);
+            // Bóng đổ mềm dưới chân & Ảnh đứng toàn thân (~60% giữa ô, chừa trên cho nhãn gọn, dưới cho 3 thanh)
+            GameObject shadowObj = CreatePanel("GroundShadow", visualRoot.transform, new Color(0f, 0f, 0f, 0.72f));
+            SetRectAnchors(shadowObj.GetComponent<RectTransform>(), 0.26f, 0.28f, 0.74f, 0.38f);
+            Image groundShadowImg = shadowObj.GetComponent<Image>();
+            groundShadowImg.raycastTarget = false;
+
+            GameObject portraitObj = CreatePanel("Portrait", visualRoot.transform, Color.white);
+            RectTransform portraitRt = portraitObj.GetComponent<RectTransform>();
+            portraitRt.pivot = new Vector2(0.5f, 0f);
+            SetRectAnchors(portraitRt, 0.22f, 0.31f, 0.78f, 0.91f);
             Image portraitImg = portraitObj.GetComponent<Image>();
             portraitImg.preserveAspect = true;
             portraitImg.raycastTarget = false;
 
-            Text passiveBadge = CreateText("PassiveBadgeText", visualRoot.transform, uiFont, string.Empty, 10, FontStyle.Bold, new Color(0.55f, 0.92f, 0.80f), TextAnchor.MiddleCenter);
-            SetRectAnchors(passiveBadge.rectTransform, 0.02f, 0.02f, 0.26f, 0.19f);
+            // Dải tên rút gọn + ATK|DEF gọn phía trên đầu nhân vật
+            Text nameText = CreateText("NameText", visualRoot.transform, uiFont, "Unit", 11, FontStyle.Bold, Color.white, TextAnchor.MiddleLeft);
+            SetRectAnchors(nameText.rectTransform, 0.08f, 0.905f, 0.56f, 1.02f);
+            ConfigureBestFitSingleLine(nameText, 8, 11);
+            AddTextLegibilityOutline(nameText.gameObject);
+
+            Text statsText = CreateText("StatsText", visualRoot.transform, uiFont, "20 | 80", 10, FontStyle.Bold, new Color(0.75f, 0.88f, 1.0f), TextAnchor.MiddleRight);
+            SetRectAnchors(statsText.rectTransform, 0.56f, 0.905f, 0.92f, 1.02f);
+            ConfigureBestFitSingleLine(statsText, 7, 10);
+            AddTextLegibilityOutline(statsText.gameObject);
+
+            Text passiveBadge = CreateText("PassiveBadgeText", visualRoot.transform, uiFont, string.Empty, 9, FontStyle.Bold, new Color(0.55f, 0.94f, 0.82f), TextAnchor.MiddleCenter);
+            SetRectAnchors(passiveBadge.rectTransform, 0.08f, 0.80f, 0.92f, 0.90f);
             passiveBadge.gameObject.SetActive(false);
 
-            // Tên & chỉ số
-            Text nameText = CreateText("NameText", visualRoot.transform, uiFont, "Unit", 15, FontStyle.Bold, Color.white, TextAnchor.MiddleLeft);
-            SetRectAnchors(nameText.rectTransform, 0.27f, 0.76f, 0.97f, 0.96f);
+            // Cụm 3 thanh chỉ số thu gọn quanh bệ (~204 px) + Hàng StatusIconUI (~68x16 px)
+            Color hpColor = isPlayerSide ? new Color(0.18f, 0.80f, 0.44f, 1f) : new Color(0.92f, 0.28f, 0.30f, 1f);
+            Slider hpSlider = CreateBarSlider("HpSlider", visualRoot.transform, new Color(0.08f, 0.06f, 0.10f, 0.95f), hpColor);
+            SetRectAnchors(hpSlider.GetComponent<RectTransform>(), 0.145f, 0.228f, 0.855f, 0.305f);
 
-            Text statsText = CreateText("StatsText", visualRoot.transform, uiFont, "ATK 20 | DEF 80", 12, FontStyle.Normal, new Color(0.68f, 0.80f, 0.95f), TextAnchor.MiddleLeft);
-            SetRectAnchors(statsText.rectTransform, 0.27f, 0.60f, 0.62f, 0.76f);
+            Text hpText = CreateText("HpText", hpSlider.transform, uiFont, "1800/1800", 10, FontStyle.Bold, Color.white, TextAnchor.MiddleCenter);
+            StretchFull(hpText.rectTransform);
+            ConfigureBestFitSingleLine(hpText, 7, 10);
+            AddTextLegibilityOutline(hpText.gameObject);
 
-            // Khối UI Phase 2 + Uy Quyền cho Boss
+            Slider shieldSlider = CreateBarSlider("ShieldSlider", visualRoot.transform, new Color(0.07f, 0.14f, 0.22f, 0.92f), new Color(0.22f, 0.74f, 0.97f, 1f));
+            SetRectAnchors(shieldSlider.GetComponent<RectTransform>(), 0.145f, 0.165f, 0.855f, 0.222f);
+
+            Text shieldText = CreateText("ShieldText", shieldSlider.transform, uiFont, string.Empty, 9, FontStyle.Bold, new Color(0.86f, 0.97f, 1.0f), TextAnchor.MiddleCenter);
+            StretchFull(shieldText.rectTransform);
+            ConfigureBestFitSingleLine(shieldText, 7, 9);
+            AddTextLegibilityOutline(shieldText.gameObject);
+
+            Slider resourceSlider = CreateBarSlider("ResourceSlider", visualRoot.transform, new Color(0.07f, 0.10f, 0.18f, 0.92f), new Color(0.18f, 0.48f, 0.86f, 1f));
+            SetRectAnchors(resourceSlider.GetComponent<RectTransform>(), 0.145f, 0.098f, 0.855f, 0.160f);
+            Image resourceFillImg = resourceSlider.fillRect != null ? resourceSlider.fillRect.GetComponent<Image>() : null;
+
+            Text resourceText = CreateText("ResourceText", resourceSlider.transform, uiFont, "ULT SẴN | +5AP", 9, FontStyle.Bold, Color.white, TextAnchor.MiddleCenter);
+            StretchFull(resourceText.rectTransform);
+            ConfigureBestFitSingleLine(resourceText, 7, 9);
+            AddTextLegibilityOutline(resourceText.gameObject);
+
+            // Khối UI Boss Phase 2 + Uy Quyền đặt đồng vị trí thanh Resource
             GameObject bossPhaseRoot = CreateUIObject("BossPhaseBarRoot", visualRoot.transform);
-            SetRectAnchors(bossPhaseRoot.GetComponent<RectTransform>(), 0.60f, 0.58f, 0.98f, 0.78f);
+            SetRectAnchors(bossPhaseRoot.GetComponent<RectTransform>(), 0.10f, 0.096f, 0.90f, 0.162f);
 
-            Text bossPhaseText = CreateText("BossPhaseBadgeText", bossPhaseRoot.transform, uiFont, "PHASE 1/2", 11, FontStyle.Bold, new Color(1.0f, 0.82f, 0.25f), TextAnchor.MiddleLeft);
-            SetRectAnchors(bossPhaseText.rectTransform, 0f, 0.45f, 0.52f, 1f);
+            Text bossPhaseText = CreateText("BossPhaseBadgeText", bossPhaseRoot.transform, uiFont, "PHASE 1/2", 9, FontStyle.Bold, new Color(1.0f, 0.82f, 0.25f), TextAnchor.MiddleLeft);
+            SetRectAnchors(bossPhaseText.rectTransform, 0.0f, 0.0f, 0.28f, 1.0f);
+            ConfigureBestFitSingleLine(bossPhaseText, 7, 9);
+            AddTextLegibilityOutline(bossPhaseText.gameObject);
 
             Slider bossBar2 = CreateBarSlider("BossSecondHpBarSlider", bossPhaseRoot.transform, new Color(0.16f, 0.08f, 0.08f, 0.95f), new Color(0.98f, 0.56f, 0.16f, 1f));
-            SetRectAnchors(bossBar2.GetComponent<RectTransform>(), 0.54f, 0.52f, 0.98f, 0.92f);
+            SetRectAnchors(bossBar2.GetComponent<RectTransform>(), 0.29f, 0.15f, 0.54f, 0.85f);
 
-            Text royalBadge = CreateText("RoyalAuthorityBadgeText", bossPhaseRoot.transform, uiFont, "UY QUYỀN (150 DEF)", 10, FontStyle.Bold, new Color(1.0f, 0.84f, 0.22f), TextAnchor.MiddleRight);
-            SetRectAnchors(royalBadge.rectTransform, 0f, 0f, 0.98f, 0.46f);
+            Text royalBadge = CreateText("RoyalAuthorityBadgeText", bossPhaseRoot.transform, uiFont, "UY QUYỀN (150 DEF)", 8, FontStyle.Bold, new Color(1.0f, 0.84f, 0.22f), TextAnchor.MiddleRight);
+            SetRectAnchors(royalBadge.rectTransform, 0.55f, 0.0f, 1.0f, 1.0f);
+            ConfigureBestFitSingleLine(royalBadge, 6, 9);
+            AddTextLegibilityOutline(royalBadge.gameObject);
             bossPhaseRoot.SetActive(false);
 
-            // Thanh HP chính
-            Color hpColor = isPlayerSide ? new Color(0.18f, 0.80f, 0.44f, 1f) : new Color(0.92f, 0.28f, 0.30f, 1f);
-            Slider hpSlider = CreateBarSlider("HpSlider", visualRoot.transform, new Color(0.10f, 0.06f, 0.08f, 0.95f), hpColor);
-            SetRectAnchors(hpSlider.GetComponent<RectTransform>(), 0.27f, 0.39f, 0.97f, 0.57f);
-
-            Text hpText = CreateText("HpText", hpSlider.transform, uiFont, "1800/1800", 12, FontStyle.Bold, Color.white, TextAnchor.MiddleCenter);
-            StretchFull(hpText.rectTransform);
-
-            // Thanh Shield
-            Slider shieldSlider = CreateBarSlider("ShieldSlider", visualRoot.transform, new Color(0.08f, 0.14f, 0.22f, 0.9f), new Color(0.22f, 0.74f, 0.97f, 1f));
-            SetRectAnchors(shieldSlider.GetComponent<RectTransform>(), 0.27f, 0.24f, 0.64f, 0.36f);
-
-            Text shieldText = CreateText("ShieldText", visualRoot.transform, uiFont, string.Empty, 12, FontStyle.Bold, new Color(0.49f, 0.83f, 0.99f), TextAnchor.MiddleLeft);
-            SetRectAnchors(shieldText.rectTransform, 0.66f, 0.22f, 0.97f, 0.37f);
-
-            // Container StatusIconUI (hàng icon dưới thanh máu/khiên) + Text fallback
+            // Hàng StatusIconUI dưới cùng (~68x16 px xếp ngang)
             GameObject statusContainerObj = CreateUIObject("StatusIconsContainer", visualRoot.transform);
-            SetRectAnchors(statusContainerObj.GetComponent<RectTransform>(), 0.27f, 0.02f, 0.98f, 0.22f);
+            SetRectAnchors(statusContainerObj.GetComponent<RectTransform>(), 0.08f, 0.005f, 0.92f, 0.092f);
             HorizontalLayoutGroup hlg = statusContainerObj.AddComponent<HorizontalLayoutGroup>();
-            hlg.spacing = 4f;
+            hlg.spacing = 3f;
             hlg.childControlWidth = false;
             hlg.childControlHeight = false;
             hlg.childForceExpandWidth = false;
             hlg.childForceExpandHeight = false;
-            hlg.childAlignment = TextAnchor.MiddleLeft;
+            hlg.childAlignment = TextAnchor.MiddleCenter;
 
-            Text statusText = CreateText("StatusBadgesText", visualRoot.transform, uiFont, string.Empty, 11, FontStyle.Bold, new Color(1.0f, 0.82f, 0.40f), TextAnchor.MiddleLeft);
-            SetRectAnchors(statusText.rectTransform, 0.27f, 0.02f, 0.98f, 0.22f);
+            Text statusText = CreateText("StatusBadgesText", visualRoot.transform, uiFont, string.Empty, 9, FontStyle.Bold, new Color(1.0f, 0.82f, 0.40f), TextAnchor.MiddleCenter);
+            SetRectAnchors(statusText.rectTransform, 0.08f, 0.005f, 0.92f, 0.092f);
+            ConfigureBestFitSingleLine(statusText, 7, 9);
             statusText.gameObject.SetActive(false);
 
-            GameObject selectedHeroBorder = null;
-            if (isPlayerSide)
-            {
-                selectedHeroBorder = CreateOutlineBorder("SelectedHeroBorder", cellObj.transform, new Color(1.0f, 0.86f, 0.22f, 1.0f), 4f);
-                selectedHeroBorder.SetActive(false);
-            }
-
             // Số fallback nếu chưa dùng FloatingTextManager
-            Text popupText = CreateText("FloatingPopupText", cellObj.transform, uiFont, "-100", 22, FontStyle.Bold, new Color(1.0f, 0.35f, 0.30f), TextAnchor.MiddleCenter);
+            Text popupText = CreateText("FloatingPopupText", cellObj.transform, uiFont, "-100", 20, FontStyle.Bold, new Color(1.0f, 0.35f, 0.30f), TextAnchor.MiddleCenter);
             RectTransform popRt = popupText.rectTransform;
-            popRt.anchorMin = new Vector2(0.2f, 0.45f);
-            popRt.anchorMax = new Vector2(0.9f, 0.95f);
+            popRt.anchorMin = new Vector2(0.15f, 0.48f);
+            popRt.anchorMax = new Vector2(0.85f, 0.92f);
             popRt.offsetMin = Vector2.zero;
             popRt.offsetMax = Vector2.zero;
             Shadow popShadow = popupText.gameObject.AddComponent<Shadow>();
@@ -794,6 +859,7 @@ namespace Antigravity.Editor
                 Column = col,
                 CellButton = btn,
                 BackgroundImage = bgImg,
+                PedestalDisc = pedestalImg,
                 HighlightFrame = highlightImg,
                 SelectedHeroBorder = selectedHeroBorder,
                 UnitVisualRoot = visualRt,
@@ -812,7 +878,11 @@ namespace Antigravity.Editor
                 BossPhaseBarRoot = bossPhaseRoot,
                 BossPhaseBadgeText = bossPhaseText,
                 RoyalAuthorityBadgeText = royalBadge,
-                BossSecondHpBarSlider = bossBar2
+                BossSecondHpBarSlider = bossBar2,
+                GroundShadow = groundShadowImg,
+                ResourceSlider = resourceSlider,
+                ResourceFillImage = resourceFillImg,
+                ResourceText = resourceText
             };
         }
 
@@ -823,26 +893,26 @@ namespace Antigravity.Editor
             rt.anchorMin = Vector2.zero;
             rt.anchorMax = new Vector2(1f, 0f);
             rt.pivot = new Vector2(0.5f, 0f);
-            rt.offsetMin = new Vector2(16f, 12f);
-            rt.offsetMax = new Vector2(-16f, 316f);
+            rt.offsetMin = new Vector2(16f, 10f);
+            rt.offsetMax = new Vector2(-16f, 286f);
 
             GameObject heroPanel = CreatePanel("HeroCardsPanel", dock.transform, new Color(0.06f, 0.09f, 0.14f, 0.92f));
             SetRectAnchors(heroPanel.GetComponent<RectTransform>(), 0.0f, 0.0f, 0.71f, 1.0f);
 
-            Text heroTitle = CreateText("HeroCardsHeader", heroPanel.transform, uiFont, "THẺ BÀI TƯỚNG (Chạm Tướng trên bàn cờ → Hiện 3 thẻ kỹ năng)", 14, FontStyle.Bold, new Color(0.62f, 0.78f, 0.96f), TextAnchor.MiddleLeft);
+            Text heroTitle = CreateText("HeroCardsHeader", heroPanel.transform, uiFont, "THẺ BÀI TƯỚNG (Chạm Tướng trên bàn cờ → Hiện 3 thẻ kỹ năng)", 13, FontStyle.Bold, new Color(0.62f, 0.78f, 0.96f), TextAnchor.MiddleLeft);
             SetRectAnchors(heroTitle.rectTransform, 0.015f, 0.90f, 0.98f, 0.99f);
 
             GameObject heroGridObj = CreateUIObject("HeroCardsGrid", heroPanel.transform);
             RectTransform heroGridRt = heroGridObj.GetComponent<RectTransform>();
             heroGridRt.anchorMin = Vector2.zero;
             heroGridRt.anchorMax = Vector2.one;
-            heroGridRt.offsetMin = new Vector2(14f, 10f);
-            heroGridRt.offsetMax = new Vector2(-14f, -34f);
+            heroGridRt.offsetMin = new Vector2(14f, 8f);
+            heroGridRt.offsetMax = new Vector2(-14f, -28f);
 
             GridLayoutGroup heroGrid = heroGridObj.AddComponent<GridLayoutGroup>();
             heroGrid.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
             heroGrid.constraintCount = 3;
-            heroGrid.cellSize = new Vector2(426f, 252f);
+            heroGrid.cellSize = new Vector2(424f, 232f);
             heroGrid.spacing = new Vector2(14f, 0f);
             heroGrid.childAlignment = TextAnchor.MiddleCenter;
 
@@ -861,34 +931,34 @@ namespace Antigravity.Editor
                 heroPanel.transform,
                 uiFont,
                 "Chạm vào 1 tướng phe ta trên bàn cờ để mở 3 thẻ kỹ năng",
-                21,
+                20,
                 FontStyle.Bold,
                 new Color(0.76f, 0.87f, 0.98f, 0.92f),
                 TextAnchor.MiddleCenter);
             RectTransform heroHintRt = heroHint.rectTransform;
             heroHintRt.anchorMin = Vector2.zero;
             heroHintRt.anchorMax = Vector2.one;
-            heroHintRt.offsetMin = new Vector2(28f, 12f);
-            heroHintRt.offsetMax = new Vector2(-28f, -36f);
+            heroHintRt.offsetMin = new Vector2(28f, 10f);
+            heroHintRt.offsetMax = new Vector2(-28f, -30f);
             combatUI.HeroCardsHintText = heroHint;
 
             GameObject tacPanel = CreatePanel("TacticalCardsPanel", dock.transform, new Color(0.09f, 0.07f, 0.15f, 0.92f));
             SetRectAnchors(tacPanel.GetComponent<RectTransform>(), 0.72f, 0.0f, 1.0f, 1.0f);
 
-            Text tacTitle = CreateText("TacticalCardsHeader", tacPanel.transform, uiFont, "THẺ CHIẾN THUẬT (BỘ BỔ TRỢ)", 14, FontStyle.Bold, new Color(0.84f, 0.71f, 1.0f), TextAnchor.MiddleLeft);
+            Text tacTitle = CreateText("TacticalCardsHeader", tacPanel.transform, uiFont, "THẺ CHIẾN THUẬT (BỘ BỔ TRỢ)", 13, FontStyle.Bold, new Color(0.84f, 0.71f, 1.0f), TextAnchor.MiddleLeft);
             SetRectAnchors(tacTitle.rectTransform, 0.03f, 0.90f, 0.97f, 0.99f);
 
             GameObject tacGridObj = CreateUIObject("TacticalCardsGrid", tacPanel.transform);
             RectTransform tacGridRt = tacGridObj.GetComponent<RectTransform>();
             tacGridRt.anchorMin = Vector2.zero;
             tacGridRt.anchorMax = Vector2.one;
-            tacGridRt.offsetMin = new Vector2(10f, 8f);
-            tacGridRt.offsetMax = new Vector2(-10f, -32f);
+            tacGridRt.offsetMin = new Vector2(10f, 6f);
+            tacGridRt.offsetMax = new Vector2(-10f, -28f);
 
             GridLayoutGroup tacGrid = tacGridObj.AddComponent<GridLayoutGroup>();
             tacGrid.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
             tacGrid.constraintCount = 2;
-            tacGrid.cellSize = new Vector2(238f, 126f);
+            tacGrid.cellSize = new Vector2(238f, 114f);
             tacGrid.spacing = new Vector2(8f, 6f);
             tacGrid.childAlignment = TextAnchor.UpperLeft;
 
@@ -958,11 +1028,14 @@ namespace Antigravity.Editor
 
                 descriptionText = CreateText("DescriptionText", descBg.transform, uiFont, "Mô tả chi tiết kỹ năng...", 13, FontStyle.Normal, new Color(0.88f, 0.92f, 0.98f), TextAnchor.UpperLeft);
                 descriptionText.lineSpacing = 1.05f;
+                descriptionText.resizeTextForBestFit = true;
+                descriptionText.resizeTextMinSize = 10;
+                descriptionText.resizeTextMaxSize = 13;
                 RectTransform descRt = descriptionText.rectTransform;
                 descRt.anchorMin = Vector2.zero;
                 descRt.anchorMax = Vector2.one;
-                descRt.offsetMin = new Vector2(10f, 6f);
-                descRt.offsetMax = new Vector2(-10f, -6f);
+                descRt.offsetMin = new Vector2(10f, 5f);
+                descRt.offsetMax = new Vector2(-10f, -5f);
             }
             else
             {
@@ -1119,6 +1192,123 @@ namespace Antigravity.Editor
                     combatUI.FallbackTacticalCards.Add(card);
                 }
             }
+        }
+
+        private static void VerifyAndSerializeCombatUI(TacticalCombatUI combatUI)
+        {
+            if (combatUI == null) return;
+
+            SerializedObject so = new SerializedObject(combatUI);
+            so.Update();
+
+            SyncCellArrayProperties(so, "PlayerCells", combatUI.PlayerCells);
+            SyncCellArrayProperties(so, "EnemyCells", combatUI.EnemyCells);
+            SyncCardArrayProperties(so, "HeroCardSlots", combatUI.HeroCardSlots);
+            SyncCardArrayProperties(so, "TacticalCardSlots", combatUI.TacticalCardSlots);
+
+            SerializedProperty pauseBtnProp = so.FindProperty("PauseButton");
+            if (pauseBtnProp != null) pauseBtnProp.objectReferenceValue = combatUI.PauseButton;
+            SerializedProperty pauseModalProp = so.FindProperty("PauseModal");
+            if (pauseModalProp != null) pauseModalProp.objectReferenceValue = combatUI.PauseModal;
+            SerializedProperty resultModalProp = so.FindProperty("ResultModal");
+            if (resultModalProp != null) resultModalProp.objectReferenceValue = combatUI.ResultModal;
+            SerializedProperty arenaBgProp = so.FindProperty("ArenaBackgroundImage");
+            if (arenaBgProp != null) arenaBgProp.objectReferenceValue = combatUI.ArenaBackgroundImage;
+            SerializedProperty animLayerProp = so.FindProperty("CombatAnimationLayer");
+            if (animLayerProp != null) animLayerProp.objectReferenceValue = combatUI.CombatAnimationLayer;
+
+            SerializedProperty nextStageProp = so.FindProperty("NextStageButton");
+            if (nextStageProp != null && nextStageProp.objectReferenceValue == null && combatUI.ResultModal != null)
+            {
+                Transform nextTf = combatUI.ResultModal.transform.Find("ResultCard/ResultButtonRow/NextStageButton");
+                if (nextTf != null) nextStageProp.objectReferenceValue = nextTf.GetComponent<Button>();
+            }
+
+            so.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(combatUI);
+        }
+
+        private static void SyncCellArrayProperties(SerializedObject so, string arrayPropName, TacticalCombatUI.CombatCellSlot[] slots)
+        {
+            SerializedProperty arrProp = so.FindProperty(arrayPropName);
+            if (arrProp == null || slots == null) return;
+            arrProp.arraySize = slots.Length;
+            for (int i = 0; i < slots.Length; i++)
+            {
+                TacticalCombatUI.CombatCellSlot slot = slots[i];
+                if (slot == null) continue;
+                SerializedProperty elem = arrProp.GetArrayElementAtIndex(i);
+                AssignRelativeRef(elem, "CellButton", slot.CellButton);
+                AssignRelativeRef(elem, "BackgroundImage", slot.BackgroundImage);
+                AssignRelativeRef(elem, "PedestalDisc", slot.PedestalDisc);
+                AssignRelativeRef(elem, "HighlightFrame", slot.HighlightFrame);
+                AssignRelativeRef(elem, "SelectedHeroBorder", slot.SelectedHeroBorder);
+                AssignRelativeRef(elem, "UnitVisualRoot", slot.UnitVisualRoot);
+                AssignRelativeRef(elem, "PortraitImage", slot.PortraitImage);
+                AssignRelativeRef(elem, "NameText", slot.NameText);
+                AssignRelativeRef(elem, "StatsText", slot.StatsText);
+                AssignRelativeRef(elem, "HpSlider", slot.HpSlider);
+                AssignRelativeRef(elem, "HpText", slot.HpText);
+                AssignRelativeRef(elem, "ShieldSlider", slot.ShieldSlider);
+                AssignRelativeRef(elem, "ShieldText", slot.ShieldText);
+                AssignRelativeRef(elem, "StatusBadgesText", slot.StatusBadgesText);
+                AssignRelativeRef(elem, "EmptyLabelText", slot.EmptyLabelText);
+                AssignRelativeRef(elem, "FloatingPopupText", slot.FloatingPopupText);
+                AssignRelativeRef(elem, "StatusIconsContainer", slot.StatusIconsContainer);
+                AssignRelativeRef(elem, "PassiveBadgeText", slot.PassiveBadgeText);
+                AssignRelativeRef(elem, "BossPhaseBarRoot", slot.BossPhaseBarRoot);
+                AssignRelativeRef(elem, "BossPhaseBadgeText", slot.BossPhaseBadgeText);
+                AssignRelativeRef(elem, "RoyalAuthorityBadgeText", slot.RoyalAuthorityBadgeText);
+                AssignRelativeRef(elem, "BossSecondHpBarSlider", slot.BossSecondHpBarSlider);
+                AssignRelativeRef(elem, "GroundShadow", slot.GroundShadow);
+                AssignRelativeRef(elem, "ResourceSlider", slot.ResourceSlider);
+                AssignRelativeRef(elem, "ResourceFillImage", slot.ResourceFillImage);
+                AssignRelativeRef(elem, "ResourceText", slot.ResourceText);
+            }
+        }
+
+        private static void SyncCardArrayProperties(SerializedObject so, string arrayPropName, TacticalCombatUI.CombatCardSlot[] slots)
+        {
+            SerializedProperty arrProp = so.FindProperty(arrayPropName);
+            if (arrProp == null || slots == null) return;
+            arrProp.arraySize = slots.Length;
+            for (int i = 0; i < slots.Length; i++)
+            {
+                TacticalCombatUI.CombatCardSlot slot = slots[i];
+                if (slot == null) continue;
+                SerializedProperty elem = arrProp.GetArrayElementAtIndex(i);
+                AssignRelativeRef(elem, "CardButton", slot.CardButton);
+                AssignRelativeRef(elem, "BackgroundImage", slot.BackgroundImage);
+                AssignRelativeRef(elem, "ArtworkImage", slot.ArtworkImage);
+                AssignRelativeRef(elem, "BorderHighlightImage", slot.BorderHighlightImage);
+                AssignRelativeRef(elem, "HeaderTagText", slot.HeaderTagText);
+                AssignRelativeRef(elem, "CostText", slot.CostText);
+                AssignRelativeRef(elem, "CooldownText", slot.CooldownText);
+                AssignRelativeRef(elem, "TitleText", slot.TitleText);
+                AssignRelativeRef(elem, "StatsLineText", slot.StatsLineText);
+                AssignRelativeRef(elem, "DescriptionText", slot.DescriptionText);
+                AssignRelativeRef(elem, "OverlayObject", slot.OverlayObject);
+                AssignRelativeRef(elem, "OverlayText", slot.OverlayText);
+            }
+        }
+
+        private static void AssignRelativeRef(SerializedProperty parentProp, string relativeName, Object value)
+        {
+            if (parentProp == null) return;
+            SerializedProperty child = parentProp.FindPropertyRelative(relativeName);
+            if (child != null)
+            {
+                child.objectReferenceValue = value;
+            }
+        }
+
+        private static void AddTextLegibilityOutline(GameObject textObj)
+        {
+            if (textObj == null) return;
+            Outline outline = textObj.GetComponent<Outline>();
+            if (outline == null) outline = textObj.AddComponent<Outline>();
+            outline.effectColor = new Color(0f, 0f, 0f, 0.85f);
+            outline.effectDistance = new Vector2(1.2f, -1.2f);
         }
 
         private static void ConfigureAndroidPlayerSettings()

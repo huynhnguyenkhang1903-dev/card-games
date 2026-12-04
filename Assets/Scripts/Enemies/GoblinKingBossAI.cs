@@ -7,6 +7,9 @@ public class GoblinKingBossAI : MonoBehaviour
     public BattleUnit Unit;
     public StatusEffectController StatusController;
     public Animator UnitAnimator;
+    public BattleUnit LastPrimaryTarget { get; private set; }
+    public int LastTargetRow { get; private set; } = -1;
+    public int LastTargetCol { get; private set; } = -1;
     public int Phase = 1;
     public int MaxHealthBars = 2;
     public int Phase1MaxHP = GameBalanceConfig.Phase1HP;
@@ -146,6 +149,9 @@ public class GoblinKingBossAI : MonoBehaviour
     /// </summary>
     public void ExecutePhase1Action(BattleUnit centerTarget = null)
     {
+        LastPrimaryTarget = null;
+        LastTargetRow = -1;
+        LastTargetCol = -1;
         if (Unit == null || Unit.IsDead) return;
         if (StatusController == null) StatusController = GetComponent<StatusEffectController>();
 
@@ -181,10 +187,15 @@ public class GoblinKingBossAI : MonoBehaviour
         {
             int targetCol = 1;
             int targetRow = ResolveTargetRowForPlayerSide();
+            List<BattleUnit> targets = GridManager.Instance.GetBlastTargets(true, targetRow, targetCol);
+            LastTargetRow = targetRow;
+            LastTargetCol = targetCol;
+            LastPrimaryTarget = targets.Count > 0 ? targets[0] : null;
             GridManager.Instance.ApplyBlastDamage(targetRow, targetCol, Unit.CurrentATK, targetPlayerSide: true, secondaryRatio: 0.5f);
         }
         else if (centerTarget != null && !centerTarget.IsDead)
         {
+            LastPrimaryTarget = centerTarget;
             DamagePipeline.ApplyDamage(centerTarget, Unit.CurrentATK);
         }
     }
@@ -224,6 +235,9 @@ public class GoblinKingBossAI : MonoBehaviour
     /// </summary>
     public void ExecutePhase2Action(BattleUnit centerTarget = null)
     {
+        LastPrimaryTarget = null;
+        LastTargetRow = -1;
+        LastTargetCol = -1;
         if (Unit == null || Unit.IsDead) return;
         if (StatusController == null) StatusController = GetComponent<StatusEffectController>();
 
@@ -249,6 +263,9 @@ public class GoblinKingBossAI : MonoBehaviour
             int targetCol = 1;
             int targetRow = ResolveTargetRowForPlayerSide();
             List<BattleUnit> targets = GridManager.Instance.GetBlastTargets(true, targetRow, targetCol);
+            LastTargetRow = targetRow;
+            LastTargetCol = targetCol;
+            LastPrimaryTarget = targets.Count > 0 ? targets[0] : null;
 
             GridManager.Instance.ApplyBlastDamage(targetRow, targetCol, Unit.CurrentATK, targetPlayerSide: true, secondaryRatio: 0.5f);
 
@@ -277,6 +294,7 @@ public class GoblinKingBossAI : MonoBehaviour
         }
         else if (centerTarget != null && !centerTarget.IsDead)
         {
+            LastPrimaryTarget = centerTarget;
             DamagePipeline.ApplyDamage(centerTarget, Unit.CurrentATK);
             if (!centerTarget.IsDead && Random.value < 0.30f)
             {
