@@ -28,12 +28,38 @@ namespace Antigravity.UI
 
         private void Start()
         {
+            ApplyEnhancedBootVisuals();
+
             if (LoreTipText != null && LoreTips.Length > 0)
             {
                 LoreTipText.text = LoreTips[Random.Range(0, LoreTips.Length)];
             }
 
             StartCoroutine(SimulateBootProcess());
+        }
+
+        private void ApplyEnhancedBootVisuals()
+        {
+            Transform bgTr = transform.Find("BootMainPanel") ?? transform.Find("SafeAreaRoot/BootMainPanel");
+            Image bgImg = bgTr != null ? bgTr.GetComponent<Image>() : GetComponent<Image>();
+            if (bgImg != null)
+            {
+                AureliaGraphicsUpgrader.ApplyArenaBackdrop(bgImg, ArenaTheme.EclipseSanctum);
+                AureliaGraphicsUpgrader.AttachAtmosphere(bgImg.transform, ArenaTheme.EclipseSanctum, 28, true);
+            }
+
+            if (LoadingProgressBar != null)
+            {
+                AureliaGraphicsUpgrader.EnhanceSliderVisuals(LoadingProgressBar);
+                if (LoadingProgressBar.fillRect != null)
+                {
+                    Image fillImg = LoadingProgressBar.fillRect.GetComponent<Image>();
+                    if (fillImg != null)
+                    {
+                        AureliaGraphicsUpgrader.ApplyGoldSheenMaterial(fillImg, 0.30f);
+                    }
+                }
+            }
         }
 
         private IEnumerator SimulateBootProcess()

@@ -122,15 +122,6 @@ namespace Antigravity.Editor
                     old = GameObject.Find(LegacyCanvasNames[i]);
                 }
             }
-
-            FigmaMobileCombatUI[] oldScripts = Object.FindObjectsByType<FigmaMobileCombatUI>(FindObjectsInactive.Include);
-            for (int i = 0; i < oldScripts.Length; i++)
-            {
-                if (oldScripts[i] != null)
-                {
-                    Object.DestroyImmediate(oldScripts[i].gameObject);
-                }
-            }
         }
 
         private static TacticalCombatUI BuildTacticalCombatCanvas(Font uiFont)

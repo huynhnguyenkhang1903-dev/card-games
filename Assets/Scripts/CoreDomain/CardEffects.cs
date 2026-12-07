@@ -1,0 +1,328 @@
+using System;
+using System.Collections.Generic;
+
+namespace Aurelia.Core
+{
+    public class CardEffectContext
+    {
+        public BattleEngine Engine;
+        public UnitState Caster;
+        public UnitState PrimaryTarget;
+        public CardDefinition Card;
+        public CardEffectSpec Spec;
+        public float TurnDamageBuff;
+        public bool PrimaryTargetLostHp;
+    }
+
+    public interface ICardEffect
+    {
+        void Execute(CardEffectContext ctx);
+    }
+
+    public static class CardEffectRegistry
+    {
+        private static readonly Dictionary<CardEffectKind, ICardEffect> handlers = new Dictionary<CardEffectKind, ICardEffect>
+        {
+            { CardEffectKind.Damage, new SingleDamageEffect() },
+            { CardEffectKind.BlastDamage, new BlastDamageEffect() },
+            { CardEffectKind.PierceDamage, new PierceDamageEffect() },
+            { CardEffectKind.AllEnemiesDamage, new AllEnemiesDamageEffect() },
+            { CardEffectKind.ConditionalStunOnHpLoss, new ConditionalStunOnHpLossEffect() },
+            { CardEffectKind.ApplyStatus, new ApplyStatusCardEffect() },
+            { CardEffectKind.Shield, new ShieldCardEffect() },
+            { CardEffectKind.Heal, new HealCardEffect() },
+            { CardEffectKind.Cleanse, new CleanseCardEffect() },
+            { CardEffectKind.DetonateDoTs, new DetonateDoTEffect() },
+            { CardEffectKind.ForcePush, new ForcePushCardEffect() },
+            { CardEffectKind.ForcePull, new ForcePullCardEffect() },
+            { CardEffectKind.TurnDamageBuff, new TurnDamageBuffEffect() }
+        };
+
+        public static void ExecuteEffect(CardEffectContext ctx)
+        {
+            if (ctx == null || ctx.Spec == null) return;
+            if (handlers.TryGetValue(ctx.Spec.Kind, out ICardEffect handler))
+            {
+                handler.Execute(ctx);
+            }
+        }
+    }
+
+    internal static class CardDamageMath
+    {
+        public static int ComputeRawDamage(CardEffectContext ctx, float overrideMultiplier = -1f)
+        {
+            float dmgMult = overrideMultiplier >= 0f ? overrideMultiplier : ctx.Card.DamageMultiplier;
+            float basePart = ctx.Card.FlatDamage + (ctx.Caster.CurrentATK * dmgMult);
+            float bonusBuff = ctx.TurnDamageBuff;
+
+            // Cross-Grid Invasion Flank bonus: +25% damage when attacking from enemy board
+            if (ctx.Caster.IsInvading)
+            {
+                bonusBuff += 0.25f;
+            }
+
+            // Assassin Passive: +20% damage vs units suffering from any DoT
+            if (ctx.Caster.PassiveId == "PASSIVE_ASSASSIN_TOXIC_BLADE" &&
+                ctx.PrimaryTarget != null &&
+                ctx.PrimaryTarget.Statuses.HasAnyDoT())
+            {
+                bonusBuff += 0.20f;
+            }
+
+            float totalMult = Math.Max(0f, 1f + bonusBuff);
+            return (int)Math.Round(basePart * totalMult, MidpointRounding.AwayFromZero);
+        }
+
+        public static int ComputeArmorPenetration(CardEffectContext ctx)
+        {
+            int pen = ctx.Card.ArmorPenetration;
+            if (ctx.Caster.IsInvading && ctx.Caster.PassiveId == "PASSIVE_ASSASSIN_TOXIC_BLADE")
+            {
+                pen += 30;
+            }
+            return pen;
+        }
+    }
+
+    public class SingleDamageEffect : ICardEffect
+    {
+        public void Execute(CardEffectContext ctx)
+        {
+            if (ctx.PrimaryTarget == null || ctx.PrimaryTarget.IsDead) return;
+            int hpBefore = ctx.PrimaryTarget.CurrentHP;
+            int raw = CardDamageMath.ComputeRawDamage(ctx);
+            int pen = CardDamageMath.ComputeArmorPenetration(ctx);
+            ctx.Engine.ApplyDamage(ctx.Caster, ctx.PrimaryTarget, raw, false, 1.0f, pen);
+            ctx.PrimaryTargetLostHp = ctx.PrimaryTarget.CurrentHP < hpBefore;
+        }
+    }
+
+    public class ConditionalStunOnHpLossEffect : ICardEffect
+    {
+        public void Execute(CardEffectContext ctx)
+        {
+            if (ctx.PrimaryTarget == null || ctx.PrimaryTarget.IsDead) return;
+            int hpBefore = ctx.PrimaryTarget.CurrentHP;
+            int raw = CardDamageMath.ComputeRawDamage(ctx);
+            int pen = CardDamageMath.ComputeArmorPenetration(ctx);
+            ctx.Engine.ApplyDamage(ctx.Caster, ctx.PrimaryTarget, raw, false, 1.0f, pen);
+            if (!ctx.PrimaryTarget.IsDead && ctx.PrimaryTarget.CurrentHP < hpBefore)
+            {
+                ctx.Engine.ApplyStatus(ctx.Caster, ctx.PrimaryTarget, DomainStatusType.Stun, ctx.Spec.Duration, 1, 0f);
+            }
+        }
+    }
+
+    public class BlastDamageEffect : ICardEffect
+    {
+        public void Execute(CardEffectContext ctx)
+        {
+            if (ctx.PrimaryTarget == null || ctx.PrimaryTarget.IsDead) return;
+            float secondaryRatio = ctx.Spec.FloatParam > 0f ? ctx.Spec.FloatParam : 0.5f;
+            int raw = CardDamageMath.ComputeRawDamage(ctx);
+            int pen = CardDamageMath.ComputeArmorPenetration(ctx);
+
+            List<UnitState> targets = ctx.Engine.Grid.GetBlastTargets(ctx.PrimaryTarget.BoardSide, ctx.PrimaryTarget.Row, ctx.PrimaryTarget.Col);
+            for (int i = 0; i < targets.Count; i++)
+            {
+                UnitState t = targets[i];
+                if (t == null || t.IsDead) continue;
+                bool isCenter = t.Col == ctx.PrimaryTarget.Col;
+                int hitDmg = isCenter ? raw : (int)Math.Round(raw * secondaryRatio, MidpointRounding.AwayFromZero);
+                ctx.Engine.ApplyDamage(ctx.Caster, t, hitDmg, false, 1.0f, pen);
+            }
+        }
+    }
+
+    public class PierceDamageEffect : ICardEffect
+    {
+        public void Execute(CardEffectContext ctx)
+        {
+            if (ctx.PrimaryTarget == null) return;
+            float frontRatio = ctx.Spec.FloatParam > 0f ? ctx.Spec.FloatParam : 1.0f;
+            float backRatio = ctx.Spec.IntParam > 0 ? ctx.Spec.IntParam / 100f : 0.5f;
+            int raw = CardDamageMath.ComputeRawDamage(ctx);
+            int pen = CardDamageMath.ComputeArmorPenetration(ctx);
+
+            List<UnitState> targets = ctx.Engine.Grid.GetPierceTargets(ctx.PrimaryTarget.BoardSide, ctx.PrimaryTarget.Col);
+            for (int i = 0; i < targets.Count; i++)
+            {
+                UnitState t = targets[i];
+                if (t == null || t.IsDead) continue;
+                float ratio = t.Row == 0 ? frontRatio : backRatio;
+                int hitDmg = (int)Math.Round(raw * ratio, MidpointRounding.AwayFromZero);
+                ctx.Engine.ApplyDamage(ctx.Caster, t, hitDmg, false, 1.0f, pen);
+            }
+        }
+    }
+
+    public class AllEnemiesDamageEffect : ICardEffect
+    {
+        public void Execute(CardEffectContext ctx)
+        {
+            int raw = CardDamageMath.ComputeRawDamage(ctx);
+            int pen = CardDamageMath.ComputeArmorPenetration(ctx);
+            TeamSide targetOwner = ctx.Caster.OwnerSide == TeamSide.Player ? TeamSide.Enemy : TeamSide.Player;
+            List<UnitState> targets = ctx.Engine.Grid.GetLivingUnitsByOwner(targetOwner);
+            for (int i = 0; i < targets.Count; i++)
+            {
+                if (!targets[i].IsDead)
+                {
+                    ctx.Engine.ApplyDamage(ctx.Caster, targets[i], raw, false, 1.0f, pen);
+                }
+            }
+        }
+    }
+
+    public class ApplyStatusCardEffect : ICardEffect
+    {
+        public void Execute(CardEffectContext ctx)
+        {
+            float statusVal = ctx.Spec.StatusType == DomainStatusType.Vulnerability ? ctx.Spec.FloatParam : 0f;
+
+            if (ctx.Spec.ApplyToSelf)
+            {
+                ctx.Engine.ApplyStatus(ctx.Caster, ctx.Caster, ctx.Spec.StatusType, ctx.Spec.Duration, ctx.Spec.Stack, statusVal);
+                return;
+            }
+
+            if (ctx.Spec.ApplyToAllEnemies)
+            {
+                TeamSide targetOwner = ctx.Caster.OwnerSide == TeamSide.Player ? TeamSide.Enemy : TeamSide.Player;
+                List<UnitState> enemies = ctx.Engine.Grid.GetLivingUnitsByOwner(targetOwner);
+                for (int i = 0; i < enemies.Count; i++)
+                {
+                    ctx.Engine.ApplyStatus(ctx.Caster, enemies[i], ctx.Spec.StatusType, ctx.Spec.Duration, ctx.Spec.Stack, statusVal);
+                }
+                return;
+            }
+
+            if (ctx.Spec.ApplyToBlastNeighbors && ctx.PrimaryTarget != null)
+            {
+                List<UnitState> targets = ctx.Engine.Grid.GetBlastTargets(ctx.PrimaryTarget.BoardSide, ctx.PrimaryTarget.Row, ctx.PrimaryTarget.Col);
+                for (int i = 0; i < targets.Count; i++)
+                {
+                    if (!targets[i].IsDead)
+                    {
+                        ctx.Engine.ApplyStatus(ctx.Caster, targets[i], ctx.Spec.StatusType, ctx.Spec.Duration, ctx.Spec.Stack, statusVal);
+                    }
+                }
+                return;
+            }
+
+            if (ctx.PrimaryTarget != null && !ctx.PrimaryTarget.IsDead)
+            {
+                ctx.Engine.ApplyStatus(ctx.Caster, ctx.PrimaryTarget, ctx.Spec.StatusType, ctx.Spec.Duration, ctx.Spec.Stack, statusVal);
+            }
+        }
+    }
+
+    public class ShieldCardEffect : ICardEffect
+    {
+        public void Execute(CardEffectContext ctx)
+        {
+            int amount = ctx.Spec.IntParam > 0
+                ? ctx.Spec.IntParam
+                : (int)Math.Round(ctx.Caster.CurrentDEF * ctx.Spec.FloatParam, MidpointRounding.AwayFromZero);
+
+            if (amount <= 0) return;
+
+            UnitState recipient = ctx.Spec.ApplyToSelf || ctx.PrimaryTarget == null ? ctx.Caster : ctx.PrimaryTarget;
+            if (recipient != null && !recipient.IsDead)
+            {
+                ctx.Engine.AddShield(ctx.Caster, recipient, amount);
+            }
+        }
+    }
+
+    public class HealCardEffect : ICardEffect
+    {
+        public void Execute(CardEffectContext ctx)
+        {
+            if (ctx.Spec.ApplyToAllAllies)
+            {
+                List<UnitState> allies = ctx.Engine.Grid.GetLivingUnitsByOwner(ctx.Caster.OwnerSide);
+                int pctHeal = (int)Math.Round(ctx.Caster.MaxHP * ctx.Spec.FloatParam, MidpointRounding.AwayFromZero);
+                int amount = ctx.Spec.IntParam > 0 ? ctx.Spec.IntParam : pctHeal;
+                for (int i = 0; i < allies.Count; i++)
+                {
+                    ctx.Engine.HealUnit(ctx.Caster, allies[i], amount);
+                }
+                return;
+            }
+
+            UnitState recipient = ctx.Spec.ApplyToSelf || ctx.PrimaryTarget == null ? ctx.Caster : ctx.PrimaryTarget;
+            if (recipient != null && !recipient.IsDead)
+            {
+                int amount = ctx.Spec.IntParam > 0
+                    ? ctx.Spec.IntParam
+                    : (int)Math.Round(recipient.MaxHP * ctx.Spec.FloatParam, MidpointRounding.AwayFromZero);
+                ctx.Engine.HealUnit(ctx.Caster, recipient, amount);
+            }
+        }
+    }
+
+    public class CleanseCardEffect : ICardEffect
+    {
+        public void Execute(CardEffectContext ctx)
+        {
+            UnitState recipient = ctx.PrimaryTarget ?? ctx.Caster;
+            if (recipient == null || recipient.IsDead) return;
+            int maxCount = ctx.Spec.IntParam == 0 ? -1 : ctx.Spec.IntParam;
+            ctx.Engine.CleanseDebuffs(recipient, maxCount);
+        }
+    }
+
+    public class DetonateDoTEffect : ICardEffect
+    {
+        public void Execute(CardEffectContext ctx)
+        {
+            if (ctx.PrimaryTarget == null || ctx.PrimaryTarget.IsDead) return;
+            ctx.Engine.DetonateAllDoTs(ctx.Caster, ctx.PrimaryTarget);
+        }
+    }
+
+    public class ForcePushCardEffect : ICardEffect
+    {
+        public void Execute(CardEffectContext ctx)
+        {
+            if (ctx.PrimaryTarget == null || ctx.PrimaryTarget.IsDead) return;
+            if (ctx.Engine.Grid.ForcePush(ctx.PrimaryTarget, out string msg))
+            {
+                ctx.Engine.EmitEvent(CombatEventKind.UnitMoved, ctx.Caster.UnitId, ctx.PrimaryTarget.UnitId, ctx.PrimaryTarget.BoardSide, ctx.PrimaryTarget.Row, ctx.PrimaryTarget.Col, 0, msg);
+                ctx.Engine.OnControlOrDisplaceUsed(ctx.Caster);
+            }
+            else if (!string.IsNullOrEmpty(msg))
+            {
+                ctx.Engine.EmitEvent(CombatEventKind.StatusText, ctx.Caster.UnitId, ctx.PrimaryTarget.UnitId, ctx.PrimaryTarget.BoardSide, ctx.PrimaryTarget.Row, ctx.PrimaryTarget.Col, 0, msg);
+            }
+        }
+    }
+
+    public class ForcePullCardEffect : ICardEffect
+    {
+        public void Execute(CardEffectContext ctx)
+        {
+            if (ctx.PrimaryTarget == null || ctx.PrimaryTarget.IsDead) return;
+            if (ctx.Engine.Grid.ForcePull(ctx.PrimaryTarget, out string msg))
+            {
+                ctx.Engine.EmitEvent(CombatEventKind.UnitMoved, ctx.Caster.UnitId, ctx.PrimaryTarget.UnitId, ctx.PrimaryTarget.BoardSide, ctx.PrimaryTarget.Row, ctx.PrimaryTarget.Col, 0, msg);
+                ctx.Engine.OnControlOrDisplaceUsed(ctx.Caster);
+            }
+            else if (!string.IsNullOrEmpty(msg))
+            {
+                ctx.Engine.EmitEvent(CombatEventKind.StatusText, ctx.Caster.UnitId, ctx.PrimaryTarget.UnitId, ctx.PrimaryTarget.BoardSide, ctx.PrimaryTarget.Row, ctx.PrimaryTarget.Col, 0, msg);
+            }
+        }
+    }
+
+    public class TurnDamageBuffEffect : ICardEffect
+    {
+        public void Execute(CardEffectContext ctx)
+        {
+            float bonus = ctx.Spec.FloatParam > 0f ? ctx.Spec.FloatParam : 0.25f;
+            ctx.Engine.AddTurnDamageBuff(ctx.Caster.OwnerSide, bonus);
+        }
+    }
+}

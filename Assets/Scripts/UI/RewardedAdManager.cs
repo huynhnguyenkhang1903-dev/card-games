@@ -1,16 +1,16 @@
 using System;
 using System.Collections;
+using Aurelia.Core;
+using Aurelia.UnityClient;
 using UnityEngine;
 using UnityEngine.UI;
 
 namespace Antigravity.UI
 {
     /// <summary>
-    /// Hệ thống Xem Quảng Cáo Nhận Thưởng (Rewarded Ad System):
-    /// - Hỗ trợ cả thiết bị di động thực tế và bộ mô phỏng giả lập trong Editor/Standalone
-    /// - Đếm ngược 5 giây mô phỏng video quảng cáo tài trợ
-    /// - Cộng thưởng 500 Vàng + 20 Kim Cương khi xem xong
-    /// - Hạn chế tần suất bằng thời gian hồi chiêu (Cooldown)
+    /// Đã gỡ bỏ mô hình "Xem quảng cáo cày tiền" (Zero-P2W).
+    /// Chuyển thành Quỹ Hỗ Trợ Chiến Thuật (cấp Vé Gợi Ý Cờ Thế miễn phí không tốn tiền / không quảng cáo ép buộc).
+    /// Giữ nguyên chữ ký trường public để tương thích MainMenuScene.
     /// </summary>
     public class RewardedAdManager : MonoBehaviour
     {
@@ -27,11 +27,11 @@ namespace Antigravity.UI
         public Button WatchAdLobbyButton;
         public Text WatchAdLobbyButtonText;
 
-        [Header("Settings")]
-        public int GoldRewardAmount = 500;
-        public int GemRewardAmount = 20;
-        public float AdDurationSeconds = 5.0f;
-        public float CooldownSeconds = 30.0f;
+        [Header("Settings (Non-P2W Hint Supply)")]
+        public int GoldRewardAmount = 0;
+        public int GemRewardAmount = 0;
+        public float AdDurationSeconds = 0.25f;
+        public float CooldownSeconds = 60.0f;
 
         private bool isWatching = false;
         private float cooldownRemaining = 0f;
@@ -46,11 +46,7 @@ namespace Antigravity.UI
         private void OnDisable()
         {
             StopAllCoroutines();
-            if (isWatching)
-            {
-                isWatching = false;
-                UpdateLobbyButtonVisual();
-            }
+            isWatching = false;
         }
 
         public void Initialize(Action<int, int> onRewardGranted)
@@ -59,8 +55,8 @@ namespace Antigravity.UI
 
             if (WatchAdLobbyButton != null)
             {
-                WatchAdLobbyButton.onClick.RemoveAllListeners();
-                WatchAdLobbyButton.onClick.AddListener(OnWatchAdClicked);
+                // Ẩn nút xem quảng cáo kiếm tiền cũ để tránh lặp vòng P2W; thay thế bằng Hub Chế Độ Chơi Mới.
+                WatchAdLobbyButton.gameObject.SetActive(false);
             }
 
             if (SkipButton != null)
@@ -76,120 +72,58 @@ namespace Antigravity.UI
             }
 
             if (AdModalRoot != null) AdModalRoot.SetActive(false);
-            UpdateLobbyButtonVisual();
         }
 
         private void Update()
         {
             if (cooldownRemaining > 0f)
             {
-                cooldownRemaining -= Time.deltaTime;
-                if (cooldownRemaining <= 0f)
-                {
-                    cooldownRemaining = 0f;
-                    UpdateLobbyButtonVisual();
-                }
-                else
-                {
-                    UpdateLobbyButtonVisual();
-                }
+                cooldownRemaining = Mathf.Max(0f, cooldownRemaining - Time.deltaTime);
             }
         }
 
         public void OnWatchAdClicked()
         {
             if (isWatching || cooldownRemaining > 0f) return;
-            StartCoroutine(PlaySimulatedAd());
+            StartCoroutine(GrantTacticalHintRoutine());
         }
 
-        private IEnumerator PlaySimulatedAd()
+        private IEnumerator GrantTacticalHintRoutine()
         {
             TacticalMainMenuUI menu = ownerMenu != null ? ownerMenu : FindAnyObjectByType<TacticalMainMenuUI>();
-            if (menu != null)
-            {
-                menu.CloseAllModals();
-            }
+            menu?.CloseAllModals();
 
             isWatching = true;
-            UpdateLobbyButtonVisual();
             GameObject modalRoot = AdModalRoot != null ? AdModalRoot : gameObject;
             modalRoot.SetActive(true);
             modalRoot.transform.SetAsLastSibling();
-            if (ClaimRewardButton != null) ClaimRewardButton.gameObject.SetActive(false);
-            if (SkipButton != null) SkipButton.gameObject.SetActive(true);
 
-            if (AdSponsorText != null)
-            {
-                AdSponsorText.text = "TÀI TRỢ: LIÊN MINH THẦN THOẠI AURELIA\nĐang phát video quảng cáo HD...";
-            }
-
-            float elapsed = 0f;
-            while (elapsed < AdDurationSeconds)
-            {
-                if (!isWatching) yield break; // Cancelled
-
-                elapsed += Time.deltaTime;
-                float progress = Mathf.Clamp01(elapsed / AdDurationSeconds);
-                int secondsLeft = Mathf.CeilToInt(AdDurationSeconds - elapsed);
-
-                if (AdTimerText != null)
-                {
-                    AdTimerText.text = $"Phần thưởng sẽ mở sau: {secondsLeft}s";
-                }
-
-                if (AdProgressBar != null)
-                {
-                    AdProgressBar.fillAmount = progress;
-                }
-
-                yield return null;
-            }
-
-            // Finished playback
-            if (AdTimerText != null)
-            {
-                AdTimerText.text = "ĐÃ HOÀN TẤT QUẢNG CÁO!";
-            }
-
+            if (AdTitleText != null) AdTitleText.text = "TIẾP TẾ CHIẾN THUẬT (PHI P2W)";
+            if (AdSponsorText != null) AdSponsorText.text = "Nhận +1 Vé Gợi Ý Cờ Thế miễn phí (không quảng cáo, không nạp tiền).";
             if (AdProgressBar != null) AdProgressBar.fillAmount = 1f;
+            if (AdTimerText != null) AdTimerText.text = "Sẵn sàng nhận tiếp tế!";
             if (SkipButton != null) SkipButton.gameObject.SetActive(false);
             if (ClaimRewardButton != null) ClaimRewardButton.gameObject.SetActive(true);
+            yield break;
         }
 
         public void CompleteAndClaim()
         {
             isWatching = false;
             if (AdModalRoot != null) AdModalRoot.SetActive(false);
-
             cooldownRemaining = CooldownSeconds;
-            UpdateLobbyButtonVisual();
 
-            if (onRewardGrantedCallback != null)
-            {
-                onRewardGrantedCallback(GoldRewardAmount, GemRewardAmount);
-            }
+            PlayerSaveDataDto save = JsonSaveService.Load();
+            save.HintTokens += 1;
+            JsonSaveService.Save(save);
+
+            onRewardGrantedCallback?.Invoke(0, 0);
         }
 
         public void CancelAd()
         {
             isWatching = false;
             if (AdModalRoot != null) AdModalRoot.SetActive(false);
-            UpdateLobbyButtonVisual();
-        }
-
-        private void UpdateLobbyButtonVisual()
-        {
-            if (WatchAdLobbyButton != null)
-            {
-                WatchAdLobbyButton.interactable = cooldownRemaining <= 0f && !isWatching;
-            }
-
-            if (WatchAdLobbyButtonText != null)
-            {
-                WatchAdLobbyButtonText.text = cooldownRemaining > 0f
-                    ? $"QUẢNG CÁO ({Mathf.CeilToInt(cooldownRemaining)}s)"
-                    : $"XEM QUẢNG CÁO (+{GoldRewardAmount} Vàng)";
-            }
         }
     }
 }

@@ -1,6 +1,8 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using Aurelia.Core;
+using Aurelia.UnityClient;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -12,15 +14,20 @@ namespace Antigravity.UI
         public string Title;
         public int GoldReward;
         public int GemReward;
+        public int HintReward;
+        public string CosmeticTitleReward;
+        public bool SendToInventory = true;
+        public string InventoryItemId = "CHEST_BRONZE";
+        public InventoryItemKind InventoryKind = InventoryItemKind.BronzeChest;
+        public int InventoryQuantity = 1;
         public float Weight = 1.0f;
         public string Description;
     }
 
     /// <summary>
-    /// Hệ thống Vòng Quay May Mắn (Lucky Wheel):
-    /// - Hiệu ứng quay mượt mà với đường cong giảm tốc (Ease-out)
-    /// - 8 ô phần thưởng (Vàng, Kim Cương, Vé Quay, Rương Trang Bị)
-    /// - Tích hợp cộng thưởng vào tài khoản và cập nhật UI ngay lập tức
+    /// Vòng Quay May Mắn & Kho Báu Chiến Thuật:
+    /// - Quay trúng Rương (Đồng / Bạc / Hoàng Kim / Cổ Ngữ) & Vật phẩm Tiếp tế được cất thẳng vào KHO ĐỒ để người chơi tự mở.
+    /// - Lưu số lượt quay bền vững vào JsonSaveService (chống reset khi reload Scene).
     /// </summary>
     public class LuckyWheelManager : MonoBehaviour
     {
@@ -44,20 +51,95 @@ namespace Antigravity.UI
         [Header("Settings")]
         public int FreeSpinsAvailable = 2;
         public int SpinCostGold = 150;
-        public float SpinDuration = 4.2f;
-        public int MinimumFullRotations = 5;
+        public float SpinDuration = 3.2f;
+        public int MinimumFullRotations = 4;
 
-        [Header("Rewards (8 Segments)")]
+        [Header("Rewards (8 Segments - Chests & Tactical Supplies)")]
         public List<WheelRewardItem> Rewards = new List<WheelRewardItem>
         {
-            new WheelRewardItem { Title = "500 Vàng", GoldReward = 500, GemReward = 0, Weight = 25f, Description = "Nhận 500 Vàng vào kho tài nguyên!" },
-            new WheelRewardItem { Title = "50 Kim Cương", GoldReward = 0, GemReward = 50, Weight = 15f, Description = "Nhận 50 Kim Cương lấp lánh!" },
-            new WheelRewardItem { Title = "Thẻ Chiến Thuật", GoldReward = 300, GemReward = 10, Weight = 20f, Description = "Nhận 1 Thẻ Chiến Thuật đặc biệt & 300 Vàng!" },
-            new WheelRewardItem { Title = "200 Vàng", GoldReward = 200, GemReward = 0, Weight = 30f, Description = "Nhận 200 Vàng thưởng may mắn!" },
-            new WheelRewardItem { Title = "1 Vé Quay Thêm", GoldReward = 100, GemReward = 5, Weight = 18f, Description = "Tặng thêm 1 Lượt quay miễn phí!" },
-            new WheelRewardItem { Title = "1.000 Vàng", GoldReward = 1000, GemReward = 0, Weight = 10f, Description = "Đại thắng! Nhận ngay 1.000 Vàng ròng!" },
-            new WheelRewardItem { Title = "100 Kim Cương", GoldReward = 0, GemReward = 100, Weight = 8f, Description = "Đại phú hào! Nhận 100 Kim Cương quý giá!" },
-            new WheelRewardItem { Title = "Rương Huyền Thoại", GoldReward = 800, GemReward = 80, Weight = 6f, Description = "Rương Kho Báu Thần Thánh: 800 Vàng + 80 Kim Cương!" }
+            new WheelRewardItem
+            {
+                Title = "Rương Đồng Chiến Thuật",
+                SendToInventory = true,
+                InventoryItemId = "CHEST_BRONZE",
+                InventoryKind = InventoryItemKind.BronzeChest,
+                InventoryQuantity = 1,
+                Weight = 24f,
+                Description = "Đã cất Rương Đồng vào Kho Đồ! Về Kho mở để nhận 100-180 Vàng, Vé Gợi Ý & Kim Cương."
+            },
+            new WheelRewardItem
+            {
+                Title = "Rương Cổ Ngữ Ánh Sáng",
+                SendToInventory = true,
+                InventoryItemId = "CHEST_RUNE",
+                InventoryKind = InventoryItemKind.RuneChest,
+                InventoryQuantity = 1,
+                CosmeticTitleReward = "Kẻ Phá Tuyến",
+                Weight = 12f,
+                Description = "Đã gửi Rương Cổ Ngữ vào Kho Đồ + mở Danh Hiệu 'Kẻ Phá Tuyến'! Mở Rương có cơ hội chiêu mộ Tướng!"
+            },
+            new WheelRewardItem
+            {
+                Title = "Túi +2 Vé Gợi Ý Cờ Thế",
+                SendToInventory = true,
+                InventoryItemId = "SUPPLY_HINTS",
+                InventoryKind = InventoryItemKind.HintPack,
+                InventoryQuantity = 1,
+                Weight = 18f,
+                Description = "Đã gửi Túi Vé Gợi Ý (+2) vào Kho Đồ! Vào Kho để dùng bất kỳ lúc nào."
+            },
+            new WheelRewardItem
+            {
+                Title = "Rương Bạc Sunsworn",
+                SendToInventory = true,
+                InventoryItemId = "CHEST_SILVER",
+                InventoryKind = InventoryItemKind.SilverChest,
+                InventoryQuantity = 1,
+                Weight = 16f,
+                Description = "Đã gửi Rương Bạc vào Kho Đồ! Chứa 200-320 Vàng, Kim Cương & cơ hội Vé Quay."
+            },
+            new WheelRewardItem
+            {
+                Title = "Hộp +1 Vé Quay May Mắn",
+                SendToInventory = true,
+                InventoryItemId = "SUPPLY_SPIN_TICKET",
+                InventoryKind = InventoryItemKind.SpinTicket,
+                InventoryQuantity = 1,
+                Weight = 14f,
+                Description = "Đã cất Hộp Vé Quay vào Kho Đồ! Mở trong Kho để nhận thêm lượt quay."
+            },
+            new WheelRewardItem
+            {
+                Title = "Rương Hoàng Kim",
+                SendToInventory = true,
+                InventoryItemId = "CHEST_GOLD",
+                InventoryKind = InventoryItemKind.GoldChest,
+                InventoryQuantity = 1,
+                CosmeticTitleReward = "Kỵ Sĩ Nhật Thực",
+                Weight = 7f,
+                Description = "CỰC HIẾM! Đã cất Rương Hoàng Kim vào Kho Đồ + Danh Hiệu 'Kỵ Sĩ Nhật Thực'!"
+            },
+            new WheelRewardItem
+            {
+                Title = "Danh Hiệu: Đồng Minh Tro Tàn",
+                SendToInventory = false,
+                GoldReward = 150,
+                CosmeticTitleReward = "Đồng Minh Tro Tàn",
+                Weight = 11f,
+                Description = "Mở khóa danh hiệu 'Đồng Minh Tro Tàn' & nhận ngay +150 Vàng!"
+            },
+            new WheelRewardItem
+            {
+                Title = "Kho Báu Chiến Thuật (Rương Vàng)",
+                SendToInventory = true,
+                InventoryItemId = "CHEST_GOLD",
+                InventoryKind = InventoryItemKind.GoldChest,
+                InventoryQuantity = 1,
+                GoldReward = 150,
+                CosmeticTitleReward = "Bậc Thầy Lưới 2x3",
+                Weight = 6f,
+                Description = "JACKPOT! +150 Vàng, Danh hiệu 'Bậc Thầy Lưới 2x3' & +1 Rương Hoàng Kim trong Kho Đồ!"
+            }
         };
 
         private bool isSpinning = false;
@@ -89,6 +171,9 @@ namespace Antigravity.UI
             getGoldBalanceCallback = getGoldBalance;
             getGemBalanceCallback = getGemBalance;
 
+            PlayerSaveDataDto save = JsonSaveService.Load();
+            FreeSpinsAvailable = Mathf.Max(0, save.WheelFreeSpins);
+
             if (SpinButton != null)
             {
                 SpinButton.onClick.RemoveAllListeners();
@@ -118,10 +203,10 @@ namespace Antigravity.UI
         public void OpenWheel()
         {
             TacticalMainMenuUI menu = ownerMenu != null ? ownerMenu : FindAnyObjectByType<TacticalMainMenuUI>();
-            if (menu != null)
-            {
-                menu.CloseAllModals();
-            }
+            menu?.CloseAllModals();
+
+            PlayerSaveDataDto save = JsonSaveService.Load();
+            FreeSpinsAvailable = Mathf.Max(0, save.WheelFreeSpins);
 
             GameObject modalRoot = WheelModalRoot != null ? WheelModalRoot : gameObject;
             modalRoot.SetActive(true);
@@ -129,12 +214,15 @@ namespace Antigravity.UI
             if (ResultPopupRoot != null) ResultPopupRoot.SetActive(false);
             RefreshBalanceFromCallbacks();
             UpdateSpinButtonState();
+            menu?.RefreshModeBarVisibility();
         }
 
         public void CloseWheel()
         {
             if (isSpinning) return;
             if (WheelModalRoot != null) WheelModalRoot.SetActive(false);
+            TacticalMainMenuUI menu = ownerMenu != null ? ownerMenu : FindAnyObjectByType<TacticalMainMenuUI>();
+            menu?.RefreshModeBarVisibility();
         }
 
         public void SyncCurrencyDisplay(int gold, int gems)
@@ -145,28 +233,31 @@ namespace Antigravity.UI
             }
             if (GemBalanceText != null)
             {
-                GemBalanceText.text = $"Kim Cương: {gems:N0}";
+                PlayerSaveDataDto save = JsonSaveService.Load();
+                int invCount = JsonSaveService.GetTotalInventoryCount(save);
+                GemBalanceText.text = $"Kho: {invCount} | Gợi ý: {save.HintTokens} | KC: {gems:N0}";
             }
         }
 
         private void RefreshBalanceFromCallbacks()
         {
-            if (getGoldBalanceCallback != null || getGemBalanceCallback != null)
-            {
-                int gold = getGoldBalanceCallback != null ? getGoldBalanceCallback() : 0;
-                int gems = getGemBalanceCallback != null ? getGemBalanceCallback() : 0;
-                SyncCurrencyDisplay(gold, gems);
-            }
+            int gold = getGoldBalanceCallback != null ? getGoldBalanceCallback() : PlayerCurrencyStore.LoadGold();
+            int gems = getGemBalanceCallback != null ? getGemBalanceCallback() : PlayerCurrencyStore.LoadDiamonds();
+            SyncCurrencyDisplay(gold, gems);
         }
 
         public void OnSpinClicked()
         {
             if (isSpinning) return;
 
-            bool isFree = FreeSpinsAvailable > 0;
-            if (isFree)
+            PlayerSaveDataDto save = JsonSaveService.Load();
+            FreeSpinsAvailable = Mathf.Max(0, save.WheelFreeSpins);
+
+            if (FreeSpinsAvailable > 0)
             {
                 FreeSpinsAvailable--;
+                save.WheelFreeSpins = FreeSpinsAvailable;
+                JsonSaveService.Save(save);
             }
             else
             {
@@ -176,13 +267,13 @@ namespace Antigravity.UI
                     if (FreeSpinCountText != null)
                     {
                         FreeSpinCountText.color = new Color(1f, 0.42f, 0.42f);
-                        FreeSpinCountText.text = $"Không đủ {SpinCostGold} Vàng để quay!";
+                        FreeSpinCountText.text = $"Cần {SpinCostGold} Vàng hoặc Vé quay (nhận khi thắng ải)!";
                     }
-                    Debug.LogWarning($"[LuckyWheel] Không đủ {SpinCostGold} Vàng để quay (hiện có: {currentGold}).");
                     return;
                 }
             }
 
+            ProceduralAudioManager.EnsureExists().PlaySfx(GameSfxKind.UiClick);
             RefreshBalanceFromCallbacks();
             UpdateSpinButtonState();
             StartCoroutine(DoSpinWheel());
@@ -193,10 +284,8 @@ namespace Antigravity.UI
             isSpinning = true;
             if (SpinButton != null) SpinButton.interactable = false;
 
-            // Pick reward by weight
             int targetIndex = PickRewardIndex();
-            float segmentAngle = 360f / Mathf.Max(1, Rewards.Count); // 45 degrees for 8 segments
-            // Segment 0 is at top, rotation goes counter-clockwise so angle target is:
+            float segmentAngle = 360f / Mathf.Max(1, Rewards.Count);
             float targetAngle = (MinimumFullRotations * 360f) + (targetIndex * segmentAngle) + UnityEngine.Random.Range(-12f, 12f);
 
             float elapsed = 0f;
@@ -206,50 +295,81 @@ namespace Antigravity.UI
             {
                 elapsed += Time.deltaTime;
                 float t = Mathf.Clamp01(elapsed / SpinDuration);
-                // Cubic ease out: 1 - (1-t)^3
                 float ease = 1f - Mathf.Pow(1f - t, 3.2f);
-                float curAngle = Mathf.Lerp(startAngle, startAngle + targetAngle, ease);
-
                 if (WheelDisk != null)
                 {
-                    WheelDisk.eulerAngles = new Vector3(0f, 0f, curAngle);
+                    WheelDisk.eulerAngles = new Vector3(0f, 0f, Mathf.Lerp(startAngle, startAngle + targetAngle, ease));
                 }
-
                 yield return null;
             }
 
-            // Finished spin
             if (WheelDisk != null)
             {
                 WheelDisk.eulerAngles = new Vector3(0f, 0f, startAngle + targetAngle);
             }
 
             isSpinning = false;
-            UpdateSpinButtonState();
 
-            // Grant Reward
             WheelRewardItem reward = Rewards[targetIndex];
-            if (reward.Title.Contains("Vé"))
+            PlayerSaveDataDto save = JsonSaveService.Load();
+
+            if (!reward.SendToInventory && reward.Title.Contains("Lượt"))
             {
                 FreeSpinsAvailable++;
-                UpdateSpinButtonState();
+                save.WheelFreeSpins = FreeSpinsAvailable;
             }
-
-            if (onRewardGrantedCallback != null)
+            if (reward.HintReward > 0)
             {
-                onRewardGrantedCallback(reward.GoldReward, reward.GemReward);
+                save.HintTokens += reward.HintReward;
             }
-            RefreshBalanceFromCallbacks();
+            if (!string.IsNullOrEmpty(reward.CosmeticTitleReward))
+            {
+                if (!save.UnlockedTitles.Contains(reward.CosmeticTitleReward))
+                {
+                    save.UnlockedTitles.Add(reward.CosmeticTitleReward);
+                }
+                save.ActiveTitle = reward.CosmeticTitleReward;
+            }
+            JsonSaveService.Save(save);
 
-            // Show Popup
-            ShowResultPopup(reward);
+            if (reward.SendToInventory && !string.IsNullOrEmpty(reward.InventoryItemId))
+            {
+                JsonSaveService.AddInventoryItem(
+                    reward.InventoryItemId,
+                    reward.InventoryKind,
+                    reward.Title,
+                    reward.Description,
+                    Mathf.Max(1, reward.InventoryQuantity));
+            }
+
+            UpdateSpinButtonState();
+            onRewardGrantedCallback?.Invoke(reward.GoldReward, reward.GemReward);
+            TacticalMainMenuUI menu = ownerMenu != null ? ownerMenu : FindAnyObjectByType<TacticalMainMenuUI>();
+            menu?.OnInventoryUpdated();
+            RefreshBalanceFromCallbacks();
+            ProceduralAudioManager.EnsureExists().PlaySfx(GameSfxKind.Victory);
+
+            if (ResultPopupRoot != null)
+            {
+                ResultPopupRoot.SetActive(true);
+                ResultPopupRoot.transform.SetAsLastSibling();
+                if (ResultTitleText != null)
+                {
+                    ResultTitleText.text = reward.SendToInventory
+                        ? $"CẤT VÀO KHO ĐỒ: {reward.Title}!"
+                        : $"NHẬN THƯỞNG: {reward.Title}!";
+                }
+                if (ResultDescText != null)
+                {
+                    ResultDescText.text = reward.Description;
+                }
+            }
         }
 
         private int PickRewardIndex()
         {
             float total = 0f;
             for (int i = 0; i < Rewards.Count; i++) total += Rewards[i].Weight;
-
             float r = UnityEngine.Random.Range(0f, total);
             float accum = 0f;
             for (int i = 0; i < Rewards.Count; i++)
@@ -260,16 +380,6 @@ namespace Antigravity.UI
             return 0;
         }
 
-        private void ShowResultPopup(WheelRewardItem reward)
-        {
-            if (ResultPopupRoot != null)
-            {
-                ResultPopupRoot.SetActive(true);
-                if (ResultTitleText != null) ResultTitleText.text = $"CHÚC MỪNG: {reward.Title}!";
-                if (ResultDescText != null) ResultDescText.text = reward.Description;
-            }
-        }
-
         public void UpdateSpinButtonState()
         {
             if (FreeSpinCountText != null)
@@ -277,12 +387,10 @@ namespace Antigravity.UI
                 FreeSpinCountText.color = new Color(0.75f, 0.90f, 1f);
                 FreeSpinCountText.text = $"Lượt quay miễn phí: {FreeSpinsAvailable}";
             }
-
             if (SpinButtonText != null)
             {
-                SpinButtonText.text = FreeSpinsAvailable > 0 ? "QUAY MIỄN PHÍ" : $"QUAY ({SpinCostGold} VÀNG)";
+                SpinButtonText.text = FreeSpinsAvailable > 0 ? "QUAY DANH HIỆU (MIỄN PHÍ)" : $"QUAY ({SpinCostGold} VÀNG)";
             }
-
             if (SpinButton != null)
             {
                 SpinButton.interactable = !isSpinning;

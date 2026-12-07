@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using Aurelia.Core;
+using Aurelia.UnityClient;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
@@ -154,11 +156,30 @@ namespace Antigravity.UI
         [Header("Navigation")]
         public string PrepSceneName = "PrepScene";
 
+        private class ShowcaseHeroPill
+        {
+            public string HeroId;
+            public Button Btn;
+            public Image Bg;
+            public Text Label;
+        }
+
         private float masterVolume = 1.0f;
         private bool isMuted = false;
         private int selectedHeroIndex = 0;
         private string currentCardFilter = FilterAll;
         private readonly List<CardCatalogEntry> cachedCatalog = new List<CardCatalogEntry>();
+        private readonly List<CharacterStats> allHeroTemplates = new List<CharacterStats>();
+        private readonly List<ShowcaseHeroPill> showcasePills = new List<ShowcaseHeroPill>();
+        private StoryAndOnlineHubUI storyOnlineHub;
+        private LobbyInventoryUI inventoryUI;
+        private Button inventoryButton;
+        private Text inventoryButtonLabel;
+        private Text themeTagText;
+        private Image showcaseAuraImg;
+        private RectTransform showcaseSwitcherBarRt;
+        private Button setShowcaseModalBtn;
+        private Text setShowcaseModalBtnLabel;
 
         private static readonly Color ColorTabActive = new Color(0.95f, 0.68f, 0.18f, 1f);
         private static readonly Color ColorTabInactive = new Color(0.11f, 0.16f, 0.25f, 0.96f);
@@ -167,17 +188,237 @@ namespace Antigravity.UI
 
         private void Start()
         {
-            PlayerGold = PlayerCurrencyStore.LoadGold();
-            PlayerDiamonds = PlayerCurrencyStore.LoadDiamonds();
+            ProceduralAudioManager.EnsureExists();
+            CacheAllHeroTemplates();
+            AssetLookupBridge.RegisterHeroes(allHeroTemplates);
+            AssetLookupBridge.RegisterCards(TacticalCardsLibrary);
+            PlayerSaveDataDto save = JsonSaveService.Load();
+            PlayerCurrencyStore.SetCurrency(save.Gold, save.Diamonds);
+            PlayerGold = save.Gold;
+            PlayerDiamonds = save.Diamonds;
+            SyncPersistentHeroRoster(save);
             EnsureFeatureModalReferences();
+            ApplyUpdatedNarrativeCopy();
+            UpgradeLobbyGraphics();
             LoadAudioPreferences();
             ApplyAudioSettings();
+
+            inventoryUI = gameObject.GetComponent<LobbyInventoryUI>() ?? gameObject.AddComponent<LobbyInventoryUI>();
+            inventoryUI.Initialize(this);
+            EnsureInventoryLobbyButton();
+            BuildShowcaseHeroSwitcher();
+            EnsureSetShowcaseButtonInHeroesModal();
+
             SyncShowcaseHeroArtwork();
             SyncInitialHeroDetailArtwork();
             BuildCardCatalog();
             RefreshMainActionCounts();
+            OnInventoryUpdated();
             BindListeners();
+            storyOnlineHub = gameObject.GetComponent<StoryAndOnlineHubUI>() ?? gameObject.AddComponent<StoryAndOnlineHubUI>();
+            storyOnlineHub.Initialize(this);
             CloseAllModals();
+        }
+
+        private void CacheAllHeroTemplates()
+        {
+            allHeroTemplates.Clear();
+            HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (OwnedHeroes != null)
+            {
+                for (int i = 0; i < OwnedHeroes.Count; i++)
+                {
+                    CharacterStats h = OwnedHeroes[i];
+                    if (h == null) continue;
+                    string id = GetHeroKey(h);
+                    if (seen.Add(id)) allHeroTemplates.Add(h);
+                }
+            }
+            CharacterStats[] loaded = Resources.FindObjectsOfTypeAll<CharacterStats>();
+            for (int i = 0; i < loaded.Length; i++)
+            {
+                CharacterStats h = loaded[i];
+                if (h == null) continue;
+                string id = GetHeroKey(h);
+                if (seen.Add(id)) allHeroTemplates.Add(h);
+            }
+        }
+
+        private static string GetHeroKey(CharacterStats hero)
+        {
+            if (hero == null) return string.Empty;
+            return !string.IsNullOrEmpty(hero.CharacterID) ? hero.CharacterID : hero.name;
+        }
+
+        public List<CharacterStats> GetMissingTemplateHeroes(PlayerSaveDataDto save)
+        {
+            List<CharacterStats> missing = new List<CharacterStats>();
+            if (save == null || save.UnlockedHeroIds == null) return missing;
+            for (int i = 0; i < allHeroTemplates.Count; i++)
+            {
+                CharacterStats h = allHeroTemplates[i];
+                if (h == null) continue;
+                string id = GetHeroKey(h);
+                if (!save.UnlockedHeroIds.Contains(id))
+                {
+                    missing.Add(h);
+                }
+            }
+            return missing;
+        }
+
+        public void SyncUnlockedHeroesAfterChest()
+        {
+            PlayerSaveDataDto save = JsonSaveService.Load();
+            if (OwnedHeroes == null) OwnedHeroes = new List<CharacterStats>();
+            OwnedHeroes.Clear();
+            for (int i = 0; i < allHeroTemplates.Count; i++)
+            {
+                CharacterStats h = allHeroTemplates[i];
+                if (h == null) continue;
+                if (save.UnlockedHeroIds != null && save.UnlockedHeroIds.Contains(GetHeroKey(h)))
+                {
+                    OwnedHeroes.Add(h);
+                }
+            }
+            AssetLookupBridge.RegisterHeroes(OwnedHeroes);
+            RebuildShowcaseHeroPills();
+            SyncShowcaseHeroArtwork();
+            BuildCardCatalog();
+            RefreshMainActionCounts();
+        }
+
+        private void SyncPersistentHeroRoster(PlayerSaveDataDto save)
+        {
+            if (OwnedHeroes == null || save == null || save.UnlockedHeroIds == null) return;
+            for (int i = OwnedHeroes.Count - 1; i >= 0; i--)
+            {
+                CharacterStats h = OwnedHeroes[i];
+                if (h == null) continue;
+                string id = !string.IsNullOrEmpty(h.CharacterID) ? h.CharacterID : h.name;
+                if (!save.UnlockedHeroIds.Contains(id))
+                {
+                    OwnedHeroes.RemoveAt(i);
+                }
+            }
+        }
+
+        private void ApplyUpdatedNarrativeCopy()
+        {
+            if (StorySummaryText != null)
+            {
+                StorySummaryText.text =
+                    "Đấu trường thẻ bài chiến thuật 2×3 — Sắp xếp đội hình, Đột kích sân địch & khám phá cốt truyện bên trong các Phó Bản!";
+            }
+            if (GuideContentText != null)
+            {
+                GuideContentText.text =
+                    "1. ĐỘI HÌNH 2×3 & AP: Tối đa 4 tướng. Tổng AP mỗi lượt = tổng AP đóng góp của các tướng còn sống.\n" +
+                    "2. ĐỘT KÍCH SÂN ĐỊCH (MỚI): Khi cột Tiền tuyến địch trống, bấm [DI CHUYỂN] nhảy thẳng sang ô sân địch để +25% Sát thương sườn, chặn Boss triệu hồi đệ và ép đòn Blast đánh nhầm quân địch!\n" +
+                    "3. PHÓ BẢN (3 CHƯƠNG) & CỜ THẾ: Hội thoại cốt truyện diễn ra trực tiếp trong Phó Bản; vượt ải mở nhánh Liên Minh với Vua Goblin, hoặc giải Cờ Thế 1 Lượt.\n" +
+                    "4. CHƠI ONLINE: Hỗ trợ Cloud Save, Bảng Xếp Hạng, Đấu Async Arena và Live PvP 2 người qua SignalR.";
+            }
+        }
+
+        private Transform ResolveSafeContainer()
+        {
+            return transform.Find("SafeAreaContainer") ?? transform.Find("SafeAreaRoot") ?? transform;
+        }
+
+        private void UpgradeLobbyGraphics()
+        {
+            Transform safeRoot = ResolveSafeContainer();
+
+            StyleLobbyPanel(safeRoot.Find("ShowcasePanel"), DarkFantasyFrameStyle.ObsidianPanel, false);
+            StyleLobbyPanel(safeRoot.Find("ActionPanel"), DarkFantasyFrameStyle.ObsidianPanel, false);
+            StyleLobbyPanel(safeRoot.Find("TopHeaderBar"), DarkFantasyFrameStyle.ObsidianPanel, false);
+
+            if (PlayNowButton != null)
+            {
+                AureliaGraphicsUpgrader.ApplyBeveledFrame(PlayNowButton.GetComponent<Image>(), DarkFantasyFrameStyle.GoldActionButton, false, true);
+            }
+            if (HeroesButton != null)
+            {
+                AureliaGraphicsUpgrader.ApplyBeveledFrame(HeroesButton.GetComponent<Image>(), DarkFantasyFrameStyle.ArcaneBlueButton, false);
+            }
+            if (CardLibraryButton != null)
+            {
+                AureliaGraphicsUpgrader.ApplyBeveledFrame(CardLibraryButton.GetComponent<Image>(), DarkFantasyFrameStyle.TacticalCardFrame, false);
+            }
+            if (GuideButton != null)
+            {
+                AureliaGraphicsUpgrader.ApplyBeveledFrame(GuideButton.GetComponent<Image>(), DarkFantasyFrameStyle.ObsidianPanel, false);
+            }
+            if (AudioSettingsButton != null)
+            {
+                AureliaGraphicsUpgrader.ApplyBeveledFrame(AudioSettingsButton.GetComponent<Image>(), DarkFantasyFrameStyle.ObsidianPanel, false);
+            }
+            if (QuitGameButton != null)
+            {
+                AureliaGraphicsUpgrader.ApplyBeveledFrame(QuitGameButton.GetComponent<Image>(), DarkFantasyFrameStyle.CrimsonButton, false);
+            }
+            if (OpenWheelButton != null)
+            {
+                AureliaGraphicsUpgrader.ApplyBeveledFrame(OpenWheelButton.GetComponent<Image>(), DarkFantasyFrameStyle.GoldActionButton, false);
+            }
+            if (WatchAdButton != null)
+            {
+                AureliaGraphicsUpgrader.ApplyBeveledFrame(WatchAdButton.GetComponent<Image>(), DarkFantasyFrameStyle.EmeraldButton, false);
+            }
+
+            StyleModalCard(GuideModal, "Card");
+            StyleModalCard(AudioModal, "Card");
+            StyleModalCard(HeroesModal, "Card");
+            StyleModalCard(CardLibraryModal, "Card");
+            StyleModalCard(LuckyWheelModal, "Card");
+            StyleModalCard(RewardedAdModal, "Card");
+
+            if (HeroArtworkImage != null && HeroArtworkImage.transform.parent != null)
+            {
+                Transform showcaseParent = HeroArtworkImage.transform.parent;
+                if (showcaseParent.Find("HeroShowcaseAuraGlow") == null)
+                {
+                    GameObject glowGo = new GameObject("HeroShowcaseAuraGlow", typeof(RectTransform), typeof(Image));
+                    glowGo.transform.SetParent(showcaseParent, false);
+                    RectTransform grt = glowGo.GetComponent<RectTransform>();
+                    grt.anchorMin = new Vector2(0.10f, 0.14f);
+                    grt.anchorMax = new Vector2(0.90f, 0.92f);
+                    grt.offsetMin = Vector2.zero;
+                    grt.offsetMax = Vector2.zero;
+                    glowGo.transform.SetSiblingIndex(HeroArtworkImage.transform.GetSiblingIndex());
+                    Image gImg = glowGo.GetComponent<Image>();
+                    gImg.sprite = AureliaGraphicsUpgrader.GetSoftGlowSprite();
+                    gImg.color = new Color(0.26f, 0.72f, 1.00f, 0.34f);
+                    gImg.raycastTarget = false;
+                    showcaseAuraImg = gImg;
+                }
+                else
+                {
+                    showcaseAuraImg = showcaseParent.Find("HeroShowcaseAuraGlow").GetComponent<Image>();
+                }
+            }
+
+            // Attach subtle volumetric rays + drifting sanctuary motes to background (keep Lobby_Sanctuary_BG sprite untouched)
+            Transform bgTr = transform.Find("DarkBackground") ?? transform.Find("LobbyBackground") ?? safeRoot.Find("DarkBackground") ?? safeRoot;
+            AureliaGraphicsUpgrader.AttachAtmosphere(bgTr, ArenaTheme.EclipseSanctum, 22, false);
+        }
+
+        private static void StyleLobbyPanel(Transform panel, DarkFantasyFrameStyle style, bool preserveTint)
+        {
+            if (panel == null) return;
+            Image img = panel.GetComponent<Image>();
+            if (img != null) AureliaGraphicsUpgrader.ApplyBeveledFrame(img, style, preserveTint);
+        }
+
+        private static void StyleModalCard(GameObject modal, string cardChildName)
+        {
+            if (modal == null) return;
+            Transform card = modal.transform.Find(cardChildName);
+            if (card != null)
+            {
+                Image img = card.GetComponent<Image>();
+                if (img != null) AureliaGraphicsUpgrader.ApplyBeveledFrame(img, DarkFantasyFrameStyle.ObsidianPanel, false);
+            }
         }
 
         private void EnsureFeatureModalReferences()
@@ -201,21 +442,276 @@ namespace Antigravity.UI
             }
         }
 
+        private void EnsureInventoryLobbyButton()
+        {
+            if (WatchAdButton != null) WatchAdButton.gameObject.SetActive(false);
+            if (inventoryButton != null) return;
+            Transform safeRoot = ResolveSafeContainer();
+            Transform quickBar = safeRoot.Find("QuickFeaturesBar");
+            if (quickBar == null) return;
+
+            Font f = GameTitleText != null && GameTitleText.font != null
+                ? GameTitleText.font
+                : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+
+            GameObject go = new GameObject("InventoryLobbyButton", typeof(RectTransform), typeof(Image), typeof(Button));
+            go.transform.SetParent(quickBar, false);
+            RectTransform rt = go.GetComponent<RectTransform>();
+            rt.anchorMin = new Vector2(0.52f, 0f);
+            rt.anchorMax = new Vector2(1f, 1f);
+            rt.offsetMin = Vector2.zero;
+            rt.offsetMax = Vector2.zero;
+
+            Image img = go.GetComponent<Image>();
+            AureliaGraphicsUpgrader.ApplyBeveledFrame(img, DarkFantasyFrameStyle.ArcaneBlueButton, false);
+
+            GameObject lblGo = new GameObject("Label", typeof(RectTransform), typeof(Text));
+            lblGo.transform.SetParent(go.transform, false);
+            RectTransform lrt = lblGo.GetComponent<RectTransform>();
+            lrt.anchorMin = Vector2.zero;
+            lrt.anchorMax = Vector2.one;
+            lrt.offsetMin = Vector2.zero;
+            lrt.offsetMax = Vector2.zero;
+
+            Text lbl = lblGo.GetComponent<Text>();
+            lbl.font = f;
+            lbl.fontSize = 18;
+            lbl.fontStyle = FontStyle.Bold;
+            lbl.color = new Color(0.95f, 0.96f, 1f);
+            lbl.alignment = TextAnchor.MiddleCenter;
+            lbl.raycastTarget = false;
+
+            inventoryButton = go.GetComponent<Button>();
+            inventoryButtonLabel = lbl;
+            inventoryButton.onClick.AddListener(() => inventoryUI?.OpenInventory());
+        }
+
+        private void BuildShowcaseHeroSwitcher()
+        {
+            Transform safeRoot = ResolveSafeContainer();
+            Transform showcasePanel = safeRoot.Find("ShowcasePanel");
+            if (showcasePanel == null) return;
+
+            Transform tt = showcasePanel.Find("ThemeTag");
+            if (tt != null) themeTagText = tt.GetComponent<Text>();
+
+            if (HeroArtworkImage != null)
+            {
+                RectTransform artRt = HeroArtworkImage.rectTransform;
+                artRt.anchorMin = new Vector2(0.11f, 0.355f);
+                artRt.anchorMax = new Vector2(0.89f, 0.89f);
+                artRt.offsetMin = Vector2.zero;
+                artRt.offsetMax = Vector2.zero;
+            }
+
+            Font f = GameTitleText != null && GameTitleText.font != null
+                ? GameTitleText.font
+                : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+
+            if (showcasePanel.Find("PrevShowcaseHeroBtn") == null)
+            {
+                Button prevBtn = CreateShowcaseMiniButton("PrevShowcaseHeroBtn", showcasePanel, "<", f,
+                    new Vector2(0.025f, 0.56f), new Vector2(0.105f, 0.69f), DarkFantasyFrameStyle.ObsidianPanel, 22);
+                prevBtn.onClick.AddListener(() => CycleShowcaseHero(-1));
+            }
+
+            if (showcasePanel.Find("NextShowcaseHeroBtn") == null)
+            {
+                Button nextBtn = CreateShowcaseMiniButton("NextShowcaseHeroBtn", showcasePanel, ">", f,
+                    new Vector2(0.895f, 0.56f), new Vector2(0.975f, 0.69f), DarkFantasyFrameStyle.ObsidianPanel, 22);
+                nextBtn.onClick.AddListener(() => CycleShowcaseHero(1));
+            }
+
+            Transform existingBar = showcasePanel.Find("ShowcaseHeroSwitcherBar");
+            if (existingBar == null)
+            {
+                GameObject bar = new GameObject("ShowcaseHeroSwitcherBar", typeof(RectTransform), typeof(Image));
+                bar.transform.SetParent(showcasePanel, false);
+                showcaseSwitcherBarRt = bar.GetComponent<RectTransform>();
+                showcaseSwitcherBarRt.anchorMin = new Vector2(0.03f, 0.255f);
+                showcaseSwitcherBarRt.anchorMax = new Vector2(0.97f, 0.34f);
+                showcaseSwitcherBarRt.offsetMin = Vector2.zero;
+                showcaseSwitcherBarRt.offsetMax = Vector2.zero;
+                Image barBg = bar.GetComponent<Image>();
+                barBg.color = new Color(0.04f, 0.07f, 0.12f, 0.78f);
+                barBg.raycastTarget = false;
+
+                Button detailBtn = CreateShowcaseMiniButton("InspectShowcaseHeroBtn", bar.transform, "CHI TIẾT", f,
+                    new Vector2(0.81f, 0.10f), new Vector2(0.99f, 0.90f), DarkFantasyFrameStyle.GoldActionButton, 13);
+                detailBtn.onClick.AddListener(OpenHeroesModalOnShowcaseHero);
+            }
+            else
+            {
+                showcaseSwitcherBarRt = existingBar as RectTransform;
+            }
+
+            RebuildShowcaseHeroPills();
+        }
+
+        private void RebuildShowcaseHeroPills()
+        {
+            if (showcaseSwitcherBarRt == null) return;
+            for (int i = 0; i < showcasePills.Count; i++)
+            {
+                if (showcasePills[i].Btn != null) Destroy(showcasePills[i].Btn.gameObject);
+            }
+            showcasePills.Clear();
+
+            if (OwnedHeroes == null || OwnedHeroes.Count == 0) return;
+
+            Font f = GameTitleText != null && GameTitleText.font != null
+                ? GameTitleText.font
+                : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+
+            int count = OwnedHeroes.Count;
+            float usableWidth = 0.79f;
+            float gap = 0.01f;
+            float slotW = (usableWidth - gap * Mathf.Max(0, count - 1)) / Mathf.Max(1, count);
+
+            for (int i = 0; i < count; i++)
+            {
+                CharacterStats h = OwnedHeroes[i];
+                if (h == null) continue;
+                string heroId = GetHeroKey(h);
+                float xMin = 0.01f + i * (slotW + gap);
+                float xMax = Mathf.Min(0.795f, xMin + slotW);
+
+                Button btn = CreateShowcaseMiniButton($"HeroPill_{heroId}", showcaseSwitcherBarRt, GetShortShowcaseChipLabel(h), f,
+                    new Vector2(xMin, 0.10f), new Vector2(xMax, 0.90f), DarkFantasyFrameStyle.NeutralTintableFrame, 12);
+
+                string capturedId = heroId;
+                btn.onClick.AddListener(() => SelectShowcaseHeroById(capturedId, true));
+
+                showcasePills.Add(new ShowcaseHeroPill
+                {
+                    HeroId = heroId,
+                    Btn = btn,
+                    Bg = btn.GetComponent<Image>(),
+                    Label = btn.GetComponentInChildren<Text>()
+                });
+            }
+        }
+
+        private void EnsureSetShowcaseButtonInHeroesModal()
+        {
+            if (HeroesModal == null || setShowcaseModalBtn != null) return;
+            Transform card = HeroesModal.transform.Find("Card");
+            if (card == null) return;
+
+            Font f = GameTitleText != null && GameTitleText.font != null
+                ? GameTitleText.font
+                : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+
+            setShowcaseModalBtn = CreateShowcaseMiniButton("SetShowcaseHeroBtn", card, "ĐẶT TƯỚNG SẢNH", f,
+                new Vector2(0.35f, 0.91f), new Vector2(0.50f, 0.98f), DarkFantasyFrameStyle.ArcaneBlueButton, 13);
+            setShowcaseModalBtnLabel = setShowcaseModalBtn.GetComponentInChildren<Text>();
+            setShowcaseModalBtn.onClick.AddListener(() =>
+            {
+                if (OwnedHeroes != null && selectedHeroIndex >= 0 && selectedHeroIndex < OwnedHeroes.Count && OwnedHeroes[selectedHeroIndex] != null)
+                {
+                    SelectShowcaseHeroById(GetHeroKey(OwnedHeroes[selectedHeroIndex]), true);
+                    RefreshSetShowcaseButtonState();
+                }
+            });
+        }
+
+        private Button CreateShowcaseMiniButton(string name, Transform parent, string text, Font f, Vector2 aMin, Vector2 aMax, DarkFantasyFrameStyle style, int fontSize)
+        {
+            GameObject go = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(Button));
+            go.transform.SetParent(parent, false);
+            RectTransform rt = go.GetComponent<RectTransform>();
+            rt.anchorMin = aMin;
+            rt.anchorMax = aMax;
+            rt.offsetMin = Vector2.zero;
+            rt.offsetMax = Vector2.zero;
+
+            Image img = go.GetComponent<Image>();
+            AureliaGraphicsUpgrader.ApplyBeveledFrame(img, style, style == DarkFantasyFrameStyle.NeutralTintableFrame);
+
+            GameObject lblGo = new GameObject("Lbl", typeof(RectTransform), typeof(Text));
+            lblGo.transform.SetParent(go.transform, false);
+            RectTransform lrt = lblGo.GetComponent<RectTransform>();
+            lrt.anchorMin = Vector2.zero;
+            lrt.anchorMax = Vector2.one;
+            lrt.offsetMin = Vector2.zero;
+            lrt.offsetMax = Vector2.zero;
+
+            Text t = lblGo.GetComponent<Text>();
+            t.font = f;
+            t.fontSize = fontSize;
+            t.fontStyle = FontStyle.Bold;
+            t.color = Color.white;
+            t.alignment = TextAnchor.MiddleCenter;
+            t.raycastTarget = false;
+            t.text = text;
+            return go.GetComponent<Button>();
+        }
+
+        public void CycleShowcaseHero(int delta)
+        {
+            if (OwnedHeroes == null || OwnedHeroes.Count <= 1) return;
+            PlayerSaveDataDto save = JsonSaveService.Load();
+            int curIdx = FindOwnedHeroIndex(save.ShowcaseHeroId);
+            if (curIdx < 0) curIdx = 0;
+            int nextIdx = (curIdx + delta + OwnedHeroes.Count) % OwnedHeroes.Count;
+            if (OwnedHeroes[nextIdx] != null)
+            {
+                SelectShowcaseHeroById(GetHeroKey(OwnedHeroes[nextIdx]), true);
+            }
+        }
+
+        public void SelectShowcaseHeroById(string heroId, bool playAudio)
+        {
+            if (string.IsNullOrEmpty(heroId)) return;
+            JsonSaveService.SetShowcaseHero(heroId);
+            SyncShowcaseHeroArtwork();
+            RefreshSetShowcaseButtonState();
+            if (playAudio)
+            {
+                ProceduralAudioManager.EnsureExists().PlaySfx(GameSfxKind.UiClick);
+            }
+        }
+
+        private int FindOwnedHeroIndex(string heroId)
+        {
+            if (OwnedHeroes == null || string.IsNullOrEmpty(heroId)) return -1;
+            for (int i = 0; i < OwnedHeroes.Count; i++)
+            {
+                if (OwnedHeroes[i] != null && string.Equals(GetHeroKey(OwnedHeroes[i]), heroId, StringComparison.OrdinalIgnoreCase))
+                {
+                    return i;
+                }
+            }
+            return -1;
+        }
+
+        private void OpenHeroesModalOnShowcaseHero()
+        {
+            PlayerSaveDataDto save = JsonSaveService.Load();
+            int idx = FindOwnedHeroIndex(save.ShowcaseHeroId);
+            OpenSingleModal(HeroesModal);
+            RefreshHeroRosterList();
+            SelectHeroAt(idx >= 0 ? idx : (OwnedHeroes.Count > 0 ? 0 : -1));
+        }
+
         private void SyncShowcaseHeroArtwork()
         {
             if (HeroArtworkImage == null) return;
 
-            Sprite showcaseSprite = null;
-            if (OwnedHeroes != null && OwnedHeroes.Count > 0)
+            PlayerSaveDataDto save = JsonSaveService.Load();
+            int idx = FindOwnedHeroIndex(save.ShowcaseHeroId);
+            if (idx < 0 && OwnedHeroes != null && OwnedHeroes.Count > 0)
             {
-                for (int i = 0; i < OwnedHeroes.Count; i++)
+                idx = 0;
+                if (OwnedHeroes[0] != null)
                 {
-                    CharacterStats hero = OwnedHeroes[i];
-                    if (hero == null) continue;
-                    showcaseSprite = hero.FullBody != null ? hero.FullBody : hero.Portrait;
-                    if (showcaseSprite != null) break;
+                    save.ShowcaseHeroId = GetHeroKey(OwnedHeroes[0]);
+                    JsonSaveService.Save(save);
                 }
             }
+
+            CharacterStats hero = (idx >= 0 && OwnedHeroes != null && idx < OwnedHeroes.Count) ? OwnedHeroes[idx] : null;
+            Sprite showcaseSprite = hero != null ? (hero.FullBody != null ? hero.FullBody : hero.Portrait) : null;
 
             if (showcaseSprite != null)
             {
@@ -224,6 +720,61 @@ namespace Antigravity.UI
             HeroArtworkImage.preserveAspect = true;
             HeroArtworkImage.color = Color.white;
             HeroArtworkImage.enabled = (HeroArtworkImage.sprite != null);
+
+            if (hero != null)
+            {
+                string activeHeroId = GetHeroKey(hero);
+                if (themeTagText != null)
+                {
+                    string shortName = GetShortHeroName(hero.CharacterName);
+                    string titleName = string.IsNullOrEmpty(save.ActiveTitle) ? "Tân Binh Sunsworn" : save.ActiveTitle;
+                    themeTagText.text = $"TƯỚNG SẢNH: {shortName.ToUpperInvariant()}  •  HP {hero.BaseHP} | ATK {hero.BaseATK} | AP +{hero.APContribution}  •  {titleName}";
+                }
+
+                if (showcaseAuraImg != null)
+                {
+                    showcaseAuraImg.color = ResolveHeroShowcaseAuraColor(activeHeroId);
+                }
+
+                for (int i = 0; i < showcasePills.Count; i++)
+                {
+                    ShowcaseHeroPill pill = showcasePills[i];
+                    bool isSelected = string.Equals(pill.HeroId, activeHeroId, StringComparison.OrdinalIgnoreCase);
+                    if (pill.Bg != null)
+                    {
+                        pill.Bg.color = isSelected ? new Color(0.88f, 0.62f, 0.16f, 0.98f) : new Color(0.11f, 0.16f, 0.25f, 0.92f);
+                    }
+                    if (pill.Label != null)
+                    {
+                        pill.Label.color = isSelected ? new Color(0.08f, 0.05f, 0.01f) : new Color(0.84f, 0.90f, 0.98f);
+                    }
+                }
+            }
+        }
+
+        private static string GetShortShowcaseChipLabel(CharacterStats hero)
+        {
+            string key = ResolveHeroFilterKey(hero);
+            return key switch
+            {
+                FilterPaladin => "PALADIN",
+                FilterSniper => "XẠ THỦ",
+                FilterAssassin => "SÁT THỦ",
+                FilterMage => "PHÁP SƯ",
+                FilterGolem => "GOLEM",
+                _ => GetShortHeroName(hero != null ? hero.CharacterName : "TƯỚNG")
+            };
+        }
+
+        private static Color ResolveHeroShowcaseAuraColor(string heroId)
+        {
+            if (string.IsNullOrEmpty(heroId)) return new Color(0.26f, 0.72f, 1f, 0.34f);
+            if (heroId.IndexOf("Sniper", StringComparison.OrdinalIgnoreCase) >= 0) return new Color(0.22f, 0.85f, 0.95f, 0.36f);
+            if (heroId.IndexOf("Assassin", StringComparison.OrdinalIgnoreCase) >= 0) return new Color(0.68f, 0.30f, 0.98f, 0.38f);
+            if (heroId.IndexOf("Mage", StringComparison.OrdinalIgnoreCase) >= 0) return new Color(0.36f, 0.56f, 1.00f, 0.38f);
+            if (heroId.IndexOf("Golem", StringComparison.OrdinalIgnoreCase) >= 0) return new Color(1.00f, 0.42f, 0.14f, 0.40f);
+            if (heroId.IndexOf("Goblin", StringComparison.OrdinalIgnoreCase) >= 0) return new Color(0.28f, 0.86f, 0.42f, 0.36f);
+            return new Color(0.95f, 0.74f, 0.25f, 0.36f);
         }
 
         private void SyncInitialHeroDetailArtwork()
@@ -415,7 +966,11 @@ namespace Antigravity.UI
 
             int refundGold = 350;
             string heroName = heroToSell.CharacterName;
+            string heroId = !string.IsNullOrEmpty(heroToSell.CharacterID) ? heroToSell.CharacterID : heroToSell.name;
             OwnedHeroes.RemoveAt(selectedHeroIndex);
+            PlayerSaveDataDto save = JsonSaveService.Load();
+            save.UnlockedHeroIds.Remove(heroId);
+            JsonSaveService.Save(save);
             AddCurrency(refundGold, 0);
 
             selectedHeroIndex = Mathf.Clamp(selectedHeroIndex, 0, OwnedHeroes.Count - 1);
@@ -424,6 +979,9 @@ namespace Antigravity.UI
             SyncShowcaseHeroArtwork();
             RefreshMainActionCounts();
             BuildCardCatalog();
+            RebuildShowcaseHeroPills();
+            SyncShowcaseHeroArtwork();
+            OnInventoryUpdated();
 
             if (SellHeroFeedbackText != null)
             {
@@ -495,9 +1053,42 @@ namespace Antigravity.UI
             }
         }
 
+        public void OnInventoryUpdated()
+        {
+            PlayerSaveDataDto save = JsonSaveService.Load();
+            int totalItems = JsonSaveService.GetTotalInventoryCount(save);
+            if (inventoryButtonLabel != null)
+            {
+                inventoryButtonLabel.text = totalItems > 0 ? $"KHO ĐỒ ({totalItems})" : "KHO ĐỒ";
+            }
+            if (LuckyWheel != null)
+            {
+                LuckyWheel.SyncCurrencyDisplay(PlayerGold, PlayerDiamonds);
+                LuckyWheel.FreeSpinsAvailable = Mathf.Max(0, save.WheelFreeSpins);
+                LuckyWheel.UpdateSpinButtonState();
+            }
+            SyncShowcaseHeroArtwork();
+        }
+
+        public void RefreshModeBarVisibility()
+        {
+            bool anyOpen = (GuideModal != null && GuideModal.activeSelf)
+                || (AudioModal != null && AudioModal.activeSelf)
+                || (HeroesModal != null && HeroesModal.activeSelf)
+                || (CardLibraryModal != null && CardLibraryModal.activeSelf)
+                || (LuckyWheelModal != null && LuckyWheelModal.activeSelf)
+                || (RewardedAdModal != null && RewardedAdModal.activeSelf)
+                || (inventoryUI != null && inventoryUI.IsOpen)
+                || (storyOnlineHub != null && storyOnlineHub.HasOpenSubModal());
+
+            storyOnlineHub?.SetModeBarVisible(!anyOpen);
+        }
+
         public void CloseAllModals()
         {
             EnsureFeatureModalReferences();
+            storyOnlineHub?.CloseSubModals();
+            if (inventoryUI != null && inventoryUI.IsOpen) inventoryUI.CloseInventory();
             if (GuideModal != null) GuideModal.SetActive(false);
             if (AudioModal != null) AudioModal.SetActive(false);
             if (HeroesModal != null) HeroesModal.SetActive(false);
@@ -515,6 +1106,7 @@ namespace Antigravity.UI
                     RewardedAdModal.SetActive(false);
                 }
             }
+            RefreshModeBarVisibility();
         }
 
         private void OpenSingleModal(GameObject modal)
@@ -525,6 +1117,7 @@ namespace Antigravity.UI
                 modal.SetActive(true);
                 modal.transform.SetAsLastSibling();
             }
+            RefreshModeBarVisibility();
         }
 
         public void OnPlayNowClicked()
@@ -632,6 +1225,7 @@ namespace Antigravity.UI
 
             selectedHeroIndex = index;
             RefreshHeroRosterList();
+            RefreshSetShowcaseButtonState();
 
             CharacterStats hero = OwnedHeroes[index];
             Sprite showcaseSprite = hero.FullBody != null ? hero.FullBody : hero.Portrait;
@@ -704,6 +1298,22 @@ namespace Antigravity.UI
                 }
                 if (skillSlot.DescriptionText != null) skillSlot.DescriptionText.text = card.Description;
             }
+        }
+
+        private void RefreshSetShowcaseButtonState()
+        {
+            if (setShowcaseModalBtn == null || setShowcaseModalBtnLabel == null) return;
+            if (OwnedHeroes == null || selectedHeroIndex < 0 || selectedHeroIndex >= OwnedHeroes.Count || OwnedHeroes[selectedHeroIndex] == null)
+            {
+                setShowcaseModalBtn.interactable = false;
+                return;
+            }
+
+            PlayerSaveDataDto save = JsonSaveService.Load();
+            string curId = GetHeroKey(OwnedHeroes[selectedHeroIndex]);
+            bool isShowcase = string.Equals(save.ShowcaseHeroId, curId, StringComparison.OrdinalIgnoreCase);
+            setShowcaseModalBtn.interactable = !isShowcase;
+            setShowcaseModalBtnLabel.text = isShowcase ? "ĐANG Ở SẢNH ✓" : "ĐẶT TƯỚNG SẢNH";
         }
 
         private void RefreshFilterTabLabels()

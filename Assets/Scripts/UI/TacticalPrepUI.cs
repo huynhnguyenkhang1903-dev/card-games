@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using Aurelia.Core;
+using Aurelia.UnityClient;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
@@ -121,12 +123,147 @@ namespace Antigravity.UI
         private readonly Color stageActiveColor = new Color(0.92f, 0.65f, 0.18f, 1.0f);
         private readonly Color stageInactiveColor = new Color(0.13f, 0.18f, 0.27f, 0.95f);
 
+        private ArenaAtmosphereController prepAtmosphere;
+        private Image prepBackdropImg;
+
         private void Start()
         {
+            ProceduralAudioManager.EnsureExists();
+            AssetLookupBridge.RegisterHeroes(AvailableHeroes);
+            AssetLookupBridge.RegisterEnemies(new[] { GoblinStats, GoblinKingStats });
+            AssetLookupBridge.RegisterCards(AvailableTacticalCards);
+            InjectUnlockedGoblinKingAllyIfEligible();
             BindListeners();
             InitializeFormationState();
-            SelectStage(BattleSessionData.HasValidSetup() ? BattleSessionData.StageIndex : 0);
+            SyncStageFromSession();
+            UpgradePrepGraphics();
             RefreshAllUI();
+        }
+
+        private void UpgradePrepGraphics()
+        {
+            Transform safeRoot = transform.Find("SafeAreaContainer") ?? transform.Find("SafeAreaRoot") ?? transform;
+            Transform bgTr = transform.Find("DarkBackground") ?? safeRoot.Find("DarkBackground");
+            if (bgTr != null) prepBackdropImg = bgTr.GetComponent<Image>();
+
+            foreach (string panelName in new[] { "EnvironmentPanel", "BattlefieldSection", "HeroRosterPanel", "TacticalDeckPanel", "TopBar" })
+            {
+                Transform pt = safeRoot.Find(panelName);
+                if (pt != null)
+                {
+                    Image pImg = pt.GetComponent<Image>();
+                    if (pImg != null) AureliaGraphicsUpgrader.ApplyBeveledFrame(pImg, DarkFantasyFrameStyle.ObsidianPanel, false);
+                }
+            }
+
+            if (StartBattleButton != null)
+            {
+                AureliaGraphicsUpgrader.ApplyBeveledFrame(StartBattleButton.GetComponent<Image>(), DarkFantasyFrameStyle.GoldActionButton, false, true);
+            }
+            if (BackToLobbyButton != null)
+            {
+                AureliaGraphicsUpgrader.ApplyBeveledFrame(BackToLobbyButton.GetComponent<Image>(), DarkFantasyFrameStyle.ObsidianPanel, false);
+            }
+            if (Stage1Button != null)
+            {
+                AureliaGraphicsUpgrader.ApplyBeveledFrame(Stage1Button.GetComponent<Image>(), DarkFantasyFrameStyle.ArcaneBlueButton, true);
+            }
+            if (Stage2Button != null)
+            {
+                AureliaGraphicsUpgrader.ApplyBeveledFrame(Stage2Button.GetComponent<Image>(), DarkFantasyFrameStyle.CrimsonButton, true);
+            }
+
+            for (int i = 0; i < AlliedSlots.Count; i++)
+            {
+                if (AlliedSlots[i]?.Background != null)
+                {
+                    AureliaGraphicsUpgrader.ApplyBeveledFrame(AlliedSlots[i].Background, DarkFantasyFrameStyle.GridSlotFrame, true);
+                }
+            }
+            for (int i = 0; i < EnemySlots.Count; i++)
+            {
+                if (EnemySlots[i]?.Background != null)
+                {
+                    AureliaGraphicsUpgrader.ApplyBeveledFrame(EnemySlots[i].Background, DarkFantasyFrameStyle.GridSlotFrame, true);
+                }
+            }
+            for (int i = 0; i < RosterItems.Count; i++)
+            {
+                if (RosterItems[i]?.Background != null)
+                {
+                    AureliaGraphicsUpgrader.ApplyBeveledFrame(RosterItems[i].Background, DarkFantasyFrameStyle.HeroCardFrame, true);
+                }
+            }
+            for (int i = 0; i < TacticalItems.Count; i++)
+            {
+                if (TacticalItems[i]?.Background != null)
+                {
+                    AureliaGraphicsUpgrader.ApplyBeveledFrame(TacticalItems[i].Background, DarkFantasyFrameStyle.TacticalCardFrame, true);
+                }
+            }
+
+            ApplyPrepBackdropTheme();
+        }
+
+        private void ApplyPrepBackdropTheme()
+        {
+            if (prepBackdropImg == null) return;
+            StageDefinitionDto stage = StoryCatalog.GetStage(BattleSessionData.CurrentStageId);
+            bool isEclipse = stage != null && stage.ActNumber >= 3;
+            bool isFire = currentStageIndex == 1 || (stage != null && stage.HasFireEnvironment);
+            ArenaTheme theme = isEclipse ? ArenaTheme.EclipseSanctum : (isFire ? ArenaTheme.MagmaCitadel : ArenaTheme.AshPlains);
+            AureliaGraphicsUpgrader.ApplyArenaBackdrop(prepBackdropImg, theme);
+            prepAtmosphere = AureliaGraphicsUpgrader.AttachAtmosphere(prepBackdropImg.transform, theme, 24, false);
+        }
+
+        private void InjectUnlockedGoblinKingAllyIfEligible()
+        {
+            PlayerSaveDataDto save = JsonSaveService.Load();
+            if (!save.UnlockedGoblinKingAlly) return;
+            foreach (CharacterStats h in AvailableHeroes)
+            {
+                if (h != null && h.CharacterID == "GoblinKingAlly") return;
+            }
+            if (GoblinKingStats == null) return;
+
+            CharacterStats allyKing = ScriptableObject.CreateInstance<CharacterStats>();
+            allyKing.CharacterID = "GoblinKingAlly";
+            allyKing.CharacterName = "Vua Krag'thar (Liên Minh)";
+            allyKing.Portrait = GoblinKingStats.Portrait;
+            allyKing.FullBody = GoblinKingStats.FullBody;
+            allyKing.BaseHP = 1600;
+            allyKing.BaseATK = 85;
+            allyKing.BaseDEF = 45;
+            allyKing.APContribution = 4;
+            allyKing.PassiveID = "PASSIVE_GOBLIN_ROYAL_VOW";
+            allyKing.PassiveName = "Lời Thề Tro Tàn";
+            allyKing.PassiveDescription = "Khi Đột kích hoặc đứng Tiền tuyến, hồi 40 HP đầu lượt.";
+            AvailableHeroes.Add(allyKing);
+            AssetLookupBridge.RegisterHeroes(new[] { allyKing });
+        }
+
+        private void SyncStageFromSession()
+        {
+            if (BattleSessionData.CurrentGameMode == GameModeKind.Campaign && !string.IsNullOrEmpty(BattleSessionData.CurrentStageId))
+            {
+                StageDefinitionDto stage = StoryCatalog.GetStage(BattleSessionData.CurrentStageId);
+                if (stage != null)
+                {
+                    currentStageIndex = stage.HasFireEnvironment ? 1 : 0;
+                    currentStageName = stage.StageTitle;
+                    currentEnvName = stage.EnvironmentName;
+                    currentEnvDesc = stage.EnvironmentDescription;
+                    currentEnemySpawns.Clear();
+                    for (int i = 0; i < stage.Enemies.Count; i++)
+                    {
+                        StageEnemySpawnDto e = stage.Enemies[i];
+                        EnemyStats stats = e.EnemyId == "BOSS_GOBLIN_KING" ? GoblinKingStats : GoblinStats;
+                        if (stats != null) currentEnemySpawns.Add(new EnemySpawnData(stats, e.Row, e.Col));
+                    }
+                    return;
+                }
+            }
+            SelectStage(BattleSessionData.HasValidSetup() ? BattleSessionData.StageIndex : 0);
         }
 
         private void BindListeners()
@@ -263,6 +400,7 @@ namespace Antigravity.UI
         public void SelectStage(int stageIndex)
         {
             currentStageIndex = Mathf.Clamp(stageIndex, 0, 1);
+            BattleSessionData.CurrentStageId = currentStageIndex == 0 ? "STAGE_1" : "STAGE_4";
             currentEnemySpawns.Clear();
 
             if (currentStageIndex == 0)
@@ -609,6 +747,7 @@ namespace Antigravity.UI
             if (Stage2ButtonBackground != null) Stage2ButtonBackground.color = currentStageIndex == 1 ? stageActiveColor : stageInactiveColor;
             if (EnvironmentNameText != null) EnvironmentNameText.text = $"Môi trường: {currentEnvName}";
             if (EnvironmentDescText != null) EnvironmentDescText.text = currentEnvDesc;
+            ApplyPrepBackdropTheme();
         }
 
         private void RefreshAlliedGridUI()

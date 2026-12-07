@@ -524,12 +524,6 @@ namespace Antigravity.Editor
                 }
             }
 
-            FigmaMobileCombatUI[] oldCombat = Object.FindObjectsByType<FigmaMobileCombatUI>(FindObjectsInactive.Include);
-            for (int i = 0; i < oldCombat.Length; i++)
-            {
-                if (oldCombat[i] != null) Object.DestroyImmediate(oldCombat[i].gameObject);
-            }
-
             GameObject oldVfx = GameObject.Find("FloatingTextSystem");
             while (oldVfx != null)
             {
