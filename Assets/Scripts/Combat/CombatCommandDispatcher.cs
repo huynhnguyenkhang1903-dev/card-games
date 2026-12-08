@@ -36,7 +36,9 @@ namespace Aurelia.UnityClient.Combat
 
         public void RaiseInitialState()
         {
-            OnMatchStateUpdated?.Invoke(Engine.ExportSnapshot(), new List<CombatEventDto>());
+            BattleSnapshotDto snap = Engine != null ? Engine.ExportSnapshot() : new BattleSnapshotDto();
+            NormalizeSnapshotCollections(snap);
+            OnMatchStateUpdated?.Invoke(snap, new List<CombatEventDto>());
         }
 
         public void SubmitCommand(CombatCommandDto command)
@@ -49,7 +51,26 @@ namespace Aurelia.UnityClient.Combat
                 OnCommandRejected?.Invoke(res.ErrorMessage);
                 return;
             }
-            OnMatchStateUpdated?.Invoke(Engine.ExportSnapshot(), res.Events);
+            BattleSnapshotDto snap = Engine.ExportSnapshot();
+            NormalizeSnapshotCollections(snap);
+            OnMatchStateUpdated?.Invoke(snap, res.Events);
+        }
+
+        internal static void NormalizeSnapshotCollections(BattleSnapshotDto snap)
+        {
+            if (snap == null) return;
+            if (snap.GameMode == GameModeKind.Puzzle || snap.Rules == null)
+            {
+                snap.Rules = BattleRulesConfig.CreateClassic();
+            }
+            if (snap.ActiveRelicIds == null) snap.ActiveRelicIds = new List<string>();
+            if (snap.Tiles == null) snap.Tiles = new List<TileTerrainDto>();
+            if (snap.Telegraphs == null) snap.Telegraphs = new List<TelegraphZoneDto>();
+            if (snap.PlayerTacticalCardIds == null) snap.PlayerTacticalCardIds = new List<string>();
+            if (snap.EnemyTacticalCardIds == null) snap.EnemyTacticalCardIds = new List<string>();
+            if (snap.TacticalCooldowns == null) snap.TacticalCooldowns = new List<CardCooldownDto>();
+            if (snap.Units == null) snap.Units = new List<UnitSnapshotDto>();
+            if (snap.Intents == null) snap.Intents = new List<EnemyIntentDto>();
         }
 
         public void Dispose() { }
@@ -86,8 +107,9 @@ namespace Aurelia.UnityClient.Combat
 
         public void RaiseInitialState(BattleSnapshotDto initialSnapshot)
         {
-            ApplySnapshotToLocalMirror(initialSnapshot);
-            OnMatchStateUpdated?.Invoke(initialSnapshot, new List<CombatEventDto>());
+            BattleSnapshotDto safeSnap = initialSnapshot ?? Engine.ExportSnapshot();
+            ApplySnapshotToLocalMirror(safeSnap);
+            OnMatchStateUpdated?.Invoke(safeSnap, new List<CombatEventDto>());
         }
 
         public void SubmitCommand(CombatCommandDto command)
@@ -127,6 +149,7 @@ namespace Aurelia.UnityClient.Combat
         private void ApplySnapshotToLocalMirror(BattleSnapshotDto snap)
         {
             if (snap == null) return;
+            LocalCombatDispatcher.NormalizeSnapshotCollections(snap);
             Engine.MatchId = snap.MatchId;
             Engine.GameMode = snap.GameMode;
             Engine.StageId = snap.StageId;
@@ -142,6 +165,12 @@ namespace Aurelia.UnityClient.Combat
             Engine.IsBattleEnded = snap.IsBattleEnded;
             Engine.HasWinner = snap.HasWinner;
             Engine.WinnerSide = snap.WinnerSide;
+            Engine.Rules = (snap.GameMode == GameModeKind.Puzzle || snap.Rules == null)
+                ? BattleRulesConfig.CreateClassic()
+                : snap.Rules.Clone();
+
+            Engine.ActiveRelicIds.Clear();
+            if (snap.ActiveRelicIds != null) Engine.ActiveRelicIds.AddRange(snap.ActiveRelicIds);
 
             Engine.PlayerTacticalCardIds.Clear();
             if (snap.PlayerTacticalCardIds != null) Engine.PlayerTacticalCardIds.AddRange(snap.PlayerTacticalCardIds);
@@ -182,8 +211,10 @@ namespace Aurelia.UnityClient.Combat
                         IgnoreFrontlineLock = us.IgnoreFrontlineLock,
                         HasUsedFreeMoveThisTurn = us.HasUsedFreeMoveThisTurn,
                         HasActedSkillThisTurn = us.HasActedSkillThisTurn,
+                        HasClaimedHolyEntryShieldThisTurn = us.HasClaimedHolyEntryShieldThisTurn,
                         PassiveId = us.PassiveId,
                         BossPhase = us.BossPhase,
+                        BossActionTurnCount = us.BossActionTurnCount,
                         HasRoyalAuthority = us.HasRoyalAuthority,
                         HasSummonedPhase1Minions = us.HasSummonedPhase1Minions
                     };
@@ -220,6 +251,20 @@ namespace Aurelia.UnityClient.Combat
                     else
                     {
                         Engine.Grid.AllUnits.Add(u);
+                    }
+                }
+            }
+
+            Engine.Grid.ImportTerrains(snap.Tiles);
+
+            Engine.ActiveTelegraphs.Clear();
+            if (snap.Telegraphs != null)
+            {
+                for (int i = 0; i < snap.Telegraphs.Count; i++)
+                {
+                    if (snap.Telegraphs[i] != null)
+                    {
+                        Engine.ActiveTelegraphs.Add(snap.Telegraphs[i].Clone());
                     }
                 }
             }

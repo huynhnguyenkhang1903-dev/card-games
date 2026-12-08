@@ -68,6 +68,15 @@ namespace Antigravity.UI
             [HideInInspector] public Coroutine HitReactionCoroutine;
             [NonSerialized] public Color HitFlashColor;
             [HideInInspector] public List<StatusIconUI> SpawnedStatusIcons = new List<StatusIconUI>();
+
+            // Bước 2: Lớp phủ Địa hình (Lava / HolyGround) & Cảnh báo Tụ lực (Telegraph)
+            [HideInInspector] public Image TerrainOverlayImage;
+            [HideInInspector] public GameObject TerrainBadgeBg;
+            [HideInInspector] public Text TerrainBadgeText;
+            [HideInInspector] public Image TelegraphOverlayImage;
+            [HideInInspector] public GameObject TelegraphBadgeBg;
+            [HideInInspector] public Text TelegraphBadgeText;
+            [HideInInspector] public bool IsTelegraphActive;
         }
 
         [Serializable]
@@ -166,7 +175,9 @@ namespace Antigravity.UI
 
         private const string PrefMasterVolumeKey = "Antigravity_MasterVolume";
         private const string PrefMutedKey = "Antigravity_Muted";
-        private const float ResultModalDelaySeconds = 0.55f;
+        private const float ResultModalDelaySeconds = 0.65f;
+        private const float EnemyTelegraphSeconds = 0.18f;
+        private const float EnemyActionRestSeconds = 0.32f;
 
         private static readonly Color ColorCellEmpty = new Color(1f, 1f, 1f, 0f);
         private static readonly Color ColorPedestalPlayerOccupied = new Color(0.16f, 0.44f, 0.72f, 0.78f);
@@ -178,6 +189,7 @@ namespace Antigravity.UI
         private static readonly Color ColorHighlightAlly = new Color(0.24f, 0.90f, 0.56f, 0.92f);
         private static readonly Color ColorHighlightMove = new Color(0.28f, 0.78f, 1.00f, 0.92f);
         private static readonly Color ColorHighlightInvade = new Color(1.00f, 0.78f, 0.18f, 0.96f);
+        private static readonly Color ColorHighlightEnemyActing = new Color(1.00f, 0.50f, 0.15f, 0.95f);
         private static readonly Color ColorUltReadyFill = new Color(0.95f, 0.76f, 0.20f, 1.00f);
         private static readonly Color ColorUltChargingFill = new Color(0.18f, 0.48f, 0.86f, 1.00f);
         private static readonly Color ColorHitFlashDamage = new Color(1.00f, 0.30f, 0.30f, 1.00f);
@@ -186,11 +198,25 @@ namespace Antigravity.UI
         private static readonly Color ColorCardReadyTactical = new Color(0.22f, 0.16f, 0.32f, 0.96f);
         private static readonly Color ColorCardDisabled = new Color(0.14f, 0.14f, 0.16f, 0.72f);
         private static readonly Color ColorCardSelected = new Color(0.22f, 0.35f, 0.52f, 1.00f);
+        private static readonly Color ColorTerrainLava = new Color(0.96f, 0.30f, 0.08f, 0.44f);
+        private static readonly Color ColorTerrainHoly = new Color(1.00f, 0.86f, 0.34f, 0.38f);
+        private static readonly Color ColorTelegraphBase = new Color(0.95f, 0.14f, 0.14f, 0.85f);
+        private static readonly Color ColorStanceFrontline = new Color(1.00f, 0.86f, 0.30f, 1.00f);
+        private static readonly Color ColorStanceBackline = new Color(0.36f, 0.82f, 1.00f, 1.00f);
+        private static readonly Color ColorStanceInvade = new Color(1.00f, 0.64f, 0.18f, 1.00f);
+        private static readonly Color ColorCardHeaderDefault = new Color(0.68f, 0.84f, 0.98f, 1.00f);
 
         private ICombatCommandDispatcher dispatcher;
         private CombatVfxController vfxController;
         private ArenaAtmosphereController atmosphereController;
         private DungeonDialogueOverlay dialogueOverlay;
+        private BattleSnapshotDto currentSnapshot;
+        private readonly List<TelegraphZoneDto> displayedTelegraphs = new List<TelegraphZoneDto>();
+        private readonly List<Texture2D> runtimeOverlayTextures = new List<Texture2D>();
+        private readonly List<Sprite> runtimeOverlaySprites = new List<Sprite>();
+        private Sprite terrainAuraSprite;
+        private Sprite telegraphFrameSprite;
+        private bool hasInitializedTileOverlays = false;
         private readonly List<string> combatLogLines = new List<string>(5);
         private readonly HashSet<string> validTargetUnitIds = new HashSet<string>();
 
@@ -201,13 +227,21 @@ namespace Antigravity.UI
         private bool isPaused = false;
         private bool isBattleEnding = false;
         private bool rewardGrantedThisBattle = false;
+        private bool isPlayingEventSequence = false;
+        private string activeActingEnemyUnitId = string.Empty;
+        private string lastSubmittedCardId = string.Empty;
+        private Coroutine eventPlaybackCoroutine;
         private Coroutine delayedResultCoroutine;
         private float audioMasterVolume = 1.0f;
         private bool isAudioMuted = false;
 
-        // Runtime Branch / Puzzle Hint overlays
+        // Runtime Branch / Puzzle Hint / Tower Relic overlays
         private GameObject branchOverlayRoot;
         private Button puzzleHintButton;
+        private GameObject towerRelicStripRoot;
+        private Text towerRelicStripText;
+        private GameObject towerRelicModalRoot;
+        private int towerFloorAtBattleStart = 1;
 
         private BattleEngine Engine => dispatcher != null ? dispatcher.Engine : null;
         private TeamSide LocalSide => dispatcher != null ? dispatcher.LocalActorSide : TeamSide.Player;
@@ -218,6 +252,9 @@ namespace Antigravity.UI
             isPaused = false;
             isBattleEnding = false;
             rewardGrantedThisBattle = false;
+            isPlayingEventSequence = false;
+            activeActingEnemyUnitId = string.Empty;
+            lastSubmittedCardId = string.Empty;
             Time.timeScale = 1f;
         }
 
@@ -244,9 +281,11 @@ namespace Antigravity.UI
             EnsureManagersExist();
             ApplyArenaBackdrop();
             UpgradeCombatGraphics();
+            EnsureInteractiveTileOverlays();
             InitializeDialogueOverlay();
             InitializeBattleDispatcher();
             EnsurePuzzleHintButtonIfNeeded();
+            EnsureTowerRelicStrip();
 
             if (FloatingTextManager.Instance != null)
             {
@@ -274,15 +313,25 @@ namespace Antigravity.UI
             {
                 SetBannerText($"[CỜ THẾ 1 LƯỢT] {BattleSessionData.ActivePuzzle.Title} — Hạ toàn bộ địch trong 1 lượt!");
             }
+            else if (BattleSessionData.CurrentGameMode == GameModeKind.Tower)
+            {
+                TowerFloorDefinitionDto floor = TowerAndRelicCatalog.GetTowerFloor(towerFloorAtBattleStart);
+                string floorTitle = floor != null ? floor.Title : $"Tầng {towerFloorAtBattleStart}";
+                SetBannerText($"[LEO THÁP TẦNG {towerFloorAtBattleStart}/{TowerAndRelicCatalog.MaxFloors}] {floorTitle} — Thắng để chọn 1 trong 3 Di Vật Phá Luật!");
+            }
         }
 
         private void Update()
         {
-            if (!isPaused && !isBattleEnding && Time.timeScale > 0f && vfxController != null)
+            if (!isPaused && !isBattleEnding && Time.timeScale > 0f)
             {
-                vfxController.UpdateIdleBreathing(PlayerCells);
-                vfxController.UpdateIdleBreathing(EnemyCells);
-                RotateActiveSelectionRings();
+                if (vfxController != null)
+                {
+                    vfxController.UpdateIdleBreathing(PlayerCells);
+                    vfxController.UpdateIdleBreathing(EnemyCells);
+                    RotateActiveSelectionRings();
+                }
+                UpdateTelegraphPulseAnimation();
             }
 
             if (IsEscapePressedThisFrame() && !isBattleEnding && PauseModal != null &&
@@ -295,11 +344,13 @@ namespace Antigravity.UI
 
         private void OnDestroy()
         {
+            StopEventPlaybackSafely();
             if (delayedResultCoroutine != null)
             {
                 StopCoroutine(delayedResultCoroutine);
                 delayedResultCoroutine = null;
             }
+            vfxController?.CleanupAllAnimations();
             if (dispatcher != null)
             {
                 dispatcher.OnMatchStateUpdated -= HandleMatchStateUpdated;
@@ -311,7 +362,310 @@ namespace Antigravity.UI
             {
                 FloatingTextManager.Instance.TargetRectResolver = null;
             }
+            CleanupRuntimeOverlayAssets();
             Time.timeScale = 1f;
+        }
+
+        private void CleanupRuntimeOverlayAssets()
+        {
+            for (int i = 0; i < runtimeOverlaySprites.Count; i++)
+            {
+                if (runtimeOverlaySprites[i] != null) Destroy(runtimeOverlaySprites[i]);
+            }
+            runtimeOverlaySprites.Clear();
+            for (int i = 0; i < runtimeOverlayTextures.Count; i++)
+            {
+                if (runtimeOverlayTextures[i] != null) Destroy(runtimeOverlayTextures[i]);
+            }
+            runtimeOverlayTextures.Clear();
+            terrainAuraSprite = null;
+            telegraphFrameSprite = null;
+        }
+
+        private void EnsureInteractiveTileOverlays()
+        {
+            if (hasInitializedTileOverlays) return;
+            hasInitializedTileOverlays = true;
+
+            if (terrainAuraSprite == null) terrainAuraSprite = CreateProceduralTerrainAuraSprite(256, 144);
+            if (telegraphFrameSprite == null) telegraphFrameSprite = CreateProceduralTelegraphFrameSprite(160, 160);
+
+            Font uiFont = ResolvePreferredFont();
+            CreateInteractiveOverlaysForArray(PlayerCells, uiFont);
+            CreateInteractiveOverlaysForArray(EnemyCells, uiFont);
+        }
+
+        private void CreateInteractiveOverlaysForArray(CombatCellSlot[] cells, Font uiFont)
+        {
+            if (cells == null) return;
+            for (int i = 0; i < cells.Length; i++)
+            {
+                CombatCellSlot cell = cells[i];
+                if (cell == null) continue;
+                Transform cellRoot = cell.CellButton != null
+                    ? cell.CellButton.transform
+                    : (cell.BackgroundImage != null ? cell.BackgroundImage.transform : null);
+                if (cellRoot == null) continue;
+
+                int visualSiblingIdx = cell.UnitVisualRoot != null ? cell.UnitVisualRoot.GetSiblingIndex() : cellRoot.childCount;
+
+                // 1. Lớp Địa hình (nằm trên nền bệ và dưới chân dung nhân vật)
+                if (cell.TerrainOverlayImage == null)
+                {
+                    GameObject terrainObj = new GameObject("TerrainOverlayImage", typeof(RectTransform), typeof(Image));
+                    terrainObj.transform.SetParent(cellRoot, false);
+                    terrainObj.transform.SetSiblingIndex(Mathf.Max(0, visualSiblingIdx));
+                    RectTransform trt = terrainObj.GetComponent<RectTransform>();
+                    trt.anchorMin = new Vector2(0.08f, 0.16f);
+                    trt.anchorMax = new Vector2(0.92f, 0.52f);
+                    trt.offsetMin = Vector2.zero;
+                    trt.offsetMax = Vector2.zero;
+                    Image tImg = terrainObj.GetComponent<Image>();
+                    tImg.sprite = terrainAuraSprite;
+                    tImg.color = ColorTerrainLava;
+                    tImg.raycastTarget = false;
+                    terrainObj.SetActive(false);
+                    cell.TerrainOverlayImage = tImg;
+                    visualSiblingIdx++;
+                }
+
+                // 2. Lớp Khung viền đỏ Tụ lực (phía trên nền ô, dưới nhân vật/HUD để không che thanh HP)
+                if (cell.TelegraphOverlayImage == null)
+                {
+                    GameObject teleObj = new GameObject("TelegraphOverlayImage", typeof(RectTransform), typeof(Image));
+                    teleObj.transform.SetParent(cellRoot, false);
+                    teleObj.transform.SetSiblingIndex(Mathf.Max(0, visualSiblingIdx));
+                    RectTransform frt = teleObj.GetComponent<RectTransform>();
+                    frt.anchorMin = new Vector2(0.03f, 0.06f);
+                    frt.anchorMax = new Vector2(0.97f, 0.94f);
+                    frt.offsetMin = Vector2.zero;
+                    frt.offsetMax = Vector2.zero;
+                    Image fImg = teleObj.GetComponent<Image>();
+                    fImg.sprite = telegraphFrameSprite;
+                    fImg.color = ColorTelegraphBase;
+                    fImg.raycastTarget = false;
+                    teleObj.SetActive(false);
+                    cell.TelegraphOverlayImage = fImg;
+                }
+
+                int badgeInsertIdx = cell.FloatingPopupText != null
+                    ? cell.FloatingPopupText.transform.GetSiblingIndex()
+                    : cellRoot.childCount;
+
+                // 3. Nhãn Địa hình gọn ở cạnh dưới ô (chữ sáng + viền đen dễ đọc)
+                if (cell.TerrainBadgeText == null)
+                {
+                    GameObject badgeBgObj = new GameObject("TerrainBadgeBg", typeof(RectTransform), typeof(Image));
+                    badgeBgObj.transform.SetParent(cellRoot, false);
+                    badgeBgObj.transform.SetSiblingIndex(Mathf.Max(0, badgeInsertIdx));
+                    RectTransform brt = badgeBgObj.GetComponent<RectTransform>();
+                    brt.anchorMin = new Vector2(0.10f, -0.04f);
+                    brt.anchorMax = new Vector2(0.90f, 0.065f);
+                    brt.offsetMin = Vector2.zero;
+                    brt.offsetMax = Vector2.zero;
+                    Image bgImg = badgeBgObj.GetComponent<Image>();
+                    bgImg.color = new Color(0.08f, 0.04f, 0.03f, 0.80f);
+                    bgImg.raycastTarget = false;
+
+                    GameObject txtObj = new GameObject("TerrainBadgeText", typeof(RectTransform), typeof(Text), typeof(Outline));
+                    txtObj.transform.SetParent(badgeBgObj.transform, false);
+                    RectTransform txRt = txtObj.GetComponent<RectTransform>();
+                    txRt.anchorMin = Vector2.zero;
+                    txRt.anchorMax = Vector2.one;
+                    txRt.offsetMin = new Vector2(4f, 0f);
+                    txRt.offsetMax = new Vector2(-4f, 0f);
+                    Text txt = txtObj.GetComponent<Text>();
+                    txt.font = uiFont;
+                    txt.fontSize = 10;
+                    txt.fontStyle = FontStyle.Bold;
+                    txt.alignment = TextAnchor.MiddleCenter;
+                    txt.color = new Color(1.0f, 0.96f, 0.84f, 1f);
+                    txt.resizeTextForBestFit = true;
+                    txt.resizeTextMinSize = 7;
+                    txt.resizeTextMaxSize = 11;
+                    txt.horizontalOverflow = HorizontalWrapMode.Overflow;
+                    txt.verticalOverflow = VerticalWrapMode.Overflow;
+                    txt.raycastTarget = false;
+                    Outline outline = txtObj.GetComponent<Outline>();
+                    outline.effectColor = new Color(0f, 0f, 0f, 0.95f);
+                    outline.effectDistance = new Vector2(1f, -1f);
+
+                    badgeBgObj.SetActive(false);
+                    cell.TerrainBadgeBg = badgeBgObj;
+                    cell.TerrainBadgeText = txt;
+                    badgeInsertIdx++;
+                }
+
+                // 4. Nhãn Cảnh báo Tụ lực góc trên ("NGUY HIỂM!")
+                if (cell.TelegraphBadgeBg == null)
+                {
+                    GameObject teleBadgeObj = new GameObject("TelegraphBadgeBg", typeof(RectTransform), typeof(Image));
+                    teleBadgeObj.transform.SetParent(cellRoot, false);
+                    teleBadgeObj.transform.SetSiblingIndex(Mathf.Max(0, badgeInsertIdx));
+                    RectTransform tbrt = teleBadgeObj.GetComponent<RectTransform>();
+                    tbrt.anchorMin = new Vector2(0.16f, 0.97f);
+                    tbrt.anchorMax = new Vector2(0.84f, 1.11f);
+                    tbrt.offsetMin = Vector2.zero;
+                    tbrt.offsetMax = Vector2.zero;
+                    Image tbImg = teleBadgeObj.GetComponent<Image>();
+                    tbImg.color = new Color(0.76f, 0.06f, 0.06f, 0.94f);
+                    tbImg.raycastTarget = false;
+
+                    GameObject txtObj = new GameObject("TelegraphBadgeText", typeof(RectTransform), typeof(Text), typeof(Outline));
+                    txtObj.transform.SetParent(teleBadgeObj.transform, false);
+                    RectTransform txRt = txtObj.GetComponent<RectTransform>();
+                    txRt.anchorMin = Vector2.zero;
+                    txRt.anchorMax = Vector2.one;
+                    txRt.offsetMin = new Vector2(4f, 0f);
+                    txRt.offsetMax = new Vector2(-4f, 0f);
+                    Text txt = txtObj.GetComponent<Text>();
+                    txt.font = uiFont;
+                    txt.fontSize = 11;
+                    txt.fontStyle = FontStyle.Bold;
+                    txt.alignment = TextAnchor.MiddleCenter;
+                    txt.color = Color.white;
+                    txt.text = "NGUY HIỂM!";
+                    txt.resizeTextForBestFit = true;
+                    txt.resizeTextMinSize = 8;
+                    txt.resizeTextMaxSize = 12;
+                    txt.horizontalOverflow = HorizontalWrapMode.Overflow;
+                    txt.verticalOverflow = VerticalWrapMode.Overflow;
+                    txt.raycastTarget = false;
+                    Outline outline = txtObj.GetComponent<Outline>();
+                    outline.effectColor = new Color(0f, 0f, 0f, 0.95f);
+                    outline.effectDistance = new Vector2(1.2f, -1.2f);
+
+                    teleBadgeObj.SetActive(false);
+                    cell.TelegraphBadgeBg = teleBadgeObj;
+                    cell.TelegraphBadgeText = txt;
+                }
+            }
+        }
+
+        private Sprite RegisterRuntimeOverlaySprite(Texture2D tex)
+        {
+            if (tex == null) return null;
+            runtimeOverlayTextures.Add(tex);
+            Sprite sp = Sprite.Create(tex, new Rect(0f, 0f, tex.width, tex.height), new Vector2(0.5f, 0.5f), 100f);
+            if (sp != null) runtimeOverlaySprites.Add(sp);
+            return sp;
+        }
+
+        private Sprite CreateProceduralTerrainAuraSprite(int width, int height)
+        {
+            Texture2D tex = new Texture2D(width, height, TextureFormat.RGBA32, false);
+            tex.wrapMode = TextureWrapMode.Clamp;
+            tex.filterMode = FilterMode.Bilinear;
+            Color[] pixels = new Color[width * height];
+            float halfW = (width - 1) * 0.5f;
+            float halfH = (height - 1) * 0.5f;
+            for (int y = 0; y < height; y++)
+            {
+                float ny = (y - halfH) / halfH;
+                for (int x = 0; x < width; x++)
+                {
+                    float nx = (x - halfW) / halfW;
+                    float dist = Mathf.Sqrt(nx * nx + ny * ny);
+                    if (dist >= 1.0f)
+                    {
+                        pixels[y * width + x] = Color.clear;
+                    }
+                    else
+                    {
+                        float innerGlow = Mathf.Pow(1f - dist, 0.72f) * 0.78f;
+                        float brightRim = Mathf.Clamp01(1f - Mathf.Abs(dist - 0.84f) / 0.14f) * 1.0f;
+                        float alpha = Mathf.Clamp01(Mathf.Max(innerGlow, brightRim));
+                        pixels[y * width + x] = new Color(1f, 1f, 1f, alpha);
+                    }
+                }
+            }
+            tex.SetPixels(pixels);
+            tex.Apply();
+            return RegisterRuntimeOverlaySprite(tex);
+        }
+
+        private Sprite CreateProceduralTelegraphFrameSprite(int width, int height)
+        {
+            Texture2D tex = new Texture2D(width, height, TextureFormat.RGBA32, false);
+            tex.wrapMode = TextureWrapMode.Clamp;
+            tex.filterMode = FilterMode.Bilinear;
+            Color[] pixels = new Color[width * height];
+            const float borderThick = 0.085f;
+            const float innerFeather = 0.045f;
+            for (int y = 0; y < height; y++)
+            {
+                float v = y / (float)(height - 1);
+                float edgeV = Mathf.Min(v, 1f - v);
+                for (int x = 0; x < width; x++)
+                {
+                    float u = x / (float)(width - 1);
+                    float edgeU = Mathf.Min(u, 1f - u);
+                    float edge = Mathf.Min(edgeU, edgeV);
+
+                    float alpha;
+                    if (edge <= borderThick)
+                    {
+                        alpha = 1.0f;
+                    }
+                    else if (edge <= borderThick + innerFeather)
+                    {
+                        float t = (edge - borderThick) / innerFeather;
+                        alpha = Mathf.Lerp(0.85f, 0.22f, t);
+                    }
+                    else
+                    {
+                        // Subtle hazard stripe fill inside the red telegraph frame
+                        float stripe = Mathf.Sin((u + v) * 34f) * 0.5f + 0.5f;
+                        alpha = Mathf.Lerp(0.14f, 0.26f, stripe);
+                    }
+
+                    // Corner reinforcement brackets for instant readability
+                    bool inCorner = (edgeU < 0.22f && edgeV < 0.13f) || (edgeV < 0.22f && edgeU < 0.13f);
+                    if (inCorner && edge <= borderThick * 1.45f)
+                    {
+                        alpha = 1.0f;
+                    }
+
+                    pixels[y * width + x] = new Color(1f, 1f, 1f, alpha);
+                }
+            }
+            tex.SetPixels(pixels);
+            tex.Apply();
+            return RegisterRuntimeOverlaySprite(tex);
+        }
+
+        private void UpdateTelegraphPulseAnimation()
+        {
+            float pulseAlpha = Mathf.Lerp(0.42f, 0.94f, 0.5f + 0.5f * Mathf.Sin(Time.time * 5.0f));
+            PulseTelegraphOverlayArray(PlayerCells, pulseAlpha);
+            PulseTelegraphOverlayArray(EnemyCells, pulseAlpha);
+        }
+
+        private static void PulseTelegraphOverlayArray(CombatCellSlot[] cells, float pulseAlpha)
+        {
+            if (cells == null) return;
+            for (int i = 0; i < cells.Length; i++)
+            {
+                CombatCellSlot cell = cells[i];
+                if (cell == null || !cell.IsTelegraphActive || cell.TelegraphOverlayImage == null || !cell.TelegraphOverlayImage.gameObject.activeSelf)
+                {
+                    continue;
+                }
+                Color c = ColorTelegraphBase;
+                c.a = pulseAlpha;
+                cell.TelegraphOverlayImage.color = c;
+            }
+        }
+
+        private void StopEventPlaybackSafely()
+        {
+            if (eventPlaybackCoroutine != null)
+            {
+                StopCoroutine(eventPlaybackCoroutine);
+                eventPlaybackCoroutine = null;
+            }
+            isPlayingEventSequence = false;
+            activeActingEnemyUnitId = string.Empty;
         }
 
         private void RegisterFallbackCatalogAssets()
@@ -321,6 +675,37 @@ namespace Antigravity.UI
             if (FallbackGoblinStats != null) AssetLookupBridge.RegisterEnemies(new[] { FallbackGoblinStats });
             if (FallbackGoblinKingStats != null) AssetLookupBridge.RegisterEnemies(new[] { FallbackGoblinKingStats });
             if (FallbackTacticalCards != null) AssetLookupBridge.RegisterCards(FallbackTacticalCards);
+
+            List<CharacterStats> sessionHeroes = new List<CharacterStats>();
+            for (int r = 0; r < BattleSessionData.Rows; r++)
+            {
+                for (int c = 0; c < BattleSessionData.Cols; c++)
+                {
+                    if (BattleSessionData.PlayerGridStats[r, c] != null)
+                    {
+                        sessionHeroes.Add(BattleSessionData.PlayerGridStats[r, c]);
+                    }
+                }
+            }
+            if (sessionHeroes.Count > 0) AssetLookupBridge.RegisterHeroes(sessionHeroes);
+
+            if (BattleSessionData.SelectedTacticalCards != null && BattleSessionData.SelectedTacticalCards.Count > 0)
+            {
+                AssetLookupBridge.RegisterCards(BattleSessionData.SelectedTacticalCards);
+            }
+
+            if (BattleSessionData.EnemySpawns != null && BattleSessionData.EnemySpawns.Count > 0)
+            {
+                List<EnemyStats> sessionEnemies = new List<EnemyStats>();
+                for (int i = 0; i < BattleSessionData.EnemySpawns.Count; i++)
+                {
+                    if (BattleSessionData.EnemySpawns[i].Stats != null)
+                    {
+                        sessionEnemies.Add(BattleSessionData.EnemySpawns[i].Stats);
+                    }
+                }
+                if (sessionEnemies.Count > 0) AssetLookupBridge.RegisterEnemies(sessionEnemies);
+            }
         }
 
         private void EnsureManagersExist()
@@ -373,13 +758,11 @@ namespace Antigravity.UI
 
         private BattleStartConfigDto BuildLocalStartConfig()
         {
-            BattleStartConfigDto cfg = new BattleStartConfigDto
-            {
-                MatchId = Guid.NewGuid().ToString("N"),
-                MatchSeed = Environment.TickCount,
-                GameMode = BattleSessionData.CurrentGameMode,
-                StageId = BattleSessionData.CurrentStageId
-            };
+            BattleStartConfigDto cfg = BattleSessionData.CreateBattleStartConfig(
+                Guid.NewGuid().ToString("N"),
+                Environment.TickCount,
+                BattleSessionData.CurrentGameMode,
+                BattleSessionData.CurrentStageId);
 
             if (BattleSessionData.CurrentGameMode == GameModeKind.Puzzle && BattleSessionData.ActivePuzzle != null)
             {
@@ -396,6 +779,49 @@ namespace Antigravity.UI
 
             StageDefinitionDto stage = StoryCatalog.GetStage(BattleSessionData.CurrentStageId);
             bool hasSession = BattleSessionData.HasValidSetup();
+
+            if (BattleSessionData.CurrentGameMode == GameModeKind.Tower)
+            {
+                towerFloorAtBattleStart = Mathf.Clamp(BattleSessionData.CurrentTowerFloor, 1, TowerAndRelicCatalog.MaxFloors);
+                TowerFloorDefinitionDto floor = TowerAndRelicCatalog.GetTowerFloor(towerFloorAtBattleStart);
+                cfg.StageId = floor != null ? floor.StageId : $"TOWER_FLOOR_{towerFloorAtBattleStart}";
+                cfg.StageName = floor != null
+                    ? $"LEO THÁP - TẦNG {floor.FloorNumber}/{TowerAndRelicCatalog.MaxFloors}: {floor.Title}"
+                    : $"LEO THÁP - TẦNG {towerFloorAtBattleStart}/{TowerAndRelicCatalog.MaxFloors}";
+                cfg.EnvironmentName = floor != null ? floor.Subtitle : "Thử thách Leo Tháp 5 Tầng";
+                cfg.HasFireEnvironment = false;
+
+                AddPlayerUnitsToConfig(cfg, hasSession);
+
+                if (floor != null && floor.EnemySpawns != null)
+                {
+                    for (int i = 0; i < floor.EnemySpawns.Count; i++)
+                    {
+                        StageEnemySpawnDto spawn = floor.EnemySpawns[i];
+                        EnemyDefinition edef = GameCatalog.GetEnemy(spawn.EnemyId);
+                        if (edef == null) continue;
+                        cfg.Units.Add(new UnitSetupSlotDto
+                        {
+                            UnitId = $"E_TWR_{floor.FloorNumber}_{spawn.EnemyId}_{i}",
+                            TemplateId = edef.EnemyId,
+                            UnitName = edef.EnemyName,
+                            OwnerSide = TeamSide.Enemy,
+                            BoardSide = TeamSide.Enemy,
+                            Row = spawn.Row,
+                            Col = spawn.Col,
+                            IsBoss = edef.IsBoss,
+                            MaxHP = edef.BaseHP,
+                            CurrentHP = edef.BaseHP,
+                            ATK = edef.BaseATK,
+                            DEF = edef.BaseDEF,
+                            IgnoreFrontlineLock = edef.IgnoreFrontlineLock
+                        });
+                    }
+                }
+
+                AddPlayerTacticalCards(cfg, hasSession);
+                return cfg;
+            }
 
             if (BattleSessionData.CurrentGameMode == GameModeKind.AsyncArena && BattleSessionData.ActiveArenaOpponent != null)
             {
@@ -572,7 +998,30 @@ namespace Antigravity.UI
 
         private void HandleMatchStateUpdated(BattleSnapshotDto snap, List<CombatEventDto> events)
         {
-            ProcessCombatEventsVisualsAndAudio(events);
+            string castCardId = lastSubmittedCardId;
+            lastSubmittedCardId = string.Empty;
+
+            BattleSnapshotDto resolvedSnap = snap ?? (Engine != null ? Engine.ExportSnapshot() : null);
+
+            if (events != null && events.Count > 0 && HasEnemyTurnSequence(events))
+            {
+                StopEventPlaybackSafely();
+                // Giữ lại vùng đỏ của lượt trước để hiển thị đúng vụ nổ / phá chiêu trong chuỗi Coroutine
+                currentSnapshot = resolvedSnap;
+                isPlayingEventSequence = true;
+                selectedHeroUnitId = string.Empty;
+                ResetPendingInteractionOnly();
+                RefreshHeaderHUD();
+                SyncHeroCardsTrayToSelection();
+                RefreshCardSlots(HeroCardSlots);
+                RefreshCardSlots(TacticalCardSlots);
+                eventPlaybackCoroutine = StartCoroutine(PlayTurnEventsSequenceCoroutine(new List<CombatEventDto>(events)));
+                return;
+            }
+
+            currentSnapshot = resolvedSnap;
+            SyncDisplayedTelegraphsFromSnapshot(currentSnapshot);
+            PlayGroupedEventsImmediate(events, castCardId);
 
             if (Engine != null && Engine.IsBattleEnded && !isBattleEnding)
             {
@@ -582,125 +1031,597 @@ namespace Antigravity.UI
             RefreshAllUI();
         }
 
+        private void SyncDisplayedTelegraphsFromSnapshot(BattleSnapshotDto snap)
+        {
+            displayedTelegraphs.Clear();
+            if (snap == null || snap.Rules == null || !snap.Rules.EnableInteractiveBoard || snap.Telegraphs == null) return;
+            for (int i = 0; i < snap.Telegraphs.Count; i++)
+            {
+                if (snap.Telegraphs[i] != null)
+                {
+                    displayedTelegraphs.Add(snap.Telegraphs[i].Clone());
+                }
+            }
+        }
+
+        private void RemoveDisplayedTelegraphsForCaster(string casterUnitId)
+        {
+            if (string.IsNullOrEmpty(casterUnitId)) return;
+            for (int i = displayedTelegraphs.Count - 1; i >= 0; i--)
+            {
+                if (displayedTelegraphs[i] == null || displayedTelegraphs[i].CasterUnitId == casterUnitId)
+                {
+                    displayedTelegraphs.RemoveAt(i);
+                }
+            }
+        }
+
+        private List<RectTransform> CollectDetonationCellRects(CombatEventDto ev)
+        {
+            List<RectTransform> rects = new List<RectTransform>();
+            for (int i = 0; i < displayedTelegraphs.Count; i++)
+            {
+                TelegraphZoneDto zone = displayedTelegraphs[i];
+                if (zone == null) continue;
+                if (!string.IsNullOrEmpty(ev.SourceUnitId) && zone.CasterUnitId != ev.SourceUnitId) continue;
+                if (zone.TargetCells != null)
+                {
+                    for (int c = 0; c < zone.TargetCells.Count; c++)
+                    {
+                        GridCoordDto coord = zone.TargetCells[c];
+                        if (coord == null) continue;
+                        CombatCellSlot slot = FindCellForDomainCoord(zone.TargetBoardSide, coord.Row, coord.Col);
+                        RectTransform rt = GetCellCenterRect(slot);
+                        if (rt != null && !rects.Contains(rt))
+                        {
+                            rects.Add(rt);
+                        }
+                    }
+                }
+            }
+
+            if (rects.Count == 0)
+            {
+                CombatCellSlot fallbackSlot = FindCellForDomainCoord(ev.BoardSide, ev.Row, ev.Col);
+                RectTransform fallbackRt = GetCellCenterRect(fallbackSlot);
+                if (fallbackRt != null) rects.Add(fallbackRt);
+            }
+            return rects;
+        }
+
+        private bool HasEnemyTurnSequence(List<CombatEventDto> events)
+        {
+            if (events == null || events.Count == 0) return false;
+            for (int i = 0; i < events.Count; i++)
+            {
+                CombatEventDto ev = events[i];
+                if (ev.Kind == CombatEventKind.TurnChanged) return true;
+                if (!string.IsNullOrEmpty(ev.SourceUnitId) && IsOpponentUnitId(ev.SourceUnitId) && IsDamageEvent(ev.Kind))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private bool IsOpponentUnitId(string unitId)
+        {
+            if (string.IsNullOrEmpty(unitId)) return false;
+            if (Engine != null)
+            {
+                UnitState u = Engine.Grid.FindUnitById(unitId);
+                if (u != null) return u.OwnerSide != LocalSide;
+            }
+            return unitId.StartsWith("E_", StringComparison.OrdinalIgnoreCase)
+                || unitId.StartsWith("SUMMON_", StringComparison.OrdinalIgnoreCase)
+                || unitId.StartsWith("ARENA_E_", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool IsDamageEvent(CombatEventKind kind)
+        {
+            return kind == CombatEventKind.DamageHP
+                || kind == CombatEventKind.DamageShield
+                || kind == CombatEventKind.TrueDamage;
+        }
+
+        private static bool IsActorGroupableEvent(CombatEventKind kind)
+        {
+            return IsDamageEvent(kind)
+                || kind == CombatEventKind.StatusApplied
+                || kind == CombatEventKind.StatusText
+                || kind == CombatEventKind.Heal
+                || kind == CombatEventKind.ShieldGain
+                || kind == CombatEventKind.Miss
+                || kind == CombatEventKind.Banter
+                || kind == CombatEventKind.TerrainChanged
+                || kind == CombatEventKind.CollisionDamage
+                || kind == CombatEventKind.TelegraphPlaced
+                || kind == CombatEventKind.TelegraphTriggered
+                || kind == CombatEventKind.TelegraphInterrupted
+                || kind == CombatEventKind.ElementalReaction
+                || kind == CombatEventKind.RelicTriggered;
+        }
+
+        private IEnumerator PlayTurnEventsSequenceCoroutine(List<CombatEventDto> events)
+        {
+            int idx = 0;
+            while (idx < events.Count)
+            {
+                CombatEventDto ev = events[idx];
+
+                // Group consecutive combat events by the same opponent actor so each enemy acts sequentially with pacing
+                if (!string.IsNullOrEmpty(ev.SourceUnitId) && IsOpponentUnitId(ev.SourceUnitId) && IsActorGroupableEvent(ev.Kind))
+                {
+                    string actorId = ev.SourceUnitId;
+                    List<CombatEventDto> group = new List<CombatEventDto>();
+                    bool hasAttackDamage = false;
+                    bool hasTelegraphDetonation = false;
+
+                    while (idx < events.Count)
+                    {
+                        CombatEventDto cur = events[idx];
+                        if (cur.SourceUnitId == actorId && IsActorGroupableEvent(cur.Kind))
+                        {
+                            group.Add(cur);
+                            if (IsDamageEvent(cur.Kind)) hasAttackDamage = true;
+                            if (cur.Kind == CombatEventKind.TelegraphTriggered) hasTelegraphDetonation = true;
+                            idx++;
+                        }
+                        else if (cur.Kind == CombatEventKind.UnitDied && group.Count > 0)
+                        {
+                            // Keep death log closely attached to the lethal blow
+                            group.Add(cur);
+                            idx++;
+                        }
+                        else
+                        {
+                            break;
+                        }
+                    }
+
+                    // Step 1: Brief telegraph highlight on the acting enemy / Boss
+                    activeActingEnemyUnitId = actorId;
+                    RefreshGridHighlightsOnly();
+                    yield return new WaitForSeconds(EnemyTelegraphSeconds);
+
+                    // Step 2: Single grouped VFX for all hit cells of this attack (bỏ qua lao chém thường nếu đây là vụ nổ Vùng Đỏ Tụ Lực)
+                    if (hasAttackDamage && !hasTelegraphDetonation)
+                    {
+                        List<CombatCellSlot> hitCells = CollectUniqueHitCells(group);
+                        PlayAttackVfxForGroup(actorId, hitCells, string.Empty);
+                    }
+
+                    // Step 3: Trigger hit-flash, color-coded floating text, audio, specialized VFX and logs for the group
+                    for (int g = 0; g < group.Count; g++)
+                    {
+                        ApplySingleEventFeedback(group[g], playHitReactionForDamage: true);
+                    }
+
+                    // Step 4: Rest beat so player clearly reads slash/detonation/popup before next enemy acts
+                    activeActingEnemyUnitId = string.Empty;
+                    RefreshGridHighlightsOnly();
+                    yield return new WaitForSeconds(hasTelegraphDetonation ? 0.34f : EnemyActionRestSeconds);
+                    continue;
+                }
+
+                // Non-enemy-attack events (logs, Boss Phase 2, fire environment, turn changes, player start ticks)
+                ApplySingleEventFeedback(ev, playHitReactionForDamage: true);
+                if (ev.Kind == CombatEventKind.BossPhase2 || ev.Kind == CombatEventKind.BossArmorBroken)
+                {
+                    RefreshAllUI();
+                    yield return new WaitForSeconds(0.32f);
+                }
+                else if (ev.Kind == CombatEventKind.TelegraphTriggered)
+                {
+                    yield return new WaitForSeconds(0.30f);
+                }
+                else if (ev.Kind == CombatEventKind.StatusText && !string.IsNullOrEmpty(ev.Text) && ev.Text.IndexOf("THIÊU ĐỐT", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    yield return new WaitForSeconds(0.24f);
+                }
+                idx++;
+            }
+
+            activeActingEnemyUnitId = string.Empty;
+            isPlayingEventSequence = false;
+            eventPlaybackCoroutine = null;
+            SyncDisplayedTelegraphsFromSnapshot(currentSnapshot);
+
+            RefreshAllUI();
+
+            if (Engine != null && Engine.IsBattleEnded && !isBattleEnding)
+            {
+                bool localWon = Engine.HasWinner && Engine.WinnerSide == LocalSide;
+                HandleBattleEnded(localWon);
+            }
+        }
+
+        private void PlayGroupedEventsImmediate(List<CombatEventDto> events, string castCardId)
+        {
+            if (events == null || events.Count == 0) return;
+
+            // Group damage hits by attacker so multi-target cards (Mage Meteor, Sniper Pierce, Blast) launch ONE combined VFX
+            Dictionary<string, List<CombatCellSlot>> hitsByAttacker = new Dictionary<string, List<CombatCellSlot>>(StringComparer.OrdinalIgnoreCase);
+            List<string> attackerOrder = new List<string>();
+
+            for (int i = 0; i < events.Count; i++)
+            {
+                CombatEventDto ev = events[i];
+                if (IsDamageEvent(ev.Kind) && !string.IsNullOrEmpty(ev.SourceUnitId))
+                {
+                    CombatCellSlot targetCell = FindCellForDomainCoord(ev.BoardSide, ev.Row, ev.Col);
+                    if (targetCell == null) continue;
+                    if (!hitsByAttacker.TryGetValue(ev.SourceUnitId, out List<CombatCellSlot> list))
+                    {
+                        list = new List<CombatCellSlot>();
+                        hitsByAttacker[ev.SourceUnitId] = list;
+                        attackerOrder.Add(ev.SourceUnitId);
+                    }
+                    if (!list.Contains(targetCell)) list.Add(targetCell);
+                }
+            }
+
+            for (int i = 0; i < attackerOrder.Count; i++)
+            {
+                string atkId = attackerOrder[i];
+                PlayAttackVfxForGroup(atkId, hitsByAttacker[atkId], castCardId);
+            }
+
+            for (int i = 0; i < events.Count; i++)
+            {
+                ApplySingleEventFeedback(events[i], playHitReactionForDamage: true);
+            }
+        }
+
+        private List<CombatCellSlot> CollectUniqueHitCells(List<CombatEventDto> group)
+        {
+            List<CombatCellSlot> cells = new List<CombatCellSlot>();
+            for (int i = 0; i < group.Count; i++)
+            {
+                if (!IsDamageEvent(group[i].Kind)) continue;
+                CombatCellSlot cell = FindCellForDomainCoord(group[i].BoardSide, group[i].Row, group[i].Col);
+                if (cell != null && !cells.Contains(cell))
+                {
+                    cells.Add(cell);
+                }
+            }
+            return cells;
+        }
+
+        private void PlayAttackVfxForGroup(string sourceUnitId, List<CombatCellSlot> hitCells, string castCardId)
+        {
+            if (vfxController == null || string.IsNullOrEmpty(sourceUnitId) || hitCells == null || hitCells.Count == 0) return;
+
+            CombatCellSlot sourceCell = FindCellForUnitId(sourceUnitId);
+            UnitState srcUnit = Engine != null ? Engine.Grid.FindUnitById(sourceUnitId) : null;
+            if (sourceCell == null || srcUnit == null) return;
+
+            CombatCellSlot primaryCell = hitCells[0];
+            List<CombatCellSlot> secondaryCells = hitCells.Count > 1 ? hitCells.GetRange(1, hitCells.Count - 1) : null;
+
+            bool isMageUlt = string.Equals(castCardId, "CARD_MAGE_ULT", StringComparison.OrdinalIgnoreCase)
+                || (srcUnit.TemplateId == "Mage" && hitCells.Count > 1);
+
+            if (isMageUlt)
+            {
+                ProceduralAudioManager.EnsureExists().PlaySfx(GameSfxKind.FireImpact);
+                vfxController.PlayMageMeteor(srcUnit.UnitId, sourceCell, hitCells, new Color(1.0f, 0.42f, 0.12f, 1f));
+                return;
+            }
+
+            if (srcUnit.TemplateId == "Sniper" || string.Equals(castCardId, "CARD_ASSASSIN_SKILL", StringComparison.OrdinalIgnoreCase))
+            {
+                ProceduralAudioManager.EnsureExists().PlaySfx(GameSfxKind.Arrow);
+                Color arrowCol = string.Equals(castCardId, "CARD_ASSASSIN_SKILL", StringComparison.OrdinalIgnoreCase)
+                    ? new Color(0.32f, 0.94f, 0.48f, 1f)
+                    : new Color(0.35f, 1.0f, 0.68f, 1f);
+                vfxController.PlayRangedProjectile(srcUnit.UnitId, sourceCell, primaryCell, arrowCol, useEnergyArrow: true, extraTargetCells: secondaryCells);
+                return;
+            }
+
+            if (srcUnit.TemplateId == "Mage" || srcUnit.TemplateId == "ENEMY_GOBLIN_SHAMAN" || srcUnit.TemplateId == "BOSS_HUNGRY_SUN")
+            {
+                ProceduralAudioManager.EnsureExists().PlaySfx(GameSfxKind.FireImpact);
+                Color orbCol = string.Equals(castCardId, "CARD_MAGE_SKILL", StringComparison.OrdinalIgnoreCase)
+                    ? new Color(0.76f, 0.36f, 1.0f, 1f)
+                    : new Color(1.0f, 0.48f, 0.16f, 1f);
+                vfxController.PlayRangedProjectile(srcUnit.UnitId, sourceCell, primaryCell, orbCol, useEnergyArrow: false, extraTargetCells: secondaryCells);
+                return;
+            }
+
+            bool doubleSlash = srcUnit.IsBoss || string.Equals(castCardId, "CARD_ASSASSIN_ULT", StringComparison.OrdinalIgnoreCase);
+            bool heavySlam = srcUnit.TemplateId == "MagmaGolem" || srcUnit.IsBoss || srcUnit.TemplateId == "GoblinKingAlly";
+            Color slashColor = srcUnit.OwnerSide == LocalSide
+                ? (srcUnit.TemplateId == "Assassin"
+                    ? new Color(0.80f, 0.28f, 1.0f, 1f)
+                    : (srcUnit.TemplateId == "MagmaGolem" ? new Color(1.0f, 0.44f, 0.14f, 1f) : new Color(1.0f, 0.85f, 0.25f, 1f)))
+                : (srcUnit.IsBoss ? new Color(1.0f, 0.38f, 0.16f, 1f) : ColorHighlightAttack);
+
+            ProceduralAudioManager.EnsureExists().PlaySfx(GameSfxKind.Slash);
+            vfxController.PlayMeleeAttack(srcUnit.UnitId, sourceCell, primaryCell, slashColor, doubleSlash, heavySlam, secondaryCells);
+        }
+
+        private void ApplySingleEventFeedback(CombatEventDto ev, bool playHitReactionForDamage)
+        {
+            if (ev == null) return;
+            switch (ev.Kind)
+            {
+                case CombatEventKind.Log:
+                    AppendCombatLog(ev.Text);
+                    break;
+
+                case CombatEventKind.Banter:
+                    AppendCombatLog(ev.Text);
+                    SetBannerText(ev.Text);
+                    break;
+
+                case CombatEventKind.DamageHP:
+                    ShowPopupAtCell(ev.BoardSide, ev.Row, ev.Col, ev.Text, FloatingTextManager.TextColorType.DamageHP);
+                    if (playHitReactionForDamage) TriggerHitFlashAt(ev.BoardSide, ev.Row, ev.Col, ColorHitFlashDamage);
+                    break;
+
+                case CombatEventKind.TrueDamage:
+                    ShowPopupAtCell(ev.BoardSide, ev.Row, ev.Col, ev.Text, FloatingTextManager.TextColorType.TrueDamage);
+                    if (playHitReactionForDamage) TriggerHitFlashAt(ev.BoardSide, ev.Row, ev.Col, new Color(1.0f, 0.45f, 0.20f, 1f));
+                    break;
+
+                case CombatEventKind.DamageShield:
+                    ShowPopupAtCell(ev.BoardSide, ev.Row, ev.Col, ev.Text, FloatingTextManager.TextColorType.DamageShield);
+                    if (playHitReactionForDamage) TriggerHitFlashAt(ev.BoardSide, ev.Row, ev.Col, ColorHitFlashShield);
+                    break;
+
+                case CombatEventKind.Heal:
+                    ProceduralAudioManager.EnsureExists().PlaySfx(GameSfxKind.Heal);
+                    ShowPopupAtCell(ev.BoardSide, ev.Row, ev.Col, ev.Text, FloatingTextManager.TextColorType.HealHP);
+                    vfxController?.PlaySupportAura(FindCellForDomainCoord(ev.BoardSide, ev.Row, ev.Col), ColorHighlightAlly);
+                    break;
+
+                case CombatEventKind.ShieldGain:
+                    ProceduralAudioManager.EnsureExists().PlaySfx(GameSfxKind.Shield);
+                    ShowPopupAtCell(ev.BoardSide, ev.Row, ev.Col, ev.Text, FloatingTextManager.TextColorType.DamageShield);
+                    vfxController?.PlaySupportAura(FindCellForDomainCoord(ev.BoardSide, ev.Row, ev.Col), ColorHitFlashShield);
+                    break;
+
+                case CombatEventKind.StatusText:
+                case CombatEventKind.Miss:
+                    {
+                        string displayStatus = ev.Text;
+                        FloatingTextManager.TextColorType statusColor = FloatingTextManager.TextColorType.StatusInfo;
+                        if (!string.IsNullOrEmpty(ev.Text) && ev.Text.IndexOf("NE DON THANH CONG", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            displayStatus = "NÉ ĐÒN THÀNH CÔNG!";
+                            statusColor = FloatingTextManager.TextColorType.HealHP;
+                            AppendCombatLog("Đội hình NÉ ĐÒN THÀNH CÔNG khỏi vùng đỏ tụ lực!");
+                            SetBannerText("NÉ ĐÒN THÀNH CÔNG! Toàn đội tránh khỏi Chùy Hủy Diệt!");
+                        }
+                        else if (!string.IsNullOrEmpty(ev.Text) && ev.Text.IndexOf("DUNG NHAM", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            statusColor = FloatingTextManager.TextColorType.TrueDamage;
+                        }
+                        ShowPopupAtCell(ev.BoardSide, ev.Row, ev.Col, displayStatus, statusColor);
+                    }
+                    break;
+
+                case CombatEventKind.UnitInvaded:
+                    ProceduralAudioManager.EnsureExists().PlaySfx(GameSfxKind.Invade);
+                    AppendCombatLog(ev.Text);
+                    SetBannerText(ev.Text);
+                    vfxController?.PlaySupportAura(FindCellForDomainCoord(ev.BoardSide, ev.Row, ev.Col), ColorHighlightInvade);
+                    atmosphereController?.PlayScreenShake(6f, 0.16f);
+                    break;
+
+                case CombatEventKind.UnitMoved:
+                case CombatEventKind.UnitRetreated:
+                    ProceduralAudioManager.EnsureExists().PlaySfx(GameSfxKind.CardSelect);
+                    AppendCombatLog(ev.Text);
+                    break;
+
+                case CombatEventKind.BossPhase2:
+                case CombatEventKind.BossArmorBroken:
+                    ProceduralAudioManager.EnsureExists().PlaySfx(GameSfxKind.FireImpact);
+                    AppendCombatLog(ev.Text);
+                    SetBannerText(ev.Text);
+                    atmosphereController?.PlayScreenShake(14f, 0.30f);
+                    atmosphereController?.PlayImpactFlash(ev.Kind == CombatEventKind.BossPhase2 ? new Color(1f, 0.32f, 0.14f) : new Color(1f, 0.85f, 0.25f), 0.42f, 0.28f);
+                    break;
+
+                case CombatEventKind.UnitDied:
+                    AppendCombatLog(ev.Text);
+                    vfxController?.CleanupActiveAttackForUnit(ev.TargetUnitId);
+                    break;
+
+                case CombatEventKind.TurnChanged:
+                    AppendCombatLog(ev.Text);
+                    break;
+
+                case CombatEventKind.CollisionDamage:
+                    {
+                        CombatCellSlot hitCell = FindCellForDomainCoord(ev.BoardSide, ev.Row, ev.Col);
+                        RectTransform cellRt = GetCellCenterRect(hitCell);
+                        if (cellRt != null) vfxController?.PlayCollisionImpactVfx(cellRt);
+
+                        bool isWall = !string.IsNullOrEmpty(ev.Text) && ev.Text.IndexOf("TUONG", StringComparison.OrdinalIgnoreCase) >= 0;
+                        int dmgAmt = ev.Amount > 0 ? ev.Amount : 60;
+                        string colLabel = isWall ? $"VA CHẠM TƯỜNG -{dmgAmt}" : $"VA CHẠM -{dmgAmt}";
+                        ShowPopupAtCell(ev.BoardSide, ev.Row, ev.Col, colLabel, FloatingTextManager.TextColorType.TrueDamage);
+                        ProceduralAudioManager.EnsureExists().PlaySfx(GameSfxKind.FireImpact);
+                        AppendCombatLog(colLabel);
+                        if (playHitReactionForDamage) TriggerHitFlashAt(ev.BoardSide, ev.Row, ev.Col, new Color(1.0f, 0.50f, 0.16f, 1f));
+                    }
+                    break;
+
+                case CombatEventKind.ElementalReaction:
+                    {
+                        bool isPoisonBurn = !string.IsNullOrEmpty(ev.Text) && ev.Text.IndexOf("NO KHI DOC", StringComparison.OrdinalIgnoreCase) >= 0;
+                        CombatCellSlot reactCell = FindCellForDomainCoord(ev.BoardSide, ev.Row, ev.Col);
+                        RectTransform reactRt = GetCellCenterRect(reactCell);
+                        if (reactRt != null) vfxController?.PlayElementalReactionVfx(reactRt, isPoisonBurn);
+
+                        string reactLabel = isPoisonBurn ? "NỔ KHÍ ĐỘC!" : "ĐÓNG ĐINH! XUYÊN GIÁP";
+                        FloatingTextManager.TextColorType reactColor = isPoisonBurn
+                            ? FloatingTextManager.TextColorType.TrueDamage
+                            : FloatingTextManager.TextColorType.StatusInfo;
+                        ShowPopupAtCell(ev.BoardSide, ev.Row, ev.Col, reactLabel, reactColor);
+                        ProceduralAudioManager.EnsureExists().PlaySfx(isPoisonBurn ? GameSfxKind.FireImpact : GameSfxKind.Arrow);
+                        AppendCombatLog($"PHẢN ỨNG NGUYÊN TỐ: {reactLabel}");
+                        SetBannerText($"PHẢN ỨNG NGUYÊN TỐ: {reactLabel}");
+                    }
+                    break;
+
+                case CombatEventKind.TelegraphPlaced:
+                    {
+                        SyncDisplayedTelegraphsFromSnapshot(currentSnapshot);
+                        RefreshInteractiveTileOverlays();
+                        CombatCellSlot casterCell = FindCellForUnitId(ev.SourceUnitId);
+                        if (casterCell != null)
+                        {
+                            ShowPopupAtCell(casterCell.IsPlayerSide ? LocalSide : OpponentSide, casterCell.Row, casterCell.Column,
+                                "GỒNG CHÙY HỦY DIỆT!", FloatingTextManager.TextColorType.StatusInfo);
+                        }
+                        else
+                        {
+                            ShowPopupAtCell(ev.BoardSide, ev.Row, ev.Col, "GỒNG CHÙY HỦY DIỆT!", FloatingTextManager.TextColorType.StatusInfo);
+                        }
+                        ProceduralAudioManager.EnsureExists().PlaySfx(GameSfxKind.Invade);
+                        AppendCombatLog("Boss gồng Chùy Hủy Diệt — Di chuyển né vùng đỏ hoặc gây Choáng để phá chiêu!");
+                        SetBannerText("CẢNH BÁO: Boss gồng Chùy Hủy Diệt! Né vùng đỏ hoặc làm Choáng Boss!");
+                    }
+                    break;
+
+                case CombatEventKind.TelegraphTriggered:
+                    {
+                        List<RectTransform> detonationRects = CollectDetonationCellRects(ev);
+                        if (detonationRects.Count > 0)
+                        {
+                            vfxController?.PlayTelegraphDetonationVfx(detonationRects);
+                        }
+                        RemoveDisplayedTelegraphsForCaster(ev.SourceUnitId);
+                        RefreshInteractiveTileOverlays();
+                        ProceduralAudioManager.EnsureExists().PlaySfx(GameSfxKind.FireImpact);
+                        AppendCombatLog("Chùy Hủy Diệt KÍCH NỔ trên vùng đỏ!");
+                        SetBannerText("CHÙY HỦY DIỆT KÍCH NỔ!");
+                    }
+                    break;
+
+                case CombatEventKind.TelegraphInterrupted:
+                    {
+                        RemoveDisplayedTelegraphsForCaster(ev.SourceUnitId);
+                        RefreshInteractiveTileOverlays();
+                        CombatCellSlot casterCell = FindCellForUnitId(ev.SourceUnitId);
+                        if (casterCell != null)
+                        {
+                            ShowPopupAtCell(casterCell.IsPlayerSide ? LocalSide : OpponentSide, casterCell.Row, casterCell.Column,
+                                "PHÁ CHIÊU TỤ LỰC!", FloatingTextManager.TextColorType.StatusInfo);
+                        }
+                        else
+                        {
+                            ShowPopupAtCell(ev.BoardSide, ev.Row, ev.Col, "PHÁ CHIÊU TỤ LỰC!", FloatingTextManager.TextColorType.StatusInfo);
+                        }
+                        ProceduralAudioManager.EnsureExists().PlaySfx(GameSfxKind.Shield);
+                        AppendCombatLog("PHÁ CHIÊU TỤ LỰC! Boss bị Choáng nên hủy Chùy Hủy Diệt!");
+                        SetBannerText("PHÁ CHIÊU TỤ LỰC! Vùng đỏ tụ lực đã bị hóa giải!");
+                    }
+                    break;
+
+                case CombatEventKind.TerrainChanged:
+                    {
+                        RefreshInteractiveTileOverlays();
+                        if (ev.Amount > 0 && !string.IsNullOrEmpty(ev.Text))
+                        {
+                            bool isLava = ev.Text.IndexOf("DUNG NHAM", StringComparison.OrdinalIgnoreCase) >= 0;
+                            bool isHoly = ev.Text.IndexOf("THANH QUANG", StringComparison.OrdinalIgnoreCase) >= 0;
+                            if (isLava)
+                            {
+                                ShowPopupAtCell(ev.BoardSide, ev.Row, ev.Col, "DUNG NHAM", FloatingTextManager.TextColorType.TrueDamage);
+                                AppendCombatLog($"Tạo ô Dung Nham ({ev.Amount}L) tại ({ev.Row + 1},{ev.Col + 1}).");
+                            }
+                            else if (isHoly)
+                            {
+                                ShowPopupAtCell(ev.BoardSide, ev.Row, ev.Col, "THÁNH QUANG", FloatingTextManager.TextColorType.StatusInfo);
+                                AppendCombatLog($"Tạo ô Thánh Quang ({ev.Amount}L) tại ({ev.Row + 1},{ev.Col + 1}).");
+                            }
+                        }
+                    }
+                    break;
+
+                case CombatEventKind.RelicTriggered:
+                    {
+                        string relicText = !string.IsNullOrEmpty(ev.Text) ? ev.Text : "KÍCH HOẠT DI VẬT!";
+                        ShowPopupAtCell(ev.BoardSide, ev.Row, ev.Col, relicText, FloatingTextManager.TextColorType.StatusInfo);
+                        ProceduralAudioManager.EnsureExists().PlaySfx(GameSfxKind.CardSelect);
+                        AppendCombatLog($"[DI VẬT] {relicText}");
+                    }
+                    break;
+            }
+        }
+
+        private void TriggerHitFlashAt(TeamSide boardSide, int row, int col, Color flashColor)
+        {
+            CombatCellSlot targetCell = FindCellForDomainCoord(boardSide, row, col);
+            if (targetCell != null && vfxController != null)
+            {
+                vfxController.PlayHitReaction(targetCell, flashColor, c => ColorCellEmpty, ResolveCellPortraitTint);
+            }
+        }
+
+        private Color ResolveCellPortraitTint(CombatCellSlot cell)
+        {
+            if (cell == null || Engine == null) return Color.white;
+            TeamSide side = cell.IsPlayerSide ? LocalSide : OpponentSide;
+            UnitState unit = Engine.Grid.GetUnitAt(side, cell.Row, cell.Column);
+            return unit != null ? ResolveTemplateTint(unit) : Color.white;
+        }
+
+        private CombatCellSlot FindCellForUnitId(string unitId)
+        {
+            if (string.IsNullOrEmpty(unitId)) return null;
+            if (PlayerCells != null)
+            {
+                for (int i = 0; i < PlayerCells.Length; i++)
+                {
+                    if (PlayerCells[i] != null && PlayerCells[i].LastBoundUnitId == unitId) return PlayerCells[i];
+                }
+            }
+            if (EnemyCells != null)
+            {
+                for (int i = 0; i < EnemyCells.Length; i++)
+                {
+                    if (EnemyCells[i] != null && EnemyCells[i].LastBoundUnitId == unitId) return EnemyCells[i];
+                }
+            }
+            if (Engine != null)
+            {
+                UnitState u = Engine.Grid.FindUnitById(unitId);
+                if (u != null) return FindCellForDomainCoord(u.BoardSide, u.Row, u.Col);
+            }
+            return null;
+        }
+
+        private void RefreshGridHighlightsOnly()
+        {
+            RefreshSideHighlightsOnly(PlayerCells, LocalSide);
+            RefreshSideHighlightsOnly(EnemyCells, OpponentSide);
+        }
+
+        private void RefreshSideHighlightsOnly(CombatCellSlot[] cells, TeamSide boardSide)
+        {
+            if (cells == null || Engine == null) return;
+            for (int i = 0; i < cells.Length; i++)
+            {
+                CombatCellSlot cell = cells[i];
+                if (cell == null) continue;
+                UnitState unit = Engine.Grid.GetUnitAt(boardSide, cell.Row, cell.Column);
+                bool hasLiving = (unit != null && !unit.IsDead) || cell.HasBoundLivingUnit;
+                RefreshCellHighlight(cell, boardSide, unit, hasLiving);
+            }
+        }
+
         private void HandleCommandRejected(string err)
         {
             if (!string.IsNullOrEmpty(err))
             {
                 SetBannerText(err);
                 ProceduralAudioManager.EnsureExists().PlaySfx(GameSfxKind.UiClick);
-            }
-        }
-
-        private void ProcessCombatEventsVisualsAndAudio(List<CombatEventDto> events)
-        {
-            if (events == null) return;
-            for (int i = 0; i < events.Count; i++)
-            {
-                CombatEventDto ev = events[i];
-                switch (ev.Kind)
-                {
-                    case CombatEventKind.Log:
-                        AppendCombatLog(ev.Text);
-                        break;
-
-                    case CombatEventKind.Banter:
-                        AppendCombatLog(ev.Text);
-                        SetBannerText(ev.Text);
-                        break;
-
-                    case CombatEventKind.DamageHP:
-                    case CombatEventKind.TrueDamage:
-                    case CombatEventKind.DamageShield:
-                        PlayDamageVfxOnEvent(ev);
-                        break;
-
-                    case CombatEventKind.Heal:
-                        ProceduralAudioManager.EnsureExists().PlaySfx(GameSfxKind.Heal);
-                        ShowPopupAtCell(ev.BoardSide, ev.Row, ev.Col, ev.Text, new Color(0.26f, 0.94f, 0.45f));
-                        vfxController?.PlaySupportAura(FindCellForDomainCoord(ev.BoardSide, ev.Row, ev.Col), ColorHighlightAlly);
-                        break;
-
-                    case CombatEventKind.ShieldGain:
-                        ProceduralAudioManager.EnsureExists().PlaySfx(GameSfxKind.Shield);
-                        ShowPopupAtCell(ev.BoardSide, ev.Row, ev.Col, ev.Text, ColorHitFlashShield);
-                        vfxController?.PlaySupportAura(FindCellForDomainCoord(ev.BoardSide, ev.Row, ev.Col), ColorHitFlashShield);
-                        break;
-
-                    case CombatEventKind.StatusText:
-                    case CombatEventKind.Miss:
-                        ShowPopupAtCell(ev.BoardSide, ev.Row, ev.Col, ev.Text, new Color(1f, 0.86f, 0.25f));
-                        break;
-
-                    case CombatEventKind.UnitInvaded:
-                        ProceduralAudioManager.EnsureExists().PlaySfx(GameSfxKind.Invade);
-                        AppendCombatLog(ev.Text);
-                        SetBannerText(ev.Text);
-                        vfxController?.PlaySupportAura(FindCellForDomainCoord(ev.BoardSide, ev.Row, ev.Col), ColorHighlightInvade);
-                        atmosphereController?.PlayScreenShake(6f, 0.16f);
-                        break;
-
-                    case CombatEventKind.UnitMoved:
-                    case CombatEventKind.UnitRetreated:
-                        ProceduralAudioManager.EnsureExists().PlaySfx(GameSfxKind.CardSelect);
-                        AppendCombatLog(ev.Text);
-                        break;
-
-                    case CombatEventKind.BossPhase2:
-                    case CombatEventKind.BossArmorBroken:
-                        ProceduralAudioManager.EnsureExists().PlaySfx(GameSfxKind.FireImpact);
-                        AppendCombatLog(ev.Text);
-                        SetBannerText(ev.Text);
-                        atmosphereController?.PlayScreenShake(14f, 0.30f);
-                        atmosphereController?.PlayImpactFlash(ev.Kind == CombatEventKind.BossPhase2 ? new Color(1f, 0.32f, 0.14f) : new Color(1f, 0.85f, 0.25f), 0.42f, 0.28f);
-                        break;
-
-                    case CombatEventKind.UnitDied:
-                        AppendCombatLog(ev.Text);
-                        vfxController?.CleanupActiveAttackForUnit(ev.TargetUnitId);
-                        break;
-
-                    case CombatEventKind.TurnChanged:
-                        AppendCombatLog(ev.Text);
-                        break;
-                }
-            }
-        }
-
-        private void PlayDamageVfxOnEvent(CombatEventDto ev)
-        {
-            CombatCellSlot targetCell = FindCellForDomainCoord(ev.BoardSide, ev.Row, ev.Col);
-            CombatCellSlot sourceCell = null;
-            if (!string.IsNullOrEmpty(ev.SourceUnitId) && Engine != null)
-            {
-                UnitState srcUnit = Engine.Grid.FindUnitById(ev.SourceUnitId);
-                if (srcUnit != null)
-                {
-                    sourceCell = FindCellForDomainCoord(srcUnit.BoardSide, srcUnit.Row, srcUnit.Col);
-                    if (srcUnit.TemplateId == "Sniper")
-                    {
-                        ProceduralAudioManager.EnsureExists().PlaySfx(GameSfxKind.Arrow);
-                        vfxController?.PlayRangedProjectile(srcUnit.UnitId, sourceCell, targetCell, new Color(0.35f, 1f, 0.68f), true);
-                    }
-                    else if (srcUnit.TemplateId == "Mage")
-                    {
-                        ProceduralAudioManager.EnsureExists().PlaySfx(GameSfxKind.FireImpact);
-                        vfxController?.PlayRangedProjectile(srcUnit.UnitId, sourceCell, targetCell, new Color(1f, 0.45f, 0.14f), false);
-                    }
-                    else
-                    {
-                        ProceduralAudioManager.EnsureExists().PlaySfx(GameSfxKind.Slash);
-                        vfxController?.PlayMeleeAttack(srcUnit.UnitId, sourceCell, targetCell,
-                            srcUnit.OwnerSide == LocalSide ? new Color(1f, 0.85f, 0.25f) : ColorHighlightAttack,
-                            srcUnit.IsBoss, srcUnit.TemplateId == "MagmaGolem" || srcUnit.IsBoss);
-                    }
-                }
-            }
-
-            Color flashCol = ev.Kind == CombatEventKind.DamageShield ? ColorHitFlashShield : ColorHitFlashDamage;
-            ShowPopupAtCell(ev.BoardSide, ev.Row, ev.Col, ev.Text, flashCol);
-            if (targetCell != null && vfxController != null)
-            {
-                vfxController.PlayHitReaction(targetCell, flashCol, c => ColorCellEmpty, c => Color.white);
             }
         }
 
@@ -747,7 +1668,14 @@ namespace Antigravity.UI
             if (RetryButton != null)
             {
                 RetryButton.onClick.RemoveAllListeners();
-                RetryButton.onClick.AddListener(() => LoadTargetSceneUnpaused(CombatSceneName));
+                RetryButton.onClick.AddListener(() =>
+                {
+                    if (BattleSessionData.CurrentGameMode == GameModeKind.Tower && !BattleSessionData.IsTowerRunActive)
+                    {
+                        BattleSessionData.RestartTowerRunKeepingFormation();
+                    }
+                    LoadTargetSceneUnpaused(CombatSceneName);
+                });
             }
             if (ReturnPrepButton != null)
             {
@@ -757,7 +1685,11 @@ namespace Antigravity.UI
             if (ReturnLobbyButton != null)
             {
                 ReturnLobbyButton.onClick.RemoveAllListeners();
-                ReturnLobbyButton.onClick.AddListener(() => LoadTargetSceneUnpaused(LobbySceneName));
+                ReturnLobbyButton.onClick.AddListener(() =>
+                {
+                    BattleSessionData.ResetTowerRun();
+                    LoadTargetSceneUnpaused(LobbySceneName);
+                });
             }
             if (PauseButton != null)
             {
@@ -782,7 +1714,11 @@ namespace Antigravity.UI
             if (PauseReturnLobbyButton != null)
             {
                 PauseReturnLobbyButton.onClick.RemoveAllListeners();
-                PauseReturnLobbyButton.onClick.AddListener(() => LoadTargetSceneUnpaused(LobbySceneName));
+                PauseReturnLobbyButton.onClick.AddListener(() =>
+                {
+                    BattleSessionData.ResetTowerRun();
+                    LoadTargetSceneUnpaused(LobbySceneName);
+                });
             }
             if (PauseMuteButton != null)
             {
@@ -817,7 +1753,7 @@ namespace Antigravity.UI
 
         private bool IsLocalTurnActive()
         {
-            return !isPaused && !isBattleEnding && Engine != null && !Engine.IsBattleEnded && Engine.ActiveSide == LocalSide;
+            return !isPaused && !isBattleEnding && !isPlayingEventSequence && Engine != null && !Engine.IsBattleEnded && Engine.ActiveSide == LocalSide;
         }
 
         private void OnCardSlotClicked(CombatCardSlot slot)
@@ -877,7 +1813,16 @@ namespace Antigravity.UI
             pendingCardSlot = slot;
             currentMode = InteractionMode.SelectingCardTarget;
             ProceduralAudioManager.EnsureExists().PlaySfx(GameSfxKind.CardSelect);
-            SetBannerText($"[{card.CardName}] ({card.Cost} AP) — Chọn mục tiêu tô sáng (hoặc bấm lại thẻ AoE). {card.Description}");
+            string bannerCardName = card.CardName;
+            string bannerCardDesc = card.Description;
+            BattleRulesConfig activeRules = currentSnapshot != null ? currentSnapshot.Rules : Engine?.Rules;
+            if (!slot.IsTactical && activeRules != null && activeRules.EnableStanceAndReactions && effectiveCaster != null)
+            {
+                var dyn = CardDefinitions.GetDynamicCardDisplay(card.CardId, effectiveCaster, activeRules);
+                bannerCardName = string.IsNullOrEmpty(dyn.StanceTag) ? dyn.DisplayName : $"{dyn.DisplayName} {dyn.StanceTag}";
+                bannerCardDesc = dyn.DisplayDescription;
+            }
+            SetBannerText($"[{bannerCardName}] ({card.Cost} AP) — Chọn mục tiêu tô sáng (hoặc bấm lại thẻ AoE). {bannerCardDesc}");
             RefreshAllUI();
         }
 
@@ -945,7 +1890,9 @@ namespace Antigravity.UI
                     SetBannerText($"{cellUnit.UnitName} đang bị Choáng hoặc Trói chân!");
                     return;
                 }
-                int cost = (cellUnit.PassiveId == "PASSIVE_SNIPER_LIGHT_STEP" && !cellUnit.HasUsedFreeMoveThisTurn) ? 0 : 1;
+                bool freeByPassive = cellUnit.PassiveId == "PASSIVE_SNIPER_LIGHT_STEP" && !cellUnit.HasUsedFreeMoveThisTurn;
+                bool freeByRelic = cellUnit.OwnerSide == TeamSide.Player && !cellUnit.HasUsedFreeMoveThisTurn && Engine.HasRelic(TowerAndRelicCatalog.RelicFreeFootwork);
+                int cost = (freeByPassive || freeByRelic) ? 0 : 1;
                 if (Engine.CurrentAP < cost)
                 {
                     SetBannerText($"Không đủ AP để di chuyển (cần {cost} AP)!");
@@ -968,15 +1915,24 @@ namespace Antigravity.UI
                     return;
                 }
 
+                string movedUnitId = selectedMoveUnitId;
                 dispatcher.SubmitCommand(new CombatCommandDto
                 {
                     CommandType = CombatCommandType.MoveOrInvade,
                     ActorSide = LocalSide,
-                    CasterUnitId = selectedMoveUnitId,
+                    CasterUnitId = movedUnitId,
                     TargetBoardSide = clickedBoard,
                     TargetRow = cell.Row,
                     TargetCol = cell.Column
                 });
+                if (IsLocalTurnActive())
+                {
+                    UnitState movedUnit = Engine.Grid.FindUnitById(movedUnitId);
+                    if (movedUnit != null && !movedUnit.IsDead && movedUnit.OwnerSide == LocalSide)
+                    {
+                        selectedHeroUnitId = movedUnitId;
+                    }
+                }
                 ResetPendingInteractionOnly();
                 RefreshAllUI();
                 return;
@@ -1010,6 +1966,7 @@ namespace Antigravity.UI
                 ? slot.DomainOwnerUnitId
                 : (GetFirstLivingLocalUnit()?.UnitId ?? string.Empty);
 
+            lastSubmittedCardId = slot.DomainCardId;
             dispatcher.SubmitCommand(new CombatCommandDto
             {
                 CommandType = CombatCommandType.PlayCard,
@@ -1063,10 +2020,11 @@ namespace Antigravity.UI
 
         private void RefreshHeaderHUD()
         {
-            bool isMyTurn = Engine.ActiveSide == LocalSide && !Engine.IsBattleEnded;
+            bool isMyTurn = Engine.ActiveSide == LocalSide && !Engine.IsBattleEnded && !isPlayingEventSequence;
             if (TurnPhaseText != null)
             {
-                if (Engine.IsBattleEnded) TurnPhaseText.text = $"LƯỢT {Engine.TurnNumber} | TRẬN ĐẤU KẾT THÚC";
+                if (Engine.IsBattleEnded && !isPlayingEventSequence) TurnPhaseText.text = $"LƯỢT {Engine.TurnNumber} | TRẬN ĐẤU KẾT THÚC";
+                else if (isPlayingEventSequence) TurnPhaseText.text = $"LƯỢT {Engine.TurnNumber} | PHE ĐỊCH HÀNH ĐỘNG...";
                 else if (isMyTurn) TurnPhaseText.text = $"LƯỢT {Engine.TurnNumber} | PHE TA HÀNH ĐỘNG";
                 else TurnPhaseText.text = $"LƯỢT {Engine.TurnNumber} | CHỜ ĐỐI THỦ...";
             }
@@ -1077,7 +2035,7 @@ namespace Antigravity.UI
                 ApValueText.text = isMyTurn ? $"AP: {Engine.CurrentAP} / {Engine.MaxAP}{buffTag}" : "AP: ĐỐI THỦ";
             }
             if (EndTurnButton != null) EndTurnButton.interactable = isMyTurn;
-            if (EndTurnButtonText != null) EndTurnButtonText.text = isMyTurn ? "KẾT THÚC LƯỢT" : "CHỜ ĐỐI THỦ...";
+            if (EndTurnButtonText != null) EndTurnButtonText.text = isMyTurn ? "KẾT THÚC LƯỢT" : (isPlayingEventSequence ? "PHE ĐỊCH ĐÁNH..." : "CHỜ ĐỐI THỦ...");
             if (TacticalMoveButton != null) TacticalMoveButton.interactable = isMyTurn;
             if (TacticalMoveButtonText != null)
             {
@@ -1086,6 +2044,72 @@ namespace Antigravity.UI
                     : "DI CHUYỂN / ĐỘT KÍCH";
             }
             if (PauseButton != null) PauseButton.interactable = !Engine.IsBattleEnded;
+            RefreshTowerRelicStrip();
+        }
+
+        private void EnsureTowerRelicStrip()
+        {
+            if (towerRelicStripRoot != null) return;
+            Transform safeRoot = ResolveSafeAreaRoot();
+            if (safeRoot == null) return;
+
+            GameObject strip = new GameObject("TowerRelicsStrip", typeof(RectTransform), typeof(Image));
+            strip.transform.SetParent(safeRoot, false);
+            RectTransform rt = strip.GetComponent<RectTransform>();
+            rt.anchorMin = new Vector2(0.32f, 1f);
+            rt.anchorMax = new Vector2(0.68f, 1f);
+            rt.pivot = new Vector2(0.5f, 1f);
+            rt.offsetMin = new Vector2(0f, -162f);
+            rt.offsetMax = new Vector2(0f, -128f);
+
+            Image bg = strip.GetComponent<Image>();
+            bg.color = new Color(0.14f, 0.10f, 0.22f, 0.88f);
+            bg.raycastTarget = false;
+
+            GameObject txtObj = new GameObject("TowerRelicsText", typeof(RectTransform), typeof(Text), typeof(Outline));
+            txtObj.transform.SetParent(strip.transform, false);
+            RectTransform trt = txtObj.GetComponent<RectTransform>();
+            trt.anchorMin = Vector2.zero;
+            trt.anchorMax = Vector2.one;
+            trt.offsetMin = new Vector2(8f, 2f);
+            trt.offsetMax = new Vector2(-8f, -2f);
+
+            Text txt = txtObj.GetComponent<Text>();
+            txt.font = ResolvePreferredFont();
+            txt.fontSize = 12;
+            txt.fontStyle = FontStyle.Bold;
+            txt.alignment = TextAnchor.MiddleCenter;
+            txt.color = new Color(1.0f, 0.88f, 0.42f, 1f);
+            txt.resizeTextForBestFit = true;
+            txt.resizeTextMinSize = 9;
+            txt.resizeTextMaxSize = 13;
+            txt.raycastTarget = false;
+            Outline outline = txtObj.GetComponent<Outline>();
+            outline.effectColor = new Color(0f, 0f, 0f, 0.92f);
+            outline.effectDistance = new Vector2(1f, -1f);
+
+            strip.SetActive(false);
+            towerRelicStripRoot = strip;
+            towerRelicStripText = txt;
+        }
+
+        private void RefreshTowerRelicStrip()
+        {
+            if (towerRelicStripRoot == null || towerRelicStripText == null) return;
+            bool show = BattleSessionData.CurrentGameMode == GameModeKind.Tower
+                && Engine != null
+                && Engine.ActiveRelicIds != null
+                && Engine.ActiveRelicIds.Count > 0;
+            towerRelicStripRoot.SetActive(show);
+            if (!show) return;
+
+            List<string> names = new List<string>(Engine.ActiveRelicIds.Count);
+            for (int i = 0; i < Engine.ActiveRelicIds.Count; i++)
+            {
+                RelicDefinitionDto def = TowerAndRelicCatalog.GetRelic(Engine.ActiveRelicIds[i]);
+                names.Add(def != null ? def.Name : Engine.ActiveRelicIds[i]);
+            }
+            towerRelicStripText.text = $"DI VẬT ({names.Count}): {string.Join(" | ", names)}";
         }
 
         private void SyncHeroCardsTrayToSelection()
@@ -1212,6 +2236,7 @@ namespace Antigravity.UI
                 }
 
                 RefreshCellHighlight(cell, boardSide, unit, hasLiving);
+                RefreshCellInteractiveOverlay(cell, boardSide);
                 if (!hasLiving) continue;
 
                 if (cell.PortraitImage != null)
@@ -1241,7 +2266,7 @@ namespace Antigravity.UI
                 if (cell.NameText != null)
                 {
                     string phaseTag = unit.IsBoss ? $" [P{unit.BossPhase}]" : string.Empty;
-                    string invTag = unit.IsInvading ? " ★" : string.Empty;
+                    string invTag = unit.IsInvading ? " *" : string.Empty;
                     cell.NameText.text = GetShortName(unit.UnitName) + phaseTag + invTag;
                 }
 
@@ -1320,12 +2345,18 @@ namespace Antigravity.UI
             bool highlight = false;
             Color hColor = Color.clear;
 
-            if (currentMode == InteractionMode.SelectingCardTarget && hasLiving && validTargetUnitIds.Contains(unit.UnitId))
+            string boundId = unit != null ? unit.UnitId : cell.LastBoundUnitId;
+            if (!string.IsNullOrEmpty(activeActingEnemyUnitId) && string.Equals(boundId, activeActingEnemyUnitId, StringComparison.OrdinalIgnoreCase))
+            {
+                highlight = true;
+                hColor = ColorHighlightEnemyActing;
+            }
+            else if (currentMode == InteractionMode.SelectingCardTarget && hasLiving && unit != null && validTargetUnitIds.Contains(unit.UnitId))
             {
                 highlight = true;
                 hColor = unit.OwnerSide == LocalSide ? ColorHighlightAlly : ColorHighlightAttack;
             }
-            else if (currentMode == InteractionMode.SelectingMoveUnit && hasLiving && unit.OwnerSide == LocalSide && !unit.Statuses.IsStunned() && !Engine.Grid.IsUnitRooted(unit))
+            else if (currentMode == InteractionMode.SelectingMoveUnit && hasLiving && unit != null && unit.OwnerSide == LocalSide && !unit.Statuses.IsStunned() && !Engine.Grid.IsUnitRooted(unit))
             {
                 highlight = true;
                 hColor = ColorHighlightMove;
@@ -1369,7 +2400,7 @@ namespace Antigravity.UI
             if (cell.ResourceFillImage != null) cell.ResourceFillImage.color = ratio >= 0.999f ? ColorUltReadyFill : ColorUltChargingFill;
             if (cell.ResourceText != null)
             {
-                string actedPrefix = unit.HasActedSkillThisTurn ? "ĐÃ ĐÁNH ✓ | " : string.Empty;
+                string actedPrefix = unit.HasActedSkillThisTurn ? "ĐÃ ĐÁNH [OK] | " : string.Empty;
                 cell.ResourceText.text = actedPrefix + (curCd > 0 ? $"ULT:{curCd}L | +{unit.APContribution}AP" : $"ULT SẴN | +{unit.APContribution}AP");
             }
         }
@@ -1400,9 +2431,135 @@ namespace Antigravity.UI
             }
         }
 
+        private void RefreshInteractiveTileOverlays()
+        {
+            RefreshInteractiveTileOverlaysForSide(PlayerCells, LocalSide);
+            RefreshInteractiveTileOverlaysForSide(EnemyCells, OpponentSide);
+        }
+
+        private void RefreshInteractiveTileOverlaysForSide(CombatCellSlot[] cells, TeamSide boardSide)
+        {
+            if (cells == null) return;
+            for (int i = 0; i < cells.Length; i++)
+            {
+                if (cells[i] != null)
+                {
+                    RefreshCellInteractiveOverlay(cells[i], boardSide);
+                }
+            }
+        }
+
+        private void RefreshCellInteractiveOverlay(CombatCellSlot cell, TeamSide boardSide)
+        {
+            if (cell == null) return;
+            BattleSnapshotDto snap = currentSnapshot;
+            bool interactiveEnabled = snap != null && snap.Rules != null && snap.Rules.EnableInteractiveBoard;
+
+            if (!interactiveEnabled)
+            {
+                if (cell.TerrainOverlayImage != null) cell.TerrainOverlayImage.gameObject.SetActive(false);
+                if (cell.TerrainBadgeBg != null) cell.TerrainBadgeBg.SetActive(false);
+                if (cell.TelegraphOverlayImage != null) cell.TelegraphOverlayImage.gameObject.SetActive(false);
+                if (cell.TelegraphBadgeBg != null) cell.TelegraphBadgeBg.SetActive(false);
+                cell.IsTelegraphActive = false;
+                return;
+            }
+
+            // 1. Đọc trạng thái Địa hình 2x3 từ currentSnapshot.Tiles (fallback Engine.Grid khi đang phát chuỗi sự kiện)
+            TileTerrainKind terrainKind = TileTerrainKind.None;
+            int remainingTurns = 0;
+            if (snap.Tiles != null)
+            {
+                for (int t = 0; t < snap.Tiles.Count; t++)
+                {
+                    TileTerrainDto tile = snap.Tiles[t];
+                    if (tile != null && tile.BoardSide == boardSide && tile.Row == cell.Row && tile.Col == cell.Column && tile.Terrain != TileTerrainKind.None && tile.RemainingTurns > 0)
+                    {
+                        terrainKind = tile.Terrain;
+                        remainingTurns = tile.RemainingTurns;
+                        break;
+                    }
+                }
+            }
+
+            bool hasTerrain = terrainKind != TileTerrainKind.None && remainingTurns > 0;
+            if (cell.TerrainOverlayImage != null)
+            {
+                cell.TerrainOverlayImage.gameObject.SetActive(hasTerrain);
+                if (hasTerrain)
+                {
+                    cell.TerrainOverlayImage.color = terrainKind == TileTerrainKind.Lava ? ColorTerrainLava : ColorTerrainHoly;
+                }
+            }
+            if (cell.TerrainBadgeBg != null)
+            {
+                cell.TerrainBadgeBg.SetActive(hasTerrain);
+                if (hasTerrain)
+                {
+                    Image bg = cell.TerrainBadgeBg.GetComponent<Image>();
+                    if (bg != null)
+                    {
+                        bg.color = terrainKind == TileTerrainKind.Lava
+                            ? new Color(0.26f, 0.06f, 0.02f, 0.86f)
+                            : new Color(0.24f, 0.20f, 0.04f, 0.86f);
+                    }
+                }
+            }
+            if (cell.TerrainBadgeText != null && hasTerrain)
+            {
+                cell.TerrainBadgeText.text = terrainKind == TileTerrainKind.Lava
+                    ? $"DUNG NHAM ({remainingTurns}L)"
+                    : $"THÁNH QUANG ({remainingTurns}L)";
+                cell.TerrainBadgeText.color = terrainKind == TileTerrainKind.Lava
+                    ? new Color(1.0f, 0.90f, 0.72f, 1f)
+                    : new Color(1.0f, 0.98f, 0.78f, 1f);
+            }
+
+            // 2. Đọc vùng đỏ Tụ lực đang hoạt động từ displayedTelegraphs (đồng bộ từ currentSnapshot.Telegraphs)
+            bool inTelegraph = false;
+            List<TelegraphZoneDto> activeZones = isPlayingEventSequence ? displayedTelegraphs : snap.Telegraphs;
+            if (activeZones != null)
+            {
+                for (int z = 0; z < activeZones.Count && !inTelegraph; z++)
+                {
+                    TelegraphZoneDto zone = activeZones[z];
+                    if (zone == null || zone.TargetBoardSide != boardSide || zone.TargetCells == null) continue;
+                    for (int c = 0; c < zone.TargetCells.Count; c++)
+                    {
+                        GridCoordDto coord = zone.TargetCells[c];
+                        if (coord != null && coord.Row == cell.Row && coord.Col == cell.Column)
+                        {
+                            inTelegraph = true;
+                            break;
+                        }
+                    }
+                }
+            }
+
+            cell.IsTelegraphActive = inTelegraph;
+            if (cell.TelegraphOverlayImage != null)
+            {
+                cell.TelegraphOverlayImage.gameObject.SetActive(inTelegraph);
+                if (inTelegraph)
+                {
+                    cell.TelegraphOverlayImage.color = ColorTelegraphBase;
+                }
+            }
+            if (cell.TelegraphBadgeBg != null)
+            {
+                cell.TelegraphBadgeBg.SetActive(inTelegraph);
+            }
+            if (cell.TelegraphBadgeText != null && inTelegraph)
+            {
+                cell.TelegraphBadgeText.text = "NGUY HIỂM!";
+            }
+        }
+
         private void RefreshCardSlots(CombatCardSlot[] slots)
         {
             if (slots == null) return;
+            BattleRulesConfig activeRules = currentSnapshot != null ? currentSnapshot.Rules : Engine?.Rules;
+
             for (int i = 0; i < slots.Length; i++)
             {
                 CombatCardSlot slot = slots[i];
@@ -1413,15 +2570,79 @@ namespace Antigravity.UI
                 bool isSelected = currentMode == InteractionMode.SelectingCardTarget && pendingCardSlot == slot;
                 bool playable = IsCardCurrentlyPlayable(slot, out string lockReason);
 
+                UnitState owner = Engine.Grid.FindUnitById(slot.DomainOwnerUnitId);
+                string displayName = def.CardName;
+                string displayDesc = def.Description;
+                string stanceTag = string.Empty;
+                bool hasStanceAccent = false;
+                Color stanceAccentColor = ColorCardHeaderDefault;
+
+                if (!slot.IsTactical && owner != null && activeRules != null && activeRules.EnableStanceAndReactions)
+                {
+                    var dyn = CardDefinitions.GetDynamicCardDisplay(def.CardId, owner, activeRules);
+                    if (!string.IsNullOrEmpty(dyn.DisplayName)) displayName = dyn.DisplayName;
+                    if (!string.IsNullOrEmpty(dyn.DisplayDescription)) displayDesc = dyn.DisplayDescription;
+                    stanceTag = dyn.StanceTag ?? string.Empty;
+                    if (!string.IsNullOrEmpty(stanceTag))
+                    {
+                        if (stanceTag.IndexOf("ĐỘT KÍCH", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            stanceAccentColor = ColorStanceInvade;
+                            hasStanceAccent = true;
+                        }
+                        else if (stanceTag.IndexOf("HẬU PHƯƠNG", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            stanceAccentColor = ColorStanceBackline;
+                            hasStanceAccent = true;
+                        }
+                        else if (stanceTag.IndexOf("TIỀN TUYẾN", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            stanceAccentColor = ColorStanceFrontline;
+                            hasStanceAccent = true;
+                        }
+                        else if (stanceTag.IndexOf("VA CHẠM", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            stanceAccentColor = ColorStanceInvade;
+                            hasStanceAccent = true;
+                        }
+                    }
+                }
+
                 if (slot.CardButton != null) slot.CardButton.interactable = !Engine.IsBattleEnded;
                 if (slot.BackgroundImage != null)
                 {
                     slot.BackgroundImage.color = isSelected ? ColorCardSelected : (!playable ? ColorCardDisabled : (slot.IsTactical ? ColorCardReadyTactical : ColorCardReadyHero));
                 }
-                if (slot.BorderHighlightImage != null) slot.BorderHighlightImage.gameObject.SetActive(isSelected);
+                if (slot.BorderHighlightImage != null)
+                {
+                    bool showBorder = isSelected || (playable && hasStanceAccent);
+                    slot.BorderHighlightImage.gameObject.SetActive(showBorder);
+                    if (showBorder)
+                    {
+                        slot.BorderHighlightImage.color = isSelected
+                            ? new Color(1.0f, 0.88f, 0.30f, 0.96f)
+                            : new Color(stanceAccentColor.r, stanceAccentColor.g, stanceAccentColor.b, 0.56f);
+                    }
+                }
 
-                UnitState owner = Engine.Grid.FindUnitById(slot.DomainOwnerUnitId);
-                if (slot.HeaderTagText != null) slot.HeaderTagText.text = slot.IsTactical ? "CHIẾN THUẬT • BỔ TRỢ" : $"{GetShortName(owner?.UnitName)} • {def.CardType}";
+                if (slot.HeaderTagText != null)
+                {
+                    if (slot.IsTactical)
+                    {
+                        slot.HeaderTagText.text = "CHIẾN THUẬT • BỔ TRỢ";
+                        slot.HeaderTagText.color = ColorCardHeaderDefault;
+                    }
+                    else if (!string.IsNullOrEmpty(stanceTag))
+                    {
+                        slot.HeaderTagText.text = $"{GetShortName(owner?.UnitName)} • {stanceTag}";
+                        slot.HeaderTagText.color = hasStanceAccent ? stanceAccentColor : ColorCardHeaderDefault;
+                    }
+                    else
+                    {
+                        slot.HeaderTagText.text = $"{GetShortName(owner?.UnitName)} • {def.CardType}";
+                        slot.HeaderTagText.color = ColorCardHeaderDefault;
+                    }
+                }
                 if (slot.CostText != null)
                 {
                     slot.CostText.text = $"{def.Cost} AP";
@@ -1430,14 +2651,29 @@ namespace Antigravity.UI
 
                 int curCd = slot.IsTactical ? Engine.GetTacticalCooldown(def.CardId) : (owner != null ? owner.GetCooldown(def.CardId) : 0);
                 if (slot.CooldownText != null) slot.CooldownText.text = curCd > 0 ? $"HỒI {curCd}L" : $"CD {def.Cooldown}L";
-                if (slot.TitleText != null) slot.TitleText.text = def.CardName;
-                if (slot.StatsLineText != null) slot.StatsLineText.text = $"{def.TargetRange} | {(def.DamageMultiplier > 0 ? $"{Mathf.RoundToInt(def.DamageMultiplier * 100f)}% ATK" : "Hỗ Trợ")}";
-                if (slot.DescriptionText != null) slot.DescriptionText.text = def.Description;
-                if (slot.ArtworkImage != null && slot.Card != null && slot.Card.CardArtwork != null)
+                if (slot.TitleText != null)
                 {
-                    slot.ArtworkImage.gameObject.SetActive(true);
-                    slot.ArtworkImage.sprite = slot.Card.CardArtwork;
-                    slot.ArtworkImage.preserveAspect = true;
+                    slot.TitleText.text = displayName;
+                    slot.TitleText.color = hasStanceAccent ? Color.Lerp(Color.white, stanceAccentColor, 0.32f) : Color.white;
+                }
+                if (slot.StatsLineText != null)
+                {
+                    slot.StatsLineText.text = $"{def.TargetRange} | {(def.DamageMultiplier > 0 ? $"{Mathf.RoundToInt(def.DamageMultiplier * 100f)}% ATK" : "Hỗ Trợ")}";
+                }
+                if (slot.DescriptionText != null) slot.DescriptionText.text = displayDesc;
+                if (slot.ArtworkImage != null)
+                {
+                    Sprite art = slot.Card != null ? slot.Card.CardArtwork : null;
+                    slot.ArtworkImage.gameObject.SetActive(art != null);
+                    if (art != null)
+                    {
+                        slot.ArtworkImage.sprite = art;
+                        slot.ArtworkImage.preserveAspect = true;
+                    }
+                    else
+                    {
+                        slot.ArtworkImage.sprite = null;
+                    }
                 }
                 if (slot.OverlayObject != null) slot.OverlayObject.SetActive(!playable);
                 if (slot.OverlayText != null) slot.OverlayText.text = playable ? string.Empty : lockReason;
@@ -1474,6 +2710,7 @@ namespace Antigravity.UI
         private void HandleBattleEnded(bool localWon)
         {
             if (isBattleEnding) return;
+            StopEventPlaybackSafely();
             isBattleEnding = true;
             SetPaused(false);
             ResetPendingInteractionOnly();
@@ -1506,6 +2743,18 @@ namespace Antigravity.UI
                     JsonSaveService.RecordPuzzleSolved(BattleSessionData.CurrentPuzzleId);
                     PlayerCurrencyStore.AddCurrency(gold, diamonds);
                 }
+                else if (BattleSessionData.CurrentGameMode == GameModeKind.Tower)
+                {
+                    TowerFloorDefinitionDto floor = TowerAndRelicCatalog.GetTowerFloor(towerFloorAtBattleStart);
+                    gold = floor != null ? floor.RewardGold : 200;
+                    diamonds = floor != null ? floor.RewardDiamonds : 15;
+                    bool completedAll = towerFloorAtBattleStart >= TowerAndRelicCatalog.MaxFloors;
+                    JsonSaveService.RecordTowerFloorCleared(towerFloorAtBattleStart, gold, diamonds, completedAll);
+                    if (completedAll)
+                    {
+                        BattleSessionData.ResetTowerRun();
+                    }
+                }
                 else if (BattleSessionData.CurrentGameMode == GameModeKind.AsyncArena || BattleSessionData.CurrentGameMode == GameModeKind.LivePvP)
                 {
                     gold = 350;
@@ -1517,6 +2766,10 @@ namespace Antigravity.UI
                     PlayerCurrencyStore.AddCurrency(gold, diamonds);
                     AureliaApiClient.Instance?.SubmitLeaderboardScore("PVP_WINS", save.PvpWins, save.ActiveTitle);
                 }
+            }
+            else if (!localWon && BattleSessionData.CurrentGameMode == GameModeKind.Tower)
+            {
+                BattleSessionData.ResetTowerRun();
             }
             else if (!localWon && (BattleSessionData.CurrentGameMode == GameModeKind.AsyncArena || BattleSessionData.CurrentGameMode == GameModeKind.LivePvP))
             {
@@ -1533,6 +2786,15 @@ namespace Antigravity.UI
         {
             yield return new WaitForSecondsRealtime(ResultModalDelaySeconds);
             vfxController?.CleanupAllAnimations();
+
+            if (localWon &&
+                BattleSessionData.CurrentGameMode == GameModeKind.Tower &&
+                BattleSessionData.IsTowerRunActive &&
+                towerFloorAtBattleStart < TowerAndRelicCatalog.MaxFloors)
+            {
+                ShowTowerRelicChoiceModal(towerFloorAtBattleStart, gold, diamonds);
+                yield break;
+            }
 
             if (localWon && BattleSessionData.CurrentGameMode == GameModeKind.Campaign)
             {
@@ -1574,25 +2836,171 @@ namespace Antigravity.UI
 
             if (ResultTitleText != null)
             {
-                ResultTitleText.text = localWon ? "CHIẾN THẮNG!" : "THẤT BẠI...";
+                if (localWon && BattleSessionData.CurrentGameMode == GameModeKind.Tower)
+                {
+                    ResultTitleText.text = "CHINH PHỤC ĐỈNH THÁP NHẬT THỰC!";
+                }
+                else
+                {
+                    ResultTitleText.text = localWon ? "CHIẾN THẮNG!" : "THẤT BẠI...";
+                }
                 ResultTitleText.color = localWon ? new Color(1f, 0.85f, 0.25f) : new Color(1f, 0.38f, 0.38f);
             }
 
             if (ResultDescText != null)
             {
-                string chestLine = string.Empty;
-                if (localWon && BattleSessionData.CurrentGameMode == GameModeKind.Campaign)
+                if (BattleSessionData.CurrentGameMode == GameModeKind.Tower)
                 {
-                    string sid = BattleSessionData.CurrentStageId;
-                    string chestName = (sid == "STAGE_4" || sid == "STAGE_6A" || sid == "STAGE_6B")
-                        ? "Rương Hoàng Kim"
-                        : (sid == "STAGE_3" ? "Rương Bạc Sunsworn" : "Rương Đồng Chiến Thuật");
-                    chestLine = $"\nKho Đồ: +1 [{chestName}] (về sảnh vào Kho Đồ để mở)!";
+                    ResultDescText.text = localWon
+                        ? $"Chúc mừng! Bạn đã chinh phục trọn vẹn 5 Tầng Leo Tháp sau {Engine.TurnNumber} lượt!\nPhần thưởng Đỉnh Tháp: +{gold} Vàng | +{diamonds} Kim Cương.\nKỷ lục Tầng 5/5 đã được lưu vào hồ sơ!"
+                        : $"Hành trình Leo Tháp dừng lại tại Tầng {towerFloorAtBattleStart}/{TowerAndRelicCatalog.MaxFloors} (lượt {Engine.TurnNumber}).\nKỷ lục tầng cao nhất đã được lưu — hãy thử kết hợp Di Vật Phá Luật mới!";
                 }
-                ResultDescText.text = localWon
-                    ? $"Hoàn tất sau {Engine.TurnNumber} lượt!\nPhần thưởng: +{gold} Vàng | +{diamonds} Kim Cương (+1 Vé Quay).{chestLine}\n{(nextStage != null ? $"Sẵn sàng tiến tới: {nextStage.StageTitle}" : "Bạn đã hoàn thành chặng chiến dịch hiện tại!")}"
-                    : $"Đội hình đã gục ngã ở lượt {Engine.TurnNumber}.\nHãy điều chỉnh đội hình hoặc thử chiến thuật Đột kích sân địch!";
+                else
+                {
+                    string chestLine = string.Empty;
+                    if (localWon && BattleSessionData.CurrentGameMode == GameModeKind.Campaign)
+                    {
+                        string sid = BattleSessionData.CurrentStageId;
+                        string chestName = (sid == "STAGE_4" || sid == "STAGE_6A" || sid == "STAGE_6B")
+                            ? "Rương Hoàng Kim"
+                            : (sid == "STAGE_3" ? "Rương Bạc Sunsworn" : "Rương Đồng Chiến Thuật");
+                        chestLine = $"\nKho Đồ: +1 [{chestName}] (về sảnh vào Kho Đồ để mở)!";
+                    }
+                    ResultDescText.text = localWon
+                        ? $"Hoàn tất sau {Engine.TurnNumber} lượt!\nPhần thưởng: +{gold} Vàng | +{diamonds} Kim Cương (+1 Vé Quay).{chestLine}\n{(nextStage != null ? $"Sẵn sàng tiến tới: {nextStage.StageTitle}" : "Bạn đã hoàn thành chặng chiến dịch hiện tại!")}"
+                        : $"Đội hình đã gục ngã ở lượt {Engine.TurnNumber}.\nHãy điều chỉnh đội hình hoặc thử chiến thuật Đột kích sân địch!";
+                }
             }
+        }
+
+        private void ShowTowerRelicChoiceModal(int clearedFloor, int rewardGold, int rewardDiamonds)
+        {
+            if (towerRelicModalRoot != null)
+            {
+                Destroy(towerRelicModalRoot);
+                towerRelicModalRoot = null;
+            }
+
+            Font font = ResolvePreferredFont();
+            Transform safeRoot = ResolveSafeAreaRoot();
+            List<RelicDefinitionDto> choices = TowerAndRelicCatalog.RollRelicChoices(
+                clearedFloor,
+                BattleSessionData.ActiveTowerRelicIds,
+                BattleSessionData.TowerRunSeed,
+                3);
+
+            towerRelicModalRoot = new GameObject("TowerRelicChoiceModal", typeof(RectTransform), typeof(Image));
+            towerRelicModalRoot.transform.SetParent(safeRoot, false);
+            RectTransform rootRt = towerRelicModalRoot.GetComponent<RectTransform>();
+            rootRt.anchorMin = Vector2.zero;
+            rootRt.anchorMax = Vector2.one;
+            rootRt.offsetMin = Vector2.zero;
+            rootRt.offsetMax = Vector2.zero;
+            Image dimImg = towerRelicModalRoot.GetComponent<Image>();
+            dimImg.color = new Color(0.02f, 0.03f, 0.07f, 0.90f);
+            dimImg.raycastTarget = true;
+
+            GameObject window = new GameObject("RelicWindow", typeof(RectTransform), typeof(Image));
+            window.transform.SetParent(towerRelicModalRoot.transform, false);
+            RectTransform wrt = window.GetComponent<RectTransform>();
+            wrt.anchorMin = new Vector2(0.07f, 0.12f);
+            wrt.anchorMax = new Vector2(0.93f, 0.88f);
+            wrt.offsetMin = Vector2.zero;
+            wrt.offsetMax = Vector2.zero;
+            AureliaGraphicsUpgrader.ApplyBeveledFrame(window.GetComponent<Image>(), DarkFantasyFrameStyle.ObsidianPanel);
+
+            Text titleTxt = CreateSimpleText("Title", window.transform, font, 28, new Color(1.0f, 0.85f, 0.28f), new Vector2(0.04f, 0.82f), new Vector2(0.96f, 0.95f));
+            titleTxt.alignment = TextAnchor.MiddleCenter;
+            titleTxt.fontStyle = FontStyle.Bold;
+            titleTxt.resizeTextForBestFit = true;
+            titleTxt.resizeTextMinSize = 18;
+            titleTxt.resizeTextMaxSize = 28;
+            titleTxt.text = $"VƯỢT TẦNG {clearedFloor}/{TowerAndRelicCatalog.MaxFloors} - CHỌN 1 DI VẬT PHÁ LUẬT";
+
+            Text subTxt = CreateSimpleText("Subtitle", window.transform, font, 17, new Color(0.76f, 0.90f, 1.0f), new Vector2(0.04f, 0.72f), new Vector2(0.96f, 0.82f));
+            subTxt.alignment = TextAnchor.MiddleCenter;
+            subTxt.resizeTextForBestFit = true;
+            subTxt.resizeTextMinSize = 12;
+            subTxt.resizeTextMaxSize = 17;
+            subTxt.text = $"Phần thưởng Tầng {clearedFloor}: +{rewardGold} Vàng | +{rewardDiamonds} Kim Cương — Di Vật được giữ xuyên suốt đến Đỉnh Tháp!";
+
+            GameObject cardsContainer = new GameObject("RelicCardsRow", typeof(RectTransform));
+            cardsContainer.transform.SetParent(window.transform, false);
+            RectTransform crt = cardsContainer.GetComponent<RectTransform>();
+            crt.anchorMin = new Vector2(0.04f, 0.08f);
+            crt.anchorMax = new Vector2(0.96f, 0.69f);
+            crt.offsetMin = Vector2.zero;
+            crt.offsetMax = Vector2.zero;
+
+            HorizontalLayoutGroup hlg = cardsContainer.AddComponent<HorizontalLayoutGroup>();
+            hlg.spacing = 16f;
+            hlg.childControlWidth = true;
+            hlg.childControlHeight = true;
+            hlg.childForceExpandWidth = true;
+            hlg.childForceExpandHeight = true;
+
+            int nextFloor = Mathf.Min(TowerAndRelicCatalog.MaxFloors, clearedFloor + 1);
+            for (int i = 0; i < choices.Count; i++)
+            {
+                RelicDefinitionDto relic = choices[i];
+                GameObject card = new GameObject($"RelicCard_{relic.Id}", typeof(RectTransform), typeof(Image));
+                card.transform.SetParent(cardsContainer.transform, false);
+                Image cardImg = card.GetComponent<Image>();
+                AureliaGraphicsUpgrader.ApplyBeveledFrame(cardImg, DarkFantasyFrameStyle.HeroCardFrame, true);
+                cardImg.color = new Color(0.14f, 0.19f, 0.30f, 0.98f);
+
+                Text tagTxt = CreateSimpleText("CategoryTag", card.transform, font, 14, new Color(1.0f, 0.72f, 0.24f), new Vector2(0.06f, 0.82f), new Vector2(0.94f, 0.94f));
+                tagTxt.alignment = TextAnchor.MiddleCenter;
+                tagTxt.fontStyle = FontStyle.Bold;
+                tagTxt.text = relic.CategoryTag;
+
+                Text nameTxt = CreateSimpleText("RelicName", card.transform, font, 21, Color.white, new Vector2(0.06f, 0.64f), new Vector2(0.94f, 0.82f));
+                nameTxt.alignment = TextAnchor.MiddleCenter;
+                nameTxt.fontStyle = FontStyle.Bold;
+                nameTxt.resizeTextForBestFit = true;
+                nameTxt.resizeTextMinSize = 14;
+                nameTxt.resizeTextMaxSize = 21;
+                nameTxt.text = relic.Name;
+
+                GameObject descBox = new GameObject("DescBg", typeof(RectTransform), typeof(Image));
+                descBox.transform.SetParent(card.transform, false);
+                RectTransform dbrt = descBox.GetComponent<RectTransform>();
+                dbrt.anchorMin = new Vector2(0.06f, 0.24f);
+                dbrt.anchorMax = new Vector2(0.94f, 0.62f);
+                dbrt.offsetMin = Vector2.zero;
+                dbrt.offsetMax = Vector2.zero;
+                descBox.GetComponent<Image>().color = new Color(0.05f, 0.08f, 0.14f, 0.82f);
+
+                Text descTxt = CreateSimpleText("RelicDesc", descBox.transform, font, 15, new Color(0.90f, 0.94f, 1.0f), new Vector2(0.05f, 0.06f), new Vector2(0.95f, 0.94f));
+                descTxt.alignment = TextAnchor.MiddleCenter;
+                descTxt.resizeTextForBestFit = true;
+                descTxt.resizeTextMinSize = 11;
+                descTxt.resizeTextMaxSize = 16;
+                descTxt.text = relic.Description;
+
+                Button pickBtn = CreateSimpleButton($"Pick_{relic.Id}", card.transform, font, $"CHỌN & LÊN TẦNG {nextFloor}",
+                    new Color(0.76f, 0.50f, 0.14f), new Vector2(0.08f, 0.05f), new Vector2(0.92f, 0.20f));
+                AureliaGraphicsUpgrader.ApplyBeveledFrame(pickBtn.GetComponent<Image>(), DarkFantasyFrameStyle.GoldActionButton, false, true);
+                Text btnLbl = pickBtn.GetComponentInChildren<Text>();
+                if (btnLbl != null)
+                {
+                    btnLbl.fontStyle = FontStyle.Bold;
+                    btnLbl.resizeTextForBestFit = true;
+                    btnLbl.resizeTextMinSize = 11;
+                    btnLbl.resizeTextMaxSize = 16;
+                }
+
+                string chosenRelicId = relic.Id;
+                pickBtn.onClick.AddListener(() =>
+                {
+                    ProceduralAudioManager.EnsureExists().PlaySfx(GameSfxKind.Victory);
+                    BattleSessionData.AddTowerRelicAndAdvanceToNextFloor(chosenRelicId);
+                    LoadTargetSceneUnpaused(CombatSceneName);
+                });
+            }
+
+            towerRelicModalRoot.SetActive(true);
+            towerRelicModalRoot.transform.SetAsLastSibling();
         }
 
         public void OnNextStageClicked()
@@ -1609,17 +3017,57 @@ namespace Antigravity.UI
         {
             PlayerSaveDataDto save = JsonSaveService.Load();
             List<StageDefinitionDto> all = StoryCatalog.GetAllStages();
+            string curId = BattleSessionData.CurrentStageId;
+
+            // 1. Prefer the direct successor stage whose prerequisite is CurrentStageId (works even on replay!)
             for (int i = 0; i < all.Count; i++)
             {
                 StageDefinitionDto s = all[i];
-                if (s.StageId != BattleSessionData.CurrentStageId &&
-                    !save.ClearedStageIds.Contains(s.StageId) &&
+                if (s != null &&
+                    string.Equals(s.PrerequisiteStageId, curId, StringComparison.OrdinalIgnoreCase) &&
                     StoryCatalog.IsStageUnlocked(s, save))
                 {
                     return s;
                 }
             }
+
+            // 2. Otherwise pick the next unlocked stage after CurrentStageId in catalog order
+            int curIdx = -1;
+            for (int i = 0; i < all.Count; i++)
+            {
+                if (all[i] != null && string.Equals(all[i].StageId, curId, StringComparison.OrdinalIgnoreCase))
+                {
+                    curIdx = i;
+                    break;
+                }
+            }
+            for (int i = curIdx + 1; i < all.Count; i++)
+            {
+                StageDefinitionDto s = all[i];
+                if (s != null && StoryCatalog.IsStageUnlocked(s, save))
+                {
+                    return s;
+                }
+            }
+
             return null;
+        }
+
+        private Transform ResolveSafeAreaRoot()
+        {
+            return transform.Find("SafeAreaRoot") ?? transform.Find("SafeAreaContainer") ?? transform;
+        }
+
+        private Font ResolvePreferredFont()
+        {
+            if (StageTitleText != null && StageTitleText.font != null) return StageTitleText.font;
+            if (ActionBannerText != null && ActionBannerText.font != null) return ActionBannerText.font;
+            if (ResultTitleText != null && ResultTitleText.font != null) return ResultTitleText.font;
+            if (TurnPhaseText != null && TurnPhaseText.font != null) return TurnPhaseText.font;
+            if (ApValueText != null && ApValueText.font != null) return ApValueText.font;
+            Font loaded = Resources.Load<Font>("Fonts/LiberationSans") ?? Resources.Load<Font>("LiberationSans");
+            if (loaded != null) return loaded;
+            return Font.CreateDynamicFontFromOSFont("Liberation Sans", 20);
         }
 
         private void InitializeDialogueOverlay()
@@ -1648,9 +3096,10 @@ namespace Antigravity.UI
         {
             if (branchOverlayRoot == null)
             {
-                Font font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+                Font font = ResolvePreferredFont();
+                Transform safeRoot = ResolveSafeAreaRoot();
                 branchOverlayRoot = new GameObject("Act3BranchModal", typeof(RectTransform), typeof(Image));
-                branchOverlayRoot.transform.SetParent(transform, false);
+                branchOverlayRoot.transform.SetParent(safeRoot, false);
                 RectTransform rt = branchOverlayRoot.GetComponent<RectTransform>();
                 rt.anchorMin = Vector2.zero; rt.anchorMax = Vector2.one; rt.offsetMin = Vector2.zero; rt.offsetMax = Vector2.zero;
                 branchOverlayRoot.GetComponent<Image>().color = new Color(0.02f, 0.04f, 0.08f, 0.90f);
@@ -1690,8 +3139,9 @@ namespace Antigravity.UI
         private void EnsurePuzzleHintButtonIfNeeded()
         {
             if (BattleSessionData.CurrentGameMode != GameModeKind.Puzzle || BattleSessionData.ActivePuzzle == null || puzzleHintButton != null) return;
-            Font font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            puzzleHintButton = CreateSimpleButton("PuzzleHintBtn", transform, font, "GỢI Ý (-1 VÉ)", new Color(0.70f, 0.48f, 0.14f), new Vector2(0.38f, 0.84f), new Vector2(0.56f, 0.90f));
+            Font font = ResolvePreferredFont();
+            Transform safeRoot = ResolveSafeAreaRoot();
+            puzzleHintButton = CreateSimpleButton("PuzzleHintBtn", safeRoot, font, "GỢI Ý (-1 VÉ)", new Color(0.70f, 0.48f, 0.14f), new Vector2(0.38f, 0.84f), new Vector2(0.56f, 0.90f));
             puzzleHintButton.onClick.AddListener(() =>
             {
                 PlayerSaveDataDto save = JsonSaveService.Load();
@@ -1743,8 +3193,12 @@ namespace Antigravity.UI
                 ? StoryCatalog.GetStage(BattleSessionData.CurrentStageId)
                 : null;
             bool isFire = BattleSessionData.StageIndex == 1 || (stage != null && stage.HasFireEnvironment);
+            bool isTowerFloor5 = BattleSessionData.CurrentGameMode == GameModeKind.Tower &&
+                                 (towerFloorAtBattleStart >= TowerAndRelicCatalog.MaxFloors ||
+                                  BattleSessionData.CurrentTowerFloor >= TowerAndRelicCatalog.MaxFloors);
             bool isEclipse = BattleSessionData.CurrentGameMode == GameModeKind.LivePvP ||
                              BattleSessionData.CurrentGameMode == GameModeKind.AsyncArena ||
+                             isTowerFloor5 ||
                              (stage != null && stage.ActNumber >= 3);
 
             ArenaTheme theme = isEclipse ? ArenaTheme.EclipseSanctum : (isFire ? ArenaTheme.MagmaCitadel : ArenaTheme.AshPlains);
@@ -1870,18 +3324,34 @@ namespace Antigravity.UI
             return (pool != null && idx >= 0 && idx < pool.Length) ? pool[idx] : null;
         }
 
-        private void ShowPopupAtCell(TeamSide boardSide, int row, int col, string text, Color color)
+        private static RectTransform GetCellCenterRect(CombatCellSlot cell)
+        {
+            if (cell == null) return null;
+            if (cell.UnitVisualRoot != null && cell.UnitVisualRoot.gameObject.activeInHierarchy)
+            {
+                return cell.UnitVisualRoot;
+            }
+            if (cell.CellButton != null)
+            {
+                RectTransform btnRt = cell.CellButton.GetComponent<RectTransform>();
+                if (btnRt != null) return btnRt;
+            }
+            return cell.UnitVisualRoot;
+        }
+
+        private void ShowPopupAtCell(TeamSide boardSide, int row, int col, string text, FloatingTextManager.TextColorType colorType)
         {
             CombatCellSlot cell = FindCellForDomainCoord(boardSide, row, col);
             if (cell == null || string.IsNullOrEmpty(text)) return;
-            if (FloatingTextManager.Instance != null && cell.UnitVisualRoot != null)
+            RectTransform targetRect = GetCellCenterRect(cell);
+            if (FloatingTextManager.Instance != null && targetRect != null)
             {
-                FloatingTextManager.Instance.ShowText(text, cell.UnitVisualRoot.position, FloatingTextManager.TextColorType.StatusInfo);
+                FloatingTextManager.Instance.ShowAtRect(targetRect, text, colorType);
             }
             else if (cell.FloatingPopupText != null)
             {
                 if (cell.PopupCoroutine != null) StopCoroutine(cell.PopupCoroutine);
-                cell.PopupCoroutine = StartCoroutine(AnimatePopup(cell, text, color));
+                cell.PopupCoroutine = StartCoroutine(AnimatePopup(cell, text, FloatingTextManager.ResolveTextColor(colorType)));
             }
         }
 
@@ -2006,6 +3476,7 @@ namespace Antigravity.UI
 
         private void LoadTargetSceneUnpaused(string sceneName)
         {
+            StopEventPlaybackSafely();
             vfxController?.CleanupAllAnimations();
             isPaused = false;
             isBattleEnding = false;

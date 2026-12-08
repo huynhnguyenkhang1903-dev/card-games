@@ -24,7 +24,10 @@ namespace Antigravity.UI
 
         private GameObject campaignModal;
         private RectTransform campaignListRoot;
-        private Text campaignLoreText;
+
+        private GameObject towerModal;
+        private Text towerRecordText;
+        private Text towerButtonLabel;
 
         private GameObject puzzleModal;
         private RectTransform puzzleListRoot;
@@ -45,14 +48,23 @@ namespace Antigravity.UI
         public void Initialize(TacticalMainMenuUI menu)
         {
             ownerMenu = menu;
-            uiFont = (menu != null && menu.GameTitleText != null && menu.GameTitleText.font != null)
-                ? menu.GameTitleText.font
-                : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            uiFont = ResolveHubFont(menu);
 
             AureliaApiClient.EnsureExists();
             SignalRPvpClient.EnsureExists();
             BindSignalREvents();
             BuildTopModeBar();
+        }
+
+        private static Font ResolveHubFont(TacticalMainMenuUI menu)
+        {
+            if (menu != null && menu.GameTitleText != null && menu.GameTitleText.font != null)
+            {
+                return menu.GameTitleText.font;
+            }
+            Font loaded = Resources.Load<Font>("Fonts/LiberationSans") ?? Resources.Load<Font>("LiberationSans");
+            if (loaded != null) return loaded;
+            return Font.CreateDynamicFontFromOSFont("Liberation Sans", 20);
         }
 
         private void OnDestroy()
@@ -80,6 +92,7 @@ namespace Antigravity.UI
         public bool HasOpenSubModal()
         {
             return (campaignModal != null && campaignModal.activeSelf)
+                || (towerModal != null && towerModal.activeSelf)
                 || (puzzleModal != null && puzzleModal.activeSelf)
                 || (onlineModal != null && onlineModal.activeSelf);
         }
@@ -95,6 +108,7 @@ namespace Antigravity.UI
         public void CloseSubModals()
         {
             if (campaignModal != null) campaignModal.SetActive(false);
+            if (towerModal != null) towerModal.SetActive(false);
             if (puzzleModal != null) puzzleModal.SetActive(false);
             if (onlineModal != null) onlineModal.SetActive(false);
         }
@@ -133,27 +147,139 @@ namespace Antigravity.UI
             }
 
             RectTransform rt = bar.GetComponent<RectTransform>();
-            // Đặt ở khoảng trống phía trên ActionPanel (0.58..0.97, 0.79..0.87), ngang hàng QuickFeaturesBar
-            rt.anchorMin = new Vector2(0.58f, 0.79f);
-            rt.anchorMax = new Vector2(0.97f, 0.87f);
+            // Đặt ở khoảng trống phía trên ActionPanel (0.50..0.98, 0.79..0.87), cân 4 nút không chồng lấn
+            rt.anchorMin = new Vector2(0.50f, 0.79f);
+            rt.anchorMax = new Vector2(0.98f, 0.87f);
             rt.offsetMin = Vector2.zero;
             rt.offsetMax = Vector2.zero;
 
             HorizontalLayoutGroup hlg = bar.AddComponent<HorizontalLayoutGroup>();
-            hlg.spacing = 8f;
+            hlg.spacing = 6f;
             hlg.childControlWidth = true;
             hlg.childControlHeight = true;
             hlg.childForceExpandWidth = true;
             hlg.childForceExpandHeight = true;
 
+            PlayerSaveDataDto save = JsonSaveService.Load();
+            int bestFloor = save != null ? save.BestTowerFloorCleared : 0;
+
             Button btnStory = CreateBtn("BtnCampaign", bar.transform, "PHÓ BẢN", new Color(0.16f, 0.42f, 0.72f, 0.96f), DarkFantasyFrameStyle.ArcaneBlueButton);
+            ConfigureModeBarButtonText(btnStory);
             btnStory.onClick.AddListener(OpenCampaignModal);
 
-            Button btnPuzzle = CreateBtn("BtnPuzzle", bar.transform, "CỜ THẾ 1 LƯỢT", new Color(0.68f, 0.44f, 0.14f, 0.96f), DarkFantasyFrameStyle.GoldActionButton);
+            Button btnTower = CreateBtn("BtnTower", bar.transform, $"LEO THÁP ({bestFloor}/5)", new Color(0.68f, 0.18f, 0.28f, 0.96f), DarkFantasyFrameStyle.CrimsonButton);
+            towerButtonLabel = ConfigureModeBarButtonText(btnTower);
+            btnTower.onClick.AddListener(OpenTowerModal);
+
+            Button btnPuzzle = CreateBtn("BtnPuzzle", bar.transform, "CỜ THẾ", new Color(0.68f, 0.44f, 0.14f, 0.96f), DarkFantasyFrameStyle.GoldActionButton);
+            ConfigureModeBarButtonText(btnPuzzle);
             btnPuzzle.onClick.AddListener(OpenPuzzleModal);
 
             Button btnOnline = CreateBtn("BtnOnline", bar.transform, "ONLINE / PvP", new Color(0.18f, 0.56f, 0.38f, 0.96f), DarkFantasyFrameStyle.EmeraldButton);
+            ConfigureModeBarButtonText(btnOnline);
             btnOnline.onClick.AddListener(OpenOnlineModal);
+        }
+
+        private static Text ConfigureModeBarButtonText(Button btn)
+        {
+            if (btn == null) return null;
+            Text t = btn.GetComponentInChildren<Text>();
+            if (t != null)
+            {
+                t.fontSize = 15;
+                t.resizeTextForBestFit = true;
+                t.resizeTextMinSize = 10;
+                t.resizeTextMaxSize = 15;
+            }
+            return t;
+        }
+
+        public void OpenTowerModal()
+        {
+            ownerMenu?.CloseAllModals();
+            EnsureTowerModal();
+            RefreshTowerModalContent();
+            towerModal.SetActive(true);
+            towerModal.transform.SetAsLastSibling();
+            ownerMenu?.RefreshModeBarVisibility();
+            ProceduralAudioManager.EnsureExists().PlaySfx(GameSfxKind.UiClick);
+        }
+
+        private void EnsureTowerModal()
+        {
+            if (towerModal != null) return;
+            towerModal = CreateModalShell("TowerModeModal", "CHẾ ĐỘ LEO THÁP 5 TẦNG — 12 DI VẬT PHÁ LUẬT", out RectTransform body, () => towerModal.SetActive(false));
+
+            towerRecordText = CreateText("TowerRecord", body, 19, new Color(1.0f, 0.86f, 0.32f), new Vector2(0.03f, 0.86f), new Vector2(0.97f, 0.96f));
+            towerRecordText.fontStyle = FontStyle.Bold;
+
+            GameObject listPanel = new GameObject("TowerFloorsSummary", typeof(RectTransform), typeof(Image));
+            listPanel.transform.SetParent(body, false);
+            RectTransform lrt = listPanel.GetComponent<RectTransform>();
+            lrt.anchorMin = new Vector2(0.03f, 0.24f);
+            lrt.anchorMax = new Vector2(0.97f, 0.84f);
+            lrt.offsetMin = Vector2.zero;
+            lrt.offsetMax = Vector2.zero;
+            AureliaGraphicsUpgrader.ApplyBeveledFrame(listPanel.GetComponent<Image>(), DarkFantasyFrameStyle.ObsidianPanel, true);
+            listPanel.GetComponent<Image>().color = new Color(0.08f, 0.11f, 0.18f, 0.96f);
+
+            VerticalLayoutGroup vlg = listPanel.AddComponent<VerticalLayoutGroup>();
+            vlg.padding = new RectOffset(16, 16, 12, 12);
+            vlg.spacing = 6f;
+            vlg.childControlWidth = true;
+            vlg.childControlHeight = true;
+            vlg.childForceExpandWidth = true;
+            vlg.childForceExpandHeight = true;
+
+            List<TowerFloorDefinitionDto> floors = TowerAndRelicCatalog.GetAllTowerFloors();
+            for (int i = 0; i < floors.Count; i++)
+            {
+                TowerFloorDefinitionDto f = floors[i];
+                GameObject row = new GameObject($"TowerFloorRow_{f.FloorNumber}", typeof(RectTransform), typeof(Image));
+                row.transform.SetParent(listPanel.transform, false);
+                row.GetComponent<Image>().color = f.IsBossFloor
+                    ? new Color(0.28f, 0.10f, 0.14f, 0.92f)
+                    : new Color(0.11f, 0.16f, 0.25f, 0.92f);
+
+                string bossTag = f.IsBossFloor ? "[BOSS] " : string.Empty;
+                string lavaNote = (f.InitialEnemyLavaCells != null && f.InitialEnemyLavaCells.Count > 0) ? " | Sẵn Ô Dung Nham" : string.Empty;
+                Text rowTxt = CreateText("Txt", row.transform, 16, f.IsBossFloor ? new Color(1.0f, 0.86f, 0.45f) : Color.white, new Vector2(0.02f, 0.04f), new Vector2(0.98f, 0.96f));
+                rowTxt.text = $"{bossTag}Tầng {f.FloorNumber}: {f.Title} (+{f.RewardGold} Vàng, +{f.RewardDiamonds} KC{lavaNote})\n{f.Subtitle}";
+                rowTxt.resizeTextForBestFit = true;
+                rowTxt.resizeTextMinSize = 11;
+                rowTxt.resizeTextMaxSize = 16;
+            }
+
+            Text ruleHint = CreateText("TowerRuleHint", body, 15, new Color(0.75f, 0.90f, 1.0f), new Vector2(0.03f, 0.14f), new Vector2(0.62f, 0.22f));
+            ruleHint.text = "Mỗi tầng vượt qua được chọn 1 trong 3 Di Vật Phá Luật cộng dồn đến Tầng 5 (Đỉnh Tháp Nhật Thực)!";
+            ruleHint.resizeTextForBestFit = true;
+            ruleHint.resizeTextMinSize = 11;
+            ruleHint.resizeTextMaxSize = 15;
+
+            Button startBtn = CreateBtn("BtnStartTower", body, "BẮT ĐẦU LEO THÁP (TẦNG 1/5)", new Color(0.76f, 0.24f, 0.20f),
+                new Vector2(0.64f, 0.06f), new Vector2(0.97f, 0.21f), DarkFantasyFrameStyle.GoldActionButton);
+            startBtn.onClick.AddListener(LaunchTowerRun);
+        }
+
+        private void RefreshTowerModalContent()
+        {
+            PlayerSaveDataDto save = JsonSaveService.Load();
+            int best = save != null ? save.BestTowerFloorCleared : 0;
+            int clears = save != null ? save.TotalTowerClears : 0;
+            if (towerRecordText != null)
+            {
+                towerRecordText.text = $"Kỷ lục cao nhất: Tầng {best}/{TowerAndRelicCatalog.MaxFloors}  |  Số lần phá đảo Đỉnh Tháp: {clears}";
+            }
+            if (towerButtonLabel != null)
+            {
+                towerButtonLabel.text = $"LEO THÁP ({best}/5)";
+            }
+        }
+
+        private void LaunchTowerRun()
+        {
+            BattleSessionData.StartNewTowerRun();
+            SceneManager.LoadScene(ownerMenu != null ? ownerMenu.PrepSceneName : "PrepScene");
         }
 
         public void OpenCampaignModal()
@@ -294,7 +420,7 @@ namespace Antigravity.UI
                 row.GetComponent<Image>().color = solved ? new Color(0.11f, 0.25f, 0.19f, 0.95f) : new Color(0.13f, 0.17f, 0.26f, 0.95f);
 
                 Text lbl = CreateText("Txt", row.transform, 17, Color.white, new Vector2(0.02f, 0.05f), new Vector2(0.76f, 0.95f));
-                lbl.text = $"{(solved ? "[✓ ĐÃ GIẢI] " : "")}{pz.Title} ({pz.AuthorName}) — {pz.ObjectiveHint}";
+                lbl.text = $"{(solved ? "[OK ĐÃ GIẢI] " : "")}{pz.Title} ({pz.AuthorName}) — {pz.ObjectiveHint}";
 
                 Button playBtn = CreateBtn("Solve", row.transform, "GIẢI NGAY", new Color(0.80f, 0.52f, 0.16f), new Vector2(0.78f, 0.12f), new Vector2(0.98f, 0.88f));
                 PuzzleDefinitionDto captured = pz;
@@ -576,7 +702,7 @@ namespace Antigravity.UI
             Text titleTxt = CreateText("Title", win.transform, 24, new Color(1f, 0.84f, 0.28f), new Vector2(0.03f, 0.89f), new Vector2(0.84f, 0.98f));
             titleTxt.text = title;
 
-            Button closeBtn = CreateBtn("Close", win.transform, "ĐÓNG ✕", new Color(0.65f, 0.22f, 0.24f), new Vector2(0.86f, 0.89f), new Vector2(0.98f, 0.97f), DarkFantasyFrameStyle.CrimsonButton);
+            Button closeBtn = CreateBtn("Close", win.transform, "ĐÓNG X", new Color(0.65f, 0.22f, 0.24f), new Vector2(0.86f, 0.89f), new Vector2(0.98f, 0.97f), DarkFantasyFrameStyle.CrimsonButton);
             closeBtn.onClick.AddListener(() =>
             {
                 onClose?.Invoke();

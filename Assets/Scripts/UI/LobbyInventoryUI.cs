@@ -49,7 +49,20 @@ namespace Antigravity.UI
             ownerMenu = menu;
             uiFont = (menu != null && menu.GameTitleText != null && menu.GameTitleText.font != null)
                 ? menu.GameTitleText.font
-                : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+                : ResolveFallbackLiberationFont();
+        }
+
+        private static Font ResolveFallbackLiberationFont()
+        {
+            Font[] loaded = Resources.FindObjectsOfTypeAll<Font>();
+            for (int i = 0; i < loaded.Length; i++)
+            {
+                if (loaded[i] != null && loaded[i].name.IndexOf("LiberationSans", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    return loaded[i];
+                }
+            }
+            return Font.CreateDynamicFontFromOSFont("Arial", 16);
         }
 
         private void Update()
@@ -127,7 +140,7 @@ namespace Antigravity.UI
             headerStatsText = CreateText("Stats", headerBar.transform, 15, new Color(0.76f, 0.88f, 1f),
                 new Vector2(0.01f, 0f), new Vector2(0.84f, 0.42f), TextAnchor.MiddleLeft, FontStyle.Normal);
 
-            Button closeBtn = CreateBtn("CloseInventoryBtn", headerBar.transform, "ĐÓNG ✕",
+            Button closeBtn = CreateBtn("CloseInventoryBtn", headerBar.transform, "ĐÓNG X",
                 DarkFantasyFrameStyle.CrimsonButton, new Vector2(0.86f, 0.14f), new Vector2(1f, 0.88f));
             closeBtn.onClick.AddListener(CloseInventory);
 

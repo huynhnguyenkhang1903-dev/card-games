@@ -12,6 +12,8 @@ namespace Aurelia.Core
         public CardEffectSpec Spec;
         public float TurnDamageBuff;
         public bool PrimaryTargetLostHp;
+        public bool IsFirstStrikeRelicActive;
+        public bool DealtDamageToEnemy;
     }
 
     public interface ICardEffect
@@ -50,9 +52,40 @@ namespace Aurelia.Core
 
     internal static class CardDamageMath
     {
-        public static int ComputeRawDamage(CardEffectContext ctx, float overrideMultiplier = -1f)
+        public static bool IsSniperAttackCard(CardDefinition card)
         {
+            if (card == null || string.IsNullOrEmpty(card.CardId)) return false;
+            return string.Equals(card.CardId, "CARD_SNIPER_BASIC", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(card.CardId, "CARD_SNIPER_SKILL", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(card.CardId, "CARD_SNIPER_ULT", StringComparison.OrdinalIgnoreCase);
+        }
+
+        public static bool ShouldTriggerNailReaction(CardEffectContext ctx, UnitState target)
+        {
+            return ctx != null
+                && ctx.Engine != null
+                && ctx.Engine.Rules != null
+                && ctx.Engine.Rules.EnableStanceAndReactions
+                && IsSniperAttackCard(ctx.Card)
+                && target != null
+                && !target.IsDead
+                && ctx.Engine.Grid.IsUnitRooted(target);
+        }
+
+        public static int ComputeRawDamage(CardEffectContext ctx, float overrideMultiplier = -1f, UnitState targetOverride = null)
+        {
+            UnitState evalTarget = targetOverride ?? ctx.PrimaryTarget;
             float dmgMult = overrideMultiplier >= 0f ? overrideMultiplier : ctx.Card.DamageMultiplier;
+            bool stanceEnabled = ctx.Engine != null && ctx.Engine.Rules != null && ctx.Engine.Rules.EnableStanceAndReactions;
+
+            // Paladin Backline Stance ("Cổ Vũ Chiến Tuyến"): 70% normal damage (+1 AP granted after effect execution)
+            if (stanceEnabled &&
+                string.Equals(ctx.Card.CardId, "CARD_PALADIN_BASIC", StringComparison.OrdinalIgnoreCase) &&
+                ctx.Caster.Row == 1)
+            {
+                dmgMult *= 0.70f;
+            }
+
             float basePart = ctx.Card.FlatDamage + (ctx.Caster.CurrentATK * dmgMult);
             float bonusBuff = ctx.TurnDamageBuff;
 
@@ -64,22 +97,57 @@ namespace Aurelia.Core
 
             // Assassin Passive: +20% damage vs units suffering from any DoT
             if (ctx.Caster.PassiveId == "PASSIVE_ASSASSIN_TOXIC_BLADE" &&
-                ctx.PrimaryTarget != null &&
-                ctx.PrimaryTarget.Statuses.HasAnyDoT())
+                evalTarget != null &&
+                evalTarget.Statuses.HasAnyDoT())
             {
                 bonusBuff += 0.20f;
+            }
+
+            // Stance Morphing damage bonuses
+            if (stanceEnabled)
+            {
+                if (string.Equals(ctx.Card.CardId, "CARD_ASSASSIN_SKILL", StringComparison.OrdinalIgnoreCase) && ctx.Caster.IsInvading)
+                {
+                    bonusBuff += 0.35f;
+                }
+                else if (string.Equals(ctx.Card.CardId, "CARD_SNIPER_BASIC", StringComparison.OrdinalIgnoreCase) && ctx.Caster.Row == 1)
+                {
+                    bonusBuff += 0.20f;
+                }
+            }
+
+            // Relic #11: Kiếm Tiên Phong (+30% sát thương đòn đầu lượt phe ta)
+            if (ctx.IsFirstStrikeRelicActive)
+            {
+                bonusBuff += 0.30f;
+            }
+
+            // Elemental Reaction #2: DONG DINH (Root + Sniper attack -> +35% damage, or +60% with RELIC_PINPOINT_EXECUTION)
+            if (ShouldTriggerNailReaction(ctx, evalTarget))
+            {
+                bool hasPinpoint = ctx.Caster.OwnerSide == TeamSide.Player
+                    && ctx.Engine.HasRelic(TowerAndRelicCatalog.RelicPinpointExecution);
+                bonusBuff += hasPinpoint ? 0.60f : 0.35f;
             }
 
             float totalMult = Math.Max(0f, 1f + bonusBuff);
             return (int)Math.Round(basePart * totalMult, MidpointRounding.AwayFromZero);
         }
 
-        public static int ComputeArmorPenetration(CardEffectContext ctx)
+        public static int ComputeArmorPenetration(CardEffectContext ctx, UnitState targetOverride = null)
         {
+            UnitState evalTarget = targetOverride ?? ctx.PrimaryTarget;
             int pen = ctx.Card.ArmorPenetration;
             if (ctx.Caster.IsInvading && ctx.Caster.PassiveId == "PASSIVE_ASSASSIN_TOXIC_BLADE")
             {
                 pen += 30;
+            }
+            if (ShouldTriggerNailReaction(ctx, evalTarget))
+            {
+                bool hasPinpoint = ctx.Caster.OwnerSide == TeamSide.Player
+                    && ctx.Engine.HasRelic(TowerAndRelicCatalog.RelicPinpointExecution);
+                float ignoreRatio = hasPinpoint ? 0.80f : 0.50f;
+                pen += (int)Math.Round(evalTarget.CurrentDEF * ignoreRatio, MidpointRounding.AwayFromZero);
             }
             return pen;
         }
@@ -91,9 +159,19 @@ namespace Aurelia.Core
         {
             if (ctx.PrimaryTarget == null || ctx.PrimaryTarget.IsDead) return;
             int hpBefore = ctx.PrimaryTarget.CurrentHP;
-            int raw = CardDamageMath.ComputeRawDamage(ctx);
-            int pen = CardDamageMath.ComputeArmorPenetration(ctx);
+            if (CardDamageMath.ShouldTriggerNailReaction(ctx, ctx.PrimaryTarget))
+            {
+                ctx.Engine.EmitEvent(CombatEventKind.ElementalReaction, ctx.Caster.UnitId, ctx.PrimaryTarget.UnitId,
+                    ctx.PrimaryTarget.BoardSide, ctx.PrimaryTarget.Row, ctx.PrimaryTarget.Col, 0, "DONG DINH! XUYEN GIAP");
+                if (ctx.Caster.OwnerSide == TeamSide.Player && ctx.Engine.HasRelic(TowerAndRelicCatalog.RelicPinpointExecution))
+                {
+                    ctx.Engine.EmitRelicTriggered(TowerAndRelicCatalog.RelicPinpointExecution, ctx.PrimaryTarget);
+                }
+            }
+            int raw = CardDamageMath.ComputeRawDamage(ctx, -1f, ctx.PrimaryTarget);
+            int pen = CardDamageMath.ComputeArmorPenetration(ctx, ctx.PrimaryTarget);
             ctx.Engine.ApplyDamage(ctx.Caster, ctx.PrimaryTarget, raw, false, 1.0f, pen);
+            if (ctx.PrimaryTarget.OwnerSide != ctx.Caster.OwnerSide) ctx.DealtDamageToEnemy = true;
             ctx.PrimaryTargetLostHp = ctx.PrimaryTarget.CurrentHP < hpBefore;
         }
     }
@@ -104,9 +182,19 @@ namespace Aurelia.Core
         {
             if (ctx.PrimaryTarget == null || ctx.PrimaryTarget.IsDead) return;
             int hpBefore = ctx.PrimaryTarget.CurrentHP;
-            int raw = CardDamageMath.ComputeRawDamage(ctx);
-            int pen = CardDamageMath.ComputeArmorPenetration(ctx);
+            if (CardDamageMath.ShouldTriggerNailReaction(ctx, ctx.PrimaryTarget))
+            {
+                ctx.Engine.EmitEvent(CombatEventKind.ElementalReaction, ctx.Caster.UnitId, ctx.PrimaryTarget.UnitId,
+                    ctx.PrimaryTarget.BoardSide, ctx.PrimaryTarget.Row, ctx.PrimaryTarget.Col, 0, "DONG DINH! XUYEN GIAP");
+                if (ctx.Caster.OwnerSide == TeamSide.Player && ctx.Engine.HasRelic(TowerAndRelicCatalog.RelicPinpointExecution))
+                {
+                    ctx.Engine.EmitRelicTriggered(TowerAndRelicCatalog.RelicPinpointExecution, ctx.PrimaryTarget);
+                }
+            }
+            int raw = CardDamageMath.ComputeRawDamage(ctx, -1f, ctx.PrimaryTarget);
+            int pen = CardDamageMath.ComputeArmorPenetration(ctx, ctx.PrimaryTarget);
             ctx.Engine.ApplyDamage(ctx.Caster, ctx.PrimaryTarget, raw, false, 1.0f, pen);
+            if (ctx.PrimaryTarget.OwnerSide != ctx.Caster.OwnerSide) ctx.DealtDamageToEnemy = true;
             if (!ctx.PrimaryTarget.IsDead && ctx.PrimaryTarget.CurrentHP < hpBefore)
             {
                 ctx.Engine.ApplyStatus(ctx.Caster, ctx.PrimaryTarget, DomainStatusType.Stun, ctx.Spec.Duration, 1, 0f);
@@ -131,6 +219,7 @@ namespace Aurelia.Core
                 bool isCenter = t.Col == ctx.PrimaryTarget.Col;
                 int hitDmg = isCenter ? raw : (int)Math.Round(raw * secondaryRatio, MidpointRounding.AwayFromZero);
                 ctx.Engine.ApplyDamage(ctx.Caster, t, hitDmg, false, 1.0f, pen);
+                if (t.OwnerSide != ctx.Caster.OwnerSide) ctx.DealtDamageToEnemy = true;
             }
         }
     }
@@ -142,17 +231,27 @@ namespace Aurelia.Core
             if (ctx.PrimaryTarget == null) return;
             float frontRatio = ctx.Spec.FloatParam > 0f ? ctx.Spec.FloatParam : 1.0f;
             float backRatio = ctx.Spec.IntParam > 0 ? ctx.Spec.IntParam / 100f : 0.5f;
-            int raw = CardDamageMath.ComputeRawDamage(ctx);
-            int pen = CardDamageMath.ComputeArmorPenetration(ctx);
 
             List<UnitState> targets = ctx.Engine.Grid.GetPierceTargets(ctx.PrimaryTarget.BoardSide, ctx.PrimaryTarget.Col);
             for (int i = 0; i < targets.Count; i++)
             {
                 UnitState t = targets[i];
                 if (t == null || t.IsDead) continue;
+                if (CardDamageMath.ShouldTriggerNailReaction(ctx, t))
+                {
+                    ctx.Engine.EmitEvent(CombatEventKind.ElementalReaction, ctx.Caster.UnitId, t.UnitId,
+                        t.BoardSide, t.Row, t.Col, 0, "DONG DINH! XUYEN GIAP");
+                    if (ctx.Caster.OwnerSide == TeamSide.Player && ctx.Engine.HasRelic(TowerAndRelicCatalog.RelicPinpointExecution))
+                    {
+                        ctx.Engine.EmitRelicTriggered(TowerAndRelicCatalog.RelicPinpointExecution, t);
+                    }
+                }
+                int raw = CardDamageMath.ComputeRawDamage(ctx, -1f, t);
+                int pen = CardDamageMath.ComputeArmorPenetration(ctx, t);
                 float ratio = t.Row == 0 ? frontRatio : backRatio;
                 int hitDmg = (int)Math.Round(raw * ratio, MidpointRounding.AwayFromZero);
                 ctx.Engine.ApplyDamage(ctx.Caster, t, hitDmg, false, 1.0f, pen);
+                if (t.OwnerSide != ctx.Caster.OwnerSide) ctx.DealtDamageToEnemy = true;
             }
         }
     }
@@ -170,6 +269,7 @@ namespace Aurelia.Core
                 if (!targets[i].IsDead)
                 {
                     ctx.Engine.ApplyDamage(ctx.Caster, targets[i], raw, false, 1.0f, pen);
+                    ctx.DealtDamageToEnemy = true;
                 }
             }
         }
@@ -213,7 +313,18 @@ namespace Aurelia.Core
 
             if (ctx.PrimaryTarget != null && !ctx.PrimaryTarget.IsDead)
             {
-                ctx.Engine.ApplyStatus(ctx.Caster, ctx.PrimaryTarget, ctx.Spec.StatusType, ctx.Spec.Duration, ctx.Spec.Stack, statusVal);
+                int stackCount = ctx.Spec.Stack;
+                if (ctx.Engine.Rules != null &&
+                    ctx.Engine.Rules.EnableStanceAndReactions &&
+                    ctx.Spec.StatusType == DomainStatusType.Poison &&
+                    ctx.Caster != null &&
+                    ctx.Caster.IsInvading &&
+                    ctx.Card != null &&
+                    string.Equals(ctx.Card.CardId, "CARD_ASSASSIN_SKILL", StringComparison.OrdinalIgnoreCase))
+                {
+                    stackCount += 1;
+                }
+                ctx.Engine.ApplyStatus(ctx.Caster, ctx.PrimaryTarget, ctx.Spec.StatusType, ctx.Spec.Duration, stackCount, statusVal);
             }
         }
     }
@@ -232,6 +343,13 @@ namespace Aurelia.Core
             if (recipient != null && !recipient.IsDead)
             {
                 ctx.Engine.AddShield(ctx.Caster, recipient, amount);
+                if (ctx.Engine.Rules != null &&
+                    ctx.Engine.Rules.EnableInteractiveBoard &&
+                    ctx.Card != null &&
+                    string.Equals(ctx.Card.CardId, "CARD_PALADIN_SKILL", StringComparison.OrdinalIgnoreCase))
+                {
+                    ctx.Engine.SetTileTerrain(ctx.Caster, recipient.BoardSide, recipient.Row, recipient.Col, TileTerrainKind.HolyGround, 2);
+                }
             }
         }
     }
@@ -279,7 +397,12 @@ namespace Aurelia.Core
         public void Execute(CardEffectContext ctx)
         {
             if (ctx.PrimaryTarget == null || ctx.PrimaryTarget.IsDead) return;
+            bool hadDoT = ctx.PrimaryTarget.Statuses.HasAnyDoT();
             ctx.Engine.DetonateAllDoTs(ctx.Caster, ctx.PrimaryTarget);
+            if (hadDoT && ctx.PrimaryTarget.OwnerSide != ctx.Caster.OwnerSide)
+            {
+                ctx.DealtDamageToEnemy = true;
+            }
         }
     }
 
@@ -288,15 +411,7 @@ namespace Aurelia.Core
         public void Execute(CardEffectContext ctx)
         {
             if (ctx.PrimaryTarget == null || ctx.PrimaryTarget.IsDead) return;
-            if (ctx.Engine.Grid.ForcePush(ctx.PrimaryTarget, out string msg))
-            {
-                ctx.Engine.EmitEvent(CombatEventKind.UnitMoved, ctx.Caster.UnitId, ctx.PrimaryTarget.UnitId, ctx.PrimaryTarget.BoardSide, ctx.PrimaryTarget.Row, ctx.PrimaryTarget.Col, 0, msg);
-                ctx.Engine.OnControlOrDisplaceUsed(ctx.Caster);
-            }
-            else if (!string.IsNullOrEmpty(msg))
-            {
-                ctx.Engine.EmitEvent(CombatEventKind.StatusText, ctx.Caster.UnitId, ctx.PrimaryTarget.UnitId, ctx.PrimaryTarget.BoardSide, ctx.PrimaryTarget.Row, ctx.PrimaryTarget.Col, 0, msg);
-            }
+            ctx.Engine.ExecutePushOrPull(ctx.Caster, ctx.PrimaryTarget, isPush: true, sourceCard: ctx.Card);
         }
     }
 
@@ -305,15 +420,7 @@ namespace Aurelia.Core
         public void Execute(CardEffectContext ctx)
         {
             if (ctx.PrimaryTarget == null || ctx.PrimaryTarget.IsDead) return;
-            if (ctx.Engine.Grid.ForcePull(ctx.PrimaryTarget, out string msg))
-            {
-                ctx.Engine.EmitEvent(CombatEventKind.UnitMoved, ctx.Caster.UnitId, ctx.PrimaryTarget.UnitId, ctx.PrimaryTarget.BoardSide, ctx.PrimaryTarget.Row, ctx.PrimaryTarget.Col, 0, msg);
-                ctx.Engine.OnControlOrDisplaceUsed(ctx.Caster);
-            }
-            else if (!string.IsNullOrEmpty(msg))
-            {
-                ctx.Engine.EmitEvent(CombatEventKind.StatusText, ctx.Caster.UnitId, ctx.PrimaryTarget.UnitId, ctx.PrimaryTarget.BoardSide, ctx.PrimaryTarget.Row, ctx.PrimaryTarget.Col, 0, msg);
-            }
+            ctx.Engine.ExecutePushOrPull(ctx.Caster, ctx.PrimaryTarget, isPush: false, sourceCard: ctx.Card);
         }
     }
 

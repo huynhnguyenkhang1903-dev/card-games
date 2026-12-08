@@ -450,9 +450,7 @@ namespace Antigravity.UI
             Transform quickBar = safeRoot.Find("QuickFeaturesBar");
             if (quickBar == null) return;
 
-            Font f = GameTitleText != null && GameTitleText.font != null
-                ? GameTitleText.font
-                : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            Font f = ResolveMenuFont();
 
             GameObject go = new GameObject("InventoryLobbyButton", typeof(RectTransform), typeof(Image), typeof(Button));
             go.transform.SetParent(quickBar, false);
@@ -504,9 +502,7 @@ namespace Antigravity.UI
                 artRt.offsetMax = Vector2.zero;
             }
 
-            Font f = GameTitleText != null && GameTitleText.font != null
-                ? GameTitleText.font
-                : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            Font f = ResolveMenuFont();
 
             if (showcasePanel.Find("PrevShowcaseHeroBtn") == null)
             {
@@ -559,9 +555,7 @@ namespace Antigravity.UI
 
             if (OwnedHeroes == null || OwnedHeroes.Count == 0) return;
 
-            Font f = GameTitleText != null && GameTitleText.font != null
-                ? GameTitleText.font
-                : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            Font f = ResolveMenuFont();
 
             int count = OwnedHeroes.Count;
             float usableWidth = 0.79f;
@@ -598,9 +592,7 @@ namespace Antigravity.UI
             Transform card = HeroesModal.transform.Find("Card");
             if (card == null) return;
 
-            Font f = GameTitleText != null && GameTitleText.font != null
-                ? GameTitleText.font
-                : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            Font f = ResolveMenuFont();
 
             setShowcaseModalBtn = CreateShowcaseMiniButton("SetShowcaseHeroBtn", card, "ĐẶT TƯỚNG SẢNH", f,
                 new Vector2(0.35f, 0.91f), new Vector2(0.50f, 0.98f), DarkFantasyFrameStyle.ArcaneBlueButton, 13);
@@ -613,6 +605,23 @@ namespace Antigravity.UI
                     RefreshSetShowcaseButtonState();
                 }
             });
+        }
+
+        private Font ResolveMenuFont()
+        {
+            if (GameTitleText != null && GameTitleText.font != null)
+            {
+                return GameTitleText.font;
+            }
+            Font[] loaded = Resources.FindObjectsOfTypeAll<Font>();
+            for (int i = 0; i < loaded.Length; i++)
+            {
+                if (loaded[i] != null && loaded[i].name.IndexOf("LiberationSans", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    return loaded[i];
+                }
+            }
+            return Font.CreateDynamicFontFromOSFont("Arial", 16);
         }
 
         private Button CreateShowcaseMiniButton(string name, Transform parent, string text, Font f, Vector2 aMin, Vector2 aMax, DarkFantasyFrameStyle style, int fontSize)
@@ -1313,7 +1322,7 @@ namespace Antigravity.UI
             string curId = GetHeroKey(OwnedHeroes[selectedHeroIndex]);
             bool isShowcase = string.Equals(save.ShowcaseHeroId, curId, StringComparison.OrdinalIgnoreCase);
             setShowcaseModalBtn.interactable = !isShowcase;
-            setShowcaseModalBtnLabel.text = isShowcase ? "ĐANG Ở SẢNH ✓" : "ĐẶT TƯỚNG SẢNH";
+            setShowcaseModalBtnLabel.text = isShowcase ? "ĐANG Ở SẢNH [OK]" : "ĐẶT TƯỚNG SẢNH";
         }
 
         private void RefreshFilterTabLabels()

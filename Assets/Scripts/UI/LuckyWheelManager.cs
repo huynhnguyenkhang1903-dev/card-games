@@ -235,7 +235,7 @@ namespace Antigravity.UI
             {
                 PlayerSaveDataDto save = JsonSaveService.Load();
                 int invCount = JsonSaveService.GetTotalInventoryCount(save);
-                GemBalanceText.text = $"Kho: {invCount} | Gợi ý: {save.HintTokens} | KC: {gems:N0}";
+                GemBalanceText.text = invCount > 0 ? $"KC: {gems:N0} | Kho: {invCount}" : $"Kim Cương: {gems:N0}";
             }
         }
 

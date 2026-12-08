@@ -61,11 +61,22 @@ namespace Antigravity.UI
 
         public void Initialize(Font preferredFont)
         {
-            uiFont = preferredFont != null
-                ? preferredFont
-                : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            uiFont = preferredFont != null ? preferredFont : ResolveFallbackLiberationFont();
             EnsureBuilt();
             if (rootObject != null) rootObject.SetActive(false);
+        }
+
+        private static Font ResolveFallbackLiberationFont()
+        {
+            Font[] loaded = Resources.FindObjectsOfTypeAll<Font>();
+            for (int i = 0; i < loaded.Length; i++)
+            {
+                if (loaded[i] != null && loaded[i].name.IndexOf("LiberationSans", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    return loaded[i];
+                }
+            }
+            return Font.CreateDynamicFontFromOSFont("Arial", 16);
         }
 
         public void ShowSequence(List<DialogueLineDto> lines, string stageContextTitle, string phaseLabel, Action onDone)
@@ -385,7 +396,7 @@ namespace Antigravity.UI
 
             if (promptText != null)
             {
-                promptText.text = isLastLine ? "NHẤN ĐỂ TIẾP TỤC ⚔" : "NHẤN ĐỂ ĐỌC TIẾP ▸";
+                promptText.text = isLastLine ? "NHẤN ĐỂ TIẾP TỤC [CHIẾN]" : "NHẤN ĐỂ ĐỌC TIẾP >";
             }
 
             StartTypewriter(line.Line ?? string.Empty);
@@ -441,8 +452,12 @@ namespace Antigravity.UI
         {
             if (rootObject != null) return;
 
+            Transform safeParent = transform.Find("SafeAreaRoot")
+                ?? transform.Find("SafeAreaContainer")
+                ?? transform;
+
             rootObject = new GameObject("DungeonDialogueOverlay", typeof(RectTransform), typeof(Image), typeof(CanvasGroup));
-            rootObject.transform.SetParent(transform, false);
+            rootObject.transform.SetParent(safeParent, false);
             RectTransform rt = rootObject.GetComponent<RectTransform>();
             rt.anchorMin = Vector2.zero;
             rt.anchorMax = Vector2.one;
@@ -495,7 +510,7 @@ namespace Antigravity.UI
             AureliaGraphicsUpgrader.ApplyBeveledFrame(skipImg, DarkFantasyFrameStyle.ObsidianPanel);
             skipButton = skipGo.GetComponent<Button>();
             skipButton.onClick.AddListener(OnSkipClicked);
-            CreateText("Lbl", skipGo.transform, 18, FontStyle.Bold, new Color(0.88f, 0.92f, 1f), Vector2.zero, Vector2.one, TextAnchor.MiddleCenter).text = "BỎ QUA ⏭";
+            CreateText("Lbl", skipGo.transform, 18, FontStyle.Bold, new Color(0.88f, 0.92f, 1f), Vector2.zero, Vector2.one, TextAnchor.MiddleCenter).text = "BỎ QUA >>";
 
             // Interactive character portraits (Right & Left behind the bottom dialogue bar)
             BuildPortraitSlot("LeftCharacterSlot", false, out leftPortraitRt, out leftPortraitImg, out leftGlowImg);
@@ -542,7 +557,7 @@ namespace Antigravity.UI
             bodyText.verticalOverflow = VerticalWrapMode.Overflow;
 
             promptText = CreateText("ContinuePrompt", barGo.transform, 18, FontStyle.Bold, new Color(1f, 0.84f, 0.35f), new Vector2(0.60f, 0.05f), new Vector2(0.965f, 0.21f), TextAnchor.MiddleRight);
-            promptText.text = "NHẤN ĐỂ ĐỌC TIẾP ▸";
+            promptText.text = "NHẤN ĐỂ ĐỌC TIẾP >";
         }
 
         private void BuildPortraitSlot(string name, bool isRight, out RectTransform portraitRt, out Image portraitImg, out Image glowImg)

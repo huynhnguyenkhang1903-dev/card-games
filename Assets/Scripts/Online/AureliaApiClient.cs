@@ -53,8 +53,12 @@ namespace Aurelia.UnityClient.Online
                     callback?.Invoke(false, err, null);
                     return;
                 }
-                AuthResponseDto res = JsonUtility.FromJson<AuthResponseDto>(body);
-                if (res != null && res.Success)
+                if (!TryParseJson(body, out AuthResponseDto res) || res == null)
+                {
+                    callback?.Invoke(false, "Phản hồi đăng nhập từ Server không đúng định dạng JSON.", null);
+                    return;
+                }
+                if (res.Success)
                 {
                     PlayerSaveDataDto save = JsonSaveService.Load();
                     save.PlayerId = res.PlayerId;
@@ -70,7 +74,7 @@ namespace Aurelia.UnityClient.Online
                         JsonSaveService.Save(save);
                     }
                 }
-                callback?.Invoke(res != null && res.Success, res != null ? res.Message : "Lỗi phản hồi", res);
+                callback?.Invoke(res.Success, !string.IsNullOrEmpty(res.Message) ? res.Message : "Lỗi phản hồi", res);
             }));
         }
 
@@ -94,8 +98,7 @@ namespace Aurelia.UnityClient.Online
                     callback?.Invoke(false, err);
                     return;
                 }
-                PlayerSaveDataDto cloud = JsonUtility.FromJson<PlayerSaveDataDto>(body);
-                if (cloud != null)
+                if (TryParseJson(body, out PlayerSaveDataDto cloud) && cloud != null)
                 {
                     cloud.AuthToken = save.AuthToken;
                     JsonSaveService.ReplaceFromCloud(cloud);
@@ -103,7 +106,7 @@ namespace Aurelia.UnityClient.Online
                 }
                 else
                 {
-                    callback?.Invoke(false, "Dữ liệu Cloud trống.");
+                    callback?.Invoke(false, "Dữ liệu Cloud trống hoặc không đúng định dạng JSON.");
                 }
             }));
         }
@@ -134,7 +137,11 @@ namespace Aurelia.UnityClient.Online
                     callback?.Invoke(false, null, err);
                     return;
                 }
-                LeaderboardListResponseDto list = JsonUtility.FromJson<LeaderboardListResponseDto>(body);
+                if (!TryParseJson(body, out LeaderboardListResponseDto list) || list == null)
+                {
+                    callback?.Invoke(false, null, "Dữ liệu Bảng Xếp Hạng không đúng định dạng JSON.");
+                    return;
+                }
                 callback?.Invoke(true, list, string.Empty);
             }));
         }
@@ -157,7 +164,11 @@ namespace Aurelia.UnityClient.Online
                     callback?.Invoke(false, null, err);
                     return;
                 }
-                ArenaOpponentListDto list = JsonUtility.FromJson<ArenaOpponentListDto>(body);
+                if (!TryParseJson(body, out ArenaOpponentListDto list) || list == null)
+                {
+                    callback?.Invoke(false, null, "Dữ liệu đối thủ Arena không đúng định dạng JSON.");
+                    return;
+                }
                 callback?.Invoke(true, list, string.Empty);
             }));
         }
@@ -171,7 +182,11 @@ namespace Aurelia.UnityClient.Online
                     callback?.Invoke(false, null, err);
                     return;
                 }
-                PuzzleShareListDto list = JsonUtility.FromJson<PuzzleShareListDto>(body);
+                if (!TryParseJson(body, out PuzzleShareListDto list) || list == null)
+                {
+                    callback?.Invoke(false, null, "Dữ liệu Cờ Thế cộng đồng không đúng định dạng JSON.");
+                    return;
+                }
                 callback?.Invoke(true, list, string.Empty);
             }));
         }
@@ -183,6 +198,22 @@ namespace Aurelia.UnityClient.Online
             {
                 callback?.Invoke(ok, ok ? "Đã chia sẻ màn Cờ Thế lên máy chủ!" : err);
             }));
+        }
+
+        private static bool TryParseJson<T>(string json, out T result)
+        {
+            result = default;
+            if (string.IsNullOrWhiteSpace(json)) return false;
+            try
+            {
+                result = JsonUtility.FromJson<T>(json);
+                return result != null;
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[AureliaApiClient] Lỗi parse JSON ({typeof(T).Name}): {ex.Message}");
+                return false;
+            }
         }
 
         private IEnumerator GetJsonCoroutine(string path, string token, Action<bool, string, string> done)

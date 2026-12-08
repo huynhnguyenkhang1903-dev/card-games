@@ -110,9 +110,11 @@ namespace Aurelia.Core
         public bool IgnoreFrontlineLock;
         public bool HasUsedFreeMoveThisTurn;
         public bool HasActedSkillThisTurn;
+        public bool HasClaimedHolyEntryShieldThisTurn;
         public string PassiveId = string.Empty;
 
         public int BossPhase = 1;
+        public int BossActionTurnCount;
         public bool HasRoyalAuthority;
         public bool HasSummonedPhase1Minions;
         public readonly List<string> ActiveMinionIds = new List<string>();
@@ -149,6 +151,30 @@ namespace Aurelia.Core
         }
     }
 
+    public struct TileTerrainState
+    {
+        public TileTerrainKind Terrain;
+        public int RemainingTurns;
+    }
+
+    public enum PushPullOutcomeKind
+    {
+        BlockedByRoot = 0,
+        Moved = 1,
+        HitWall = 2,
+        HitUnit = 3
+    }
+
+    public struct PushPullOutcome
+    {
+        public PushPullOutcomeKind OutcomeKind;
+        public UnitState BlockerUnit;
+        public TeamSide FinalBoardSide;
+        public int FinalRow;
+        public int FinalCol;
+        public string StatusText;
+    }
+
     public class GridBoardState
     {
         public const int Rows = 2; // 0 = Frontline, 1 = Backline
@@ -156,13 +182,92 @@ namespace Aurelia.Core
 
         private readonly UnitState[,] playerBoard = new UnitState[Rows, Cols];
         private readonly UnitState[,] enemyBoard = new UnitState[Rows, Cols];
+        private readonly TileTerrainState[,] playerTerrains = new TileTerrainState[Rows, Cols];
+        private readonly TileTerrainState[,] enemyTerrains = new TileTerrainState[Rows, Cols];
         public readonly List<UnitState> AllUnits = new List<UnitState>();
 
         public void Clear()
         {
             Array.Clear(playerBoard, 0, playerBoard.Length);
             Array.Clear(enemyBoard, 0, enemyBoard.Length);
+            ClearAllTerrains();
             AllUnits.Clear();
+        }
+
+        private TileTerrainState[,] GetTerrainBoard(TeamSide side)
+        {
+            return side == TeamSide.Player ? playerTerrains : enemyTerrains;
+        }
+
+        public void SetTerrain(TeamSide side, int row, int col, TileTerrainKind kind, int turns)
+        {
+            if (!IsValidCoordinate(row, col)) return;
+            TileTerrainState[,] board = GetTerrainBoard(side);
+            if (kind == TileTerrainKind.None || turns <= 0)
+            {
+                board[row, col] = new TileTerrainState { Terrain = TileTerrainKind.None, RemainingTurns = 0 };
+            }
+            else
+            {
+                board[row, col] = new TileTerrainState { Terrain = kind, RemainingTurns = turns };
+            }
+        }
+
+        public TileTerrainState GetTerrain(TeamSide side, int row, int col)
+        {
+            if (!IsValidCoordinate(row, col))
+            {
+                return new TileTerrainState { Terrain = TileTerrainKind.None, RemainingTurns = 0 };
+            }
+            return GetTerrainBoard(side)[row, col];
+        }
+
+        public List<TileTerrainDto> ExportTerrains()
+        {
+            List<TileTerrainDto> result = new List<TileTerrainDto>();
+            AppendExportTerrains(TeamSide.Player, playerTerrains, result);
+            AppendExportTerrains(TeamSide.Enemy, enemyTerrains, result);
+            return result;
+        }
+
+        private static void AppendExportTerrains(TeamSide side, TileTerrainState[,] board, List<TileTerrainDto> output)
+        {
+            for (int r = 0; r < Rows; r++)
+            {
+                for (int c = 0; c < Cols; c++)
+                {
+                    TileTerrainState state = board[r, c];
+                    if (state.Terrain != TileTerrainKind.None && state.RemainingTurns > 0)
+                    {
+                        output.Add(new TileTerrainDto
+                        {
+                            BoardSide = side,
+                            Row = r,
+                            Col = c,
+                            Terrain = state.Terrain,
+                            RemainingTurns = state.RemainingTurns
+                        });
+                    }
+                }
+            }
+        }
+
+        public void ImportTerrains(List<TileTerrainDto> tiles)
+        {
+            ClearAllTerrains();
+            if (tiles == null) return;
+            for (int i = 0; i < tiles.Count; i++)
+            {
+                TileTerrainDto t = tiles[i];
+                if (t == null) continue;
+                SetTerrain(t.BoardSide, t.Row, t.Col, t.Terrain, t.RemainingTurns);
+            }
+        }
+
+        public void ClearAllTerrains()
+        {
+            Array.Clear(playerTerrains, 0, playerTerrains.Length);
+            Array.Clear(enemyTerrains, 0, enemyTerrains.Length);
         }
 
         public UnitState[,] GetBoard(TeamSide boardSide)
@@ -510,48 +615,168 @@ namespace Aurelia.Core
             return count;
         }
 
-        public bool ForcePush(UnitState target, out string statusText)
+        public PushPullOutcome ForcePushDetailed(UnitState target)
         {
-            statusText = string.Empty;
-            if (target == null || target.IsDead) return false;
+            if (target == null || target.IsDead)
+            {
+                return new PushPullOutcome
+                {
+                    OutcomeKind = PushPullOutcomeKind.BlockedByRoot,
+                    StatusText = string.Empty
+                };
+            }
+
             if (IsUnitRooted(target))
             {
-                statusText = "MIỄN ĐẨY (TRÓI)!";
-                return false;
+                return new PushPullOutcome
+                {
+                    OutcomeKind = PushPullOutcomeKind.BlockedByRoot,
+                    FinalBoardSide = target.BoardSide,
+                    FinalRow = target.Row,
+                    FinalCol = target.Col,
+                    StatusText = "MIỄN ĐẨY (TRÓI)!"
+                };
             }
-            if (target.Row != 0) return false;
 
-            int destRow = 1;
-            if (GetUnitAt(target.BoardSide, destRow, target.Col) != null) return false;
+            int destRow = target.Row + 1;
+            if (destRow < 0 || destRow >= Rows)
+            {
+                return new PushPullOutcome
+                {
+                    OutcomeKind = PushPullOutcomeKind.HitWall,
+                    FinalBoardSide = target.BoardSide,
+                    FinalRow = target.Row,
+                    FinalCol = target.Col,
+                    StatusText = "VA CHAM TUONG!"
+                };
+            }
+
+            UnitState blocker = GetUnitAt(target.BoardSide, destRow, target.Col);
+            if (blocker != null && blocker != target && !blocker.IsDead)
+            {
+                return new PushPullOutcome
+                {
+                    OutcomeKind = PushPullOutcomeKind.HitUnit,
+                    BlockerUnit = blocker,
+                    FinalBoardSide = target.BoardSide,
+                    FinalRow = target.Row,
+                    FinalCol = target.Col,
+                    StatusText = "VA CHAM!"
+                };
+            }
 
             UnitState[,] board = GetBoard(target.BoardSide);
             board[target.Row, target.Col] = null;
             board[destRow, target.Col] = target;
             target.Row = destRow;
-            statusText = "BỊ ĐẨY LÙI!";
-            return true;
+            return new PushPullOutcome
+            {
+                OutcomeKind = PushPullOutcomeKind.Moved,
+                FinalBoardSide = target.BoardSide,
+                FinalRow = destRow,
+                FinalCol = target.Col,
+                StatusText = "BỊ ĐẨY LÙI!"
+            };
+        }
+
+        public PushPullOutcome ForcePullDetailed(UnitState target)
+        {
+            if (target == null || target.IsDead)
+            {
+                return new PushPullOutcome
+                {
+                    OutcomeKind = PushPullOutcomeKind.BlockedByRoot,
+                    StatusText = string.Empty
+                };
+            }
+
+            if (IsUnitRooted(target))
+            {
+                return new PushPullOutcome
+                {
+                    OutcomeKind = PushPullOutcomeKind.BlockedByRoot,
+                    FinalBoardSide = target.BoardSide,
+                    FinalRow = target.Row,
+                    FinalCol = target.Col,
+                    StatusText = "MIỄN KÉO (TRÓI)!"
+                };
+            }
+
+            int destRow = target.Row - 1;
+            if (destRow < 0 || destRow >= Rows)
+            {
+                return new PushPullOutcome
+                {
+                    OutcomeKind = PushPullOutcomeKind.HitWall,
+                    FinalBoardSide = target.BoardSide,
+                    FinalRow = target.Row,
+                    FinalCol = target.Col,
+                    StatusText = "VA CHAM TUONG!"
+                };
+            }
+
+            UnitState blocker = GetUnitAt(target.BoardSide, destRow, target.Col);
+            if (blocker != null && blocker != target && !blocker.IsDead)
+            {
+                return new PushPullOutcome
+                {
+                    OutcomeKind = PushPullOutcomeKind.HitUnit,
+                    BlockerUnit = blocker,
+                    FinalBoardSide = target.BoardSide,
+                    FinalRow = target.Row,
+                    FinalCol = target.Col,
+                    StatusText = "VA CHAM!"
+                };
+            }
+
+            UnitState[,] board = GetBoard(target.BoardSide);
+            board[target.Row, target.Col] = null;
+            board[destRow, target.Col] = target;
+            target.Row = destRow;
+            return new PushPullOutcome
+            {
+                OutcomeKind = PushPullOutcomeKind.Moved,
+                FinalBoardSide = target.BoardSide,
+                FinalRow = destRow,
+                FinalCol = target.Col,
+                StatusText = "BỊ KÉO LÊN!"
+            };
+        }
+
+        public bool ForcePush(UnitState target, out PushPullOutcome outcome)
+        {
+            outcome = ForcePushDetailed(target);
+            return outcome.OutcomeKind == PushPullOutcomeKind.Moved;
+        }
+
+        public bool ForcePull(UnitState target, out PushPullOutcome outcome)
+        {
+            outcome = ForcePullDetailed(target);
+            return outcome.OutcomeKind == PushPullOutcomeKind.Moved;
+        }
+
+        public bool ForcePush(UnitState target, out string statusText)
+        {
+            PushPullOutcome outcome = ForcePushDetailed(target);
+            if (outcome.OutcomeKind == PushPullOutcomeKind.Moved)
+            {
+                statusText = outcome.StatusText;
+                return true;
+            }
+            statusText = outcome.OutcomeKind == PushPullOutcomeKind.BlockedByRoot ? outcome.StatusText : string.Empty;
+            return false;
         }
 
         public bool ForcePull(UnitState target, out string statusText)
         {
-            statusText = string.Empty;
-            if (target == null || target.IsDead) return false;
-            if (IsUnitRooted(target))
+            PushPullOutcome outcome = ForcePullDetailed(target);
+            if (outcome.OutcomeKind == PushPullOutcomeKind.Moved)
             {
-                statusText = "MIỄN KÉO (TRÓI)!";
-                return false;
+                statusText = outcome.StatusText;
+                return true;
             }
-            if (target.Row != 1) return false;
-
-            int destRow = 0;
-            if (GetUnitAt(target.BoardSide, destRow, target.Col) != null) return false;
-
-            UnitState[,] board = GetBoard(target.BoardSide);
-            board[target.Row, target.Col] = null;
-            board[destRow, target.Col] = target;
-            target.Row = destRow;
-            statusText = "BỊ KÉO LÊN!";
-            return true;
+            statusText = outcome.OutcomeKind == PushPullOutcomeKind.BlockedByRoot ? outcome.StatusText : string.Empty;
+            return false;
         }
     }
 }

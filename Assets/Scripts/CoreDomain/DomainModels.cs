@@ -68,7 +68,125 @@ namespace Aurelia.Core
         BossArmorBroken = 14,
         TurnChanged = 15,
         BattleEnded = 16,
-        Banter = 17
+        Banter = 17,
+        TerrainChanged = 18,
+        CollisionDamage = 19,
+        TelegraphPlaced = 20,
+        TelegraphTriggered = 21,
+        TelegraphInterrupted = 22,
+        ElementalReaction = 23,
+        RelicTriggered = 24
+    }
+
+    public enum TileTerrainKind
+    {
+        None = 0,
+        Lava = 1,
+        HolyGround = 2
+    }
+
+    [Serializable]
+    public class BattleRulesConfig
+    {
+        public bool EnableInteractiveBoard;
+        public bool EnableStanceAndReactions;
+        public bool EnableRelics;
+
+        public static BattleRulesConfig CreateClassic()
+        {
+            return new BattleRulesConfig
+            {
+                EnableInteractiveBoard = false,
+                EnableStanceAndReactions = false,
+                EnableRelics = false
+            };
+        }
+
+        public static BattleRulesConfig CreateEnhanced()
+        {
+            return new BattleRulesConfig
+            {
+                EnableInteractiveBoard = true,
+                EnableStanceAndReactions = true,
+                EnableRelics = true
+            };
+        }
+
+        public BattleRulesConfig Clone()
+        {
+            return new BattleRulesConfig
+            {
+                EnableInteractiveBoard = EnableInteractiveBoard,
+                EnableStanceAndReactions = EnableStanceAndReactions,
+                EnableRelics = EnableRelics
+            };
+        }
+    }
+
+    [Serializable]
+    public class GridCoordDto
+    {
+        public int Row;
+        public int Col;
+
+        public GridCoordDto() { }
+
+        public GridCoordDto(int row, int col)
+        {
+            Row = row;
+            Col = col;
+        }
+    }
+
+    [Serializable]
+    public class TileTerrainDto
+    {
+        public TeamSide BoardSide;
+        public int Row;
+        public int Col;
+        public TileTerrainKind Terrain;
+        public int RemainingTurns;
+    }
+
+    [Serializable]
+    public class TelegraphZoneDto
+    {
+        public string ZoneId = string.Empty;
+        public string CasterUnitId = string.Empty;
+        public TeamSide TargetBoardSide;
+        public List<GridCoordDto> TargetCells = new List<GridCoordDto>();
+        public GridCoordDto CenterCell = new GridCoordDto();
+        public string SkillName = string.Empty;
+        public int Damage;
+        public bool ApplyStunOnHit;
+        public bool SpawnLavaAtCenter;
+
+        public TelegraphZoneDto Clone()
+        {
+            TelegraphZoneDto copy = new TelegraphZoneDto
+            {
+                ZoneId = ZoneId ?? string.Empty,
+                CasterUnitId = CasterUnitId ?? string.Empty,
+                TargetBoardSide = TargetBoardSide,
+                CenterCell = CenterCell != null ? new GridCoordDto(CenterCell.Row, CenterCell.Col) : new GridCoordDto(),
+                SkillName = SkillName ?? string.Empty,
+                Damage = Damage,
+                ApplyStunOnHit = ApplyStunOnHit,
+                SpawnLavaAtCenter = SpawnLavaAtCenter
+            };
+            if (TargetCells != null)
+            {
+                for (int i = 0; i < TargetCells.Count; i++)
+                {
+                    GridCoordDto c = TargetCells[i];
+                    if (c != null)
+                    {
+                        copy.TargetCells.Add(new GridCoordDto(c.Row, c.Col));
+                    }
+                }
+            }
+            return copy;
+        }
     }
 
     public enum GameModeKind
@@ -76,7 +194,8 @@ namespace Aurelia.Core
         Campaign = 0,
         Puzzle = 1,
         AsyncArena = 2,
-        LivePvP = 3
+        LivePvP = 3,
+        Tower = 4
     }
 
     public enum Act3BranchKind
@@ -242,6 +361,9 @@ namespace Aurelia.Core
         public bool HasFireEnvironment;
         public int MaxTurnsLimit;
         public int OverrideStartingAP = -1;
+        public BattleRulesConfig Rules;
+        public List<string> ActiveRelicIds = new List<string>();
+        public List<GridCoordDto> InitialEnemyLavaCells = new List<GridCoordDto>();
         public List<UnitSetupSlotDto> Units = new List<UnitSetupSlotDto>();
         public List<string> PlayerTacticalCardIds = new List<string>();
         public List<string> EnemyTacticalCardIds = new List<string>();
@@ -287,8 +409,10 @@ namespace Aurelia.Core
         public bool IgnoreFrontlineLock;
         public bool HasUsedFreeMoveThisTurn;
         public bool HasActedSkillThisTurn;
+        public bool HasClaimedHolyEntryShieldThisTurn;
         public string PassiveId = string.Empty;
         public int BossPhase = 1;
+        public int BossActionTurnCount;
         public bool HasRoyalAuthority;
         public bool HasSummonedPhase1Minions;
         public List<string> CardIds = new List<string>();
@@ -315,6 +439,10 @@ namespace Aurelia.Core
         public bool IsBattleEnded;
         public bool HasWinner;
         public TeamSide WinnerSide;
+        public BattleRulesConfig Rules;
+        public List<string> ActiveRelicIds = new List<string>();
+        public List<TileTerrainDto> Tiles = new List<TileTerrainDto>();
+        public List<TelegraphZoneDto> Telegraphs = new List<TelegraphZoneDto>();
         public List<string> PlayerTacticalCardIds = new List<string>();
         public List<string> EnemyTacticalCardIds = new List<string>();
         public List<CardCooldownDto> TacticalCooldowns = new List<CardCooldownDto>();
@@ -396,6 +524,8 @@ namespace Aurelia.Core
         public bool UnlockedGoblinKingAlly;
         public List<string> SolvedPuzzleIds = new List<string>();
         public int BestBossLowTurns;
+        public int BestTowerFloorCleared;
+        public int TotalTowerClears;
         public int PvpWins;
         public int PvpMatches;
         public string ShowcaseHeroId = "Paladin";

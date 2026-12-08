@@ -243,6 +243,25 @@ namespace Aurelia.UnityClient
             }
         }
 
+        public static void RecordTowerFloorCleared(int floorNumber, int rewardGold, int rewardDiamonds, bool completedFullTower)
+        {
+            PlayerSaveDataDto save = Load();
+            int clampedFloor = Mathf.Clamp(floorNumber, 0, TowerAndRelicCatalog.MaxFloors);
+            if (clampedFloor > save.BestTowerFloorCleared)
+            {
+                save.BestTowerFloorCleared = clampedFloor;
+            }
+            if (completedFullTower)
+            {
+                save.TotalTowerClears += 1;
+            }
+
+            save.Gold = Mathf.Max(0, save.Gold + Mathf.Max(0, rewardGold));
+            save.Diamonds = Mathf.Max(0, save.Diamonds + Mathf.Max(0, rewardDiamonds));
+            PlayerCurrencyStore.SetCurrency(save.Gold, save.Diamonds);
+            Save(save);
+        }
+
         public static void ResetSaveForDebug()
         {
             cachedSave = CreateFreshDefault();

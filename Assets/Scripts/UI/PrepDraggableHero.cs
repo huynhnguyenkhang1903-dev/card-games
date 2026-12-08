@@ -161,9 +161,15 @@ namespace Antigravity.UI
         private Font ResolveFont()
         {
             if (GhostFont != null) return GhostFont;
-            Font f = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            if (f == null) f = Resources.GetBuiltinResource<Font>("Arial.ttf");
-            return f;
+            Font[] loaded = Resources.FindObjectsOfTypeAll<Font>();
+            for (int i = 0; i < loaded.Length; i++)
+            {
+                if (loaded[i] != null && loaded[i].name.IndexOf("LiberationSans", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    return loaded[i];
+                }
+            }
+            return Font.CreateDynamicFontFromOSFont("Arial", 16);
         }
     }
 }

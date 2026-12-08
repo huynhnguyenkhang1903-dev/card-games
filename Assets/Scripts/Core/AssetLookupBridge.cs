@@ -14,6 +14,23 @@ namespace Aurelia.UnityClient
         private static readonly Dictionary<string, CharacterStats> heroMap = new Dictionary<string, CharacterStats>(StringComparer.OrdinalIgnoreCase);
         private static readonly Dictionary<string, EnemyStats> enemyMap = new Dictionary<string, EnemyStats>(StringComparer.OrdinalIgnoreCase);
         private static readonly Dictionary<string, CardData> cardMap = new Dictionary<string, CardData>(StringComparer.OrdinalIgnoreCase);
+        private static readonly HashSet<string> warnedMissingKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        private static bool triedResourcesHeroScan;
+        private static bool triedResourcesEnemyScan;
+        private static bool triedResourcesCardScan;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStaticState()
+        {
+            heroMap.Clear();
+            enemyMap.Clear();
+            cardMap.Clear();
+            warnedMissingKeys.Clear();
+            triedResourcesHeroScan = false;
+            triedResourcesEnemyScan = false;
+            triedResourcesCardScan = false;
+        }
 
         public static void RegisterHeroes(IEnumerable<CharacterStats> heroes)
         {
@@ -56,15 +73,21 @@ namespace Aurelia.UnityClient
             if (string.IsNullOrEmpty(heroId)) return null;
             if (heroMap.TryGetValue(heroId, out CharacterStats h) && h != null) return h;
 
-            CharacterStats[] loaded = Resources.FindObjectsOfTypeAll<CharacterStats>();
-            for (int i = 0; i < loaded.Length; i++)
+            ScanLoadedHeroes();
+            if (heroMap.TryGetValue(heroId, out h) && h != null) return h;
+
+            if (!triedResourcesHeroScan)
             {
-                if (loaded[i] != null && !string.IsNullOrEmpty(loaded[i].CharacterID))
-                {
-                    heroMap[loaded[i].CharacterID] = loaded[i];
-                }
+                triedResourcesHeroScan = true;
+                RegisterHeroes(Resources.LoadAll<CharacterStats>(string.Empty));
+#if UNITY_EDITOR
+                ScanEditorAssets<CharacterStats>("t:CharacterStats", RegisterHeroes);
+#endif
             }
-            return heroMap.TryGetValue(heroId, out h) ? h : null;
+
+            if (heroMap.TryGetValue(heroId, out h) && h != null) return h;
+            WarnOnce($"HERO:{heroId}", $"[AssetLookupBridge] Không tìm thấy CharacterStats '{heroId}'. Hãy đảm bảo đã đăng ký tướng từ MainMenu/Prep hoặc đặt trong Resources.");
+            return null;
         }
 
         public static EnemyStats GetEnemy(string enemyId)
@@ -72,6 +95,60 @@ namespace Aurelia.UnityClient
             if (string.IsNullOrEmpty(enemyId)) return null;
             if (enemyMap.TryGetValue(enemyId, out EnemyStats e) && e != null) return e;
 
+            ScanLoadedEnemies();
+            if (enemyMap.TryGetValue(enemyId, out e) && e != null) return e;
+
+            if (!triedResourcesEnemyScan)
+            {
+                triedResourcesEnemyScan = true;
+                RegisterEnemies(Resources.LoadAll<EnemyStats>(string.Empty));
+#if UNITY_EDITOR
+                ScanEditorAssets<EnemyStats>("t:EnemyStats", RegisterEnemies);
+#endif
+            }
+
+            if (enemyMap.TryGetValue(enemyId, out e) && e != null) return e;
+            WarnOnce($"ENEMY:{enemyId}", $"[AssetLookupBridge] Không tìm thấy EnemyStats '{enemyId}'.");
+            return null;
+        }
+
+        public static CardData GetCardAsset(string cardId)
+        {
+            if (string.IsNullOrEmpty(cardId)) return null;
+            if (cardMap.TryGetValue(cardId, out CardData c) && c != null) return c;
+
+            ScanLoadedCards();
+            if (cardMap.TryGetValue(cardId, out c) && c != null) return c;
+
+            if (!triedResourcesCardScan)
+            {
+                triedResourcesCardScan = true;
+                RegisterCards(Resources.LoadAll<CardData>(string.Empty));
+#if UNITY_EDITOR
+                ScanEditorAssets<CardData>("t:CardData", RegisterCards);
+#endif
+            }
+
+            if (cardMap.TryGetValue(cardId, out c) && c != null) return c;
+            WarnOnce($"CARD:{cardId}", $"[AssetLookupBridge] Không tìm thấy CardData '{cardId}' (thẻ sẽ dùng mô tả từ GameCatalog mà không có CardArtwork).");
+            return null;
+        }
+
+        private static void ScanLoadedHeroes()
+        {
+            CharacterStats[] loaded = Resources.FindObjectsOfTypeAll<CharacterStats>();
+            for (int i = 0; i < loaded.Length; i++)
+            {
+                if (loaded[i] != null && !string.IsNullOrEmpty(loaded[i].CharacterID))
+                {
+                    heroMap[loaded[i].CharacterID] = loaded[i];
+                    if (loaded[i].Cards != null) RegisterCards(loaded[i].Cards);
+                }
+            }
+        }
+
+        private static void ScanLoadedEnemies()
+        {
             EnemyStats[] loaded = Resources.FindObjectsOfTypeAll<EnemyStats>();
             for (int i = 0; i < loaded.Length; i++)
             {
@@ -80,14 +157,10 @@ namespace Aurelia.UnityClient
                     enemyMap[loaded[i].EnemyID] = loaded[i];
                 }
             }
-            return enemyMap.TryGetValue(enemyId, out e) ? e : null;
         }
 
-        public static CardData GetCardAsset(string cardId)
+        private static void ScanLoadedCards()
         {
-            if (string.IsNullOrEmpty(cardId)) return null;
-            if (cardMap.TryGetValue(cardId, out CardData c) && c != null) return c;
-
             CardData[] loaded = Resources.FindObjectsOfTypeAll<CardData>();
             for (int i = 0; i < loaded.Length; i++)
             {
@@ -96,7 +169,30 @@ namespace Aurelia.UnityClient
                     cardMap[loaded[i].CardID] = loaded[i];
                 }
             }
-            return cardMap.TryGetValue(cardId, out c) ? c : null;
+        }
+
+#if UNITY_EDITOR
+        private static void ScanEditorAssets<T>(string filter, Action<IEnumerable<T>> registerAction) where T : UnityEngine.Object
+        {
+            string[] guids = UnityEditor.AssetDatabase.FindAssets(filter);
+            if (guids == null || guids.Length == 0) return;
+            List<T> found = new List<T>(guids.Length);
+            for (int i = 0; i < guids.Length; i++)
+            {
+                string path = UnityEditor.AssetDatabase.GUIDToAssetPath(guids[i]);
+                T asset = UnityEditor.AssetDatabase.LoadAssetAtPath<T>(path);
+                if (asset != null) found.Add(asset);
+            }
+            if (found.Count > 0) registerAction(found);
+        }
+#endif
+
+        private static void WarnOnce(string key, string message)
+        {
+            if (warnedMissingKeys.Add(key))
+            {
+                Debug.LogWarning(message);
+            }
         }
 
         public static Sprite ResolveUnitSprite(string templateId, bool isBoss)
@@ -105,12 +201,6 @@ namespace Aurelia.UnityClient
             {
                 EnemyStats fb = GetEnemy(isBoss ? "BOSS_GOBLIN_KING" : "ENEMY_GOBLIN");
                 return fb != null ? (fb.FullBody != null ? fb.FullBody : fb.Portrait) : null;
-            }
-
-            CharacterStats hero = GetHero(templateId);
-            if (hero != null)
-            {
-                return hero.FullBody != null ? hero.FullBody : hero.Portrait;
             }
 
             if (string.Equals(templateId, "GoblinKingAlly", StringComparison.OrdinalIgnoreCase) ||
@@ -130,22 +220,29 @@ namespace Aurelia.UnityClient
                 if (gob != null) return gob.FullBody != null ? gob.FullBody : gob.Portrait;
             }
 
-            EnemyStats enemy = GetEnemy(templateId);
-            if (enemy != null)
-            {
-                return enemy.FullBody != null ? enemy.FullBody : enemy.Portrait;
-            }
-
             if (string.Equals(templateId, "ENEMY_SUN_KNIGHT", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(templateId, "BOSS_SOLARIUS", StringComparison.OrdinalIgnoreCase))
             {
                 CharacterStats paladin = GetHero("Paladin");
                 if (paladin != null) return paladin.FullBody != null ? paladin.FullBody : paladin.Portrait;
             }
+
             if (string.Equals(templateId, "BOSS_HUNGRY_SUN", StringComparison.OrdinalIgnoreCase))
             {
                 CharacterStats mage = GetHero("Mage");
                 if (mage != null) return mage.FullBody != null ? mage.FullBody : mage.Portrait;
+            }
+
+            CharacterStats hero = GetHero(templateId);
+            if (hero != null)
+            {
+                return hero.FullBody != null ? hero.FullBody : hero.Portrait;
+            }
+
+            EnemyStats enemy = GetEnemy(templateId);
+            if (enemy != null)
+            {
+                return enemy.FullBody != null ? enemy.FullBody : enemy.Portrait;
             }
 
             EnemyStats fallback = GetEnemy(isBoss ? "BOSS_GOBLIN_KING" : "ENEMY_GOBLIN");

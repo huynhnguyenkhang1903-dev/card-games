@@ -678,4 +678,105 @@ namespace Aurelia.Core
         private static void AddHero(HeroDefinition def) => heroes[def.HeroId] = def;
         private static void AddEnemy(EnemyDefinition def) => enemies[def.EnemyId] = def;
     }
+
+    public static class CardDefinitions
+    {
+        public static (string DisplayName, string DisplayDescription, string StanceTag) GetDynamicCardDisplay(
+            string cardId,
+            UnitState caster,
+            BattleRulesConfig rules)
+        {
+            CardDefinition baseCard = GameCatalog.GetCard(cardId);
+            if (baseCard == null)
+            {
+                return (cardId ?? string.Empty, string.Empty, string.Empty);
+            }
+
+            if (caster == null || rules == null || !rules.EnableStanceAndReactions)
+            {
+                return (baseCard.CardName, baseCard.Description, string.Empty);
+            }
+
+            if (string.Equals(baseCard.CardId, "CARD_PALADIN_BASIC", StringComparison.OrdinalIgnoreCase))
+            {
+                if (caster.Row == 1)
+                {
+                    return (
+                        "Cổ Vũ Chiến Tuyến",
+                        "Đánh lan hàng ngang (70% ATK tâm, 35% ATK hai ô kề) và hồi ngay +1 AP cho đội.",
+                        "[HẬU PHƯƠNG: +1 AP]");
+                }
+
+                return (
+                    baseCard.CardName,
+                    "Đánh lan hàng ngang (100% ATK tâm, 50% ATK hai ô kề) và nhận thêm +20 Khiên cho bản thân.",
+                    "[TIỀN TUYẾN: +20 KHIÊN]");
+            }
+
+            if (string.Equals(baseCard.CardId, "CARD_ASSASSIN_SKILL", StringComparison.OrdinalIgnoreCase))
+            {
+                if (caster.IsInvading)
+                {
+                    return (
+                        "Ám Sát Tầm Gần",
+                        "Đột kích gây thêm +35% sát thương, gắn 3 tầng Độc và Dễ tổn thương (+50%).",
+                        "[ĐỘT KÍCH: +35% DMG, +1 ĐỘC]");
+                }
+
+                return (baseCard.CardName, baseCard.Description, "[TIÊU CHUẨN]");
+            }
+
+            if (string.Equals(baseCard.CardId, "CARD_SNIPER_BASIC", StringComparison.OrdinalIgnoreCase))
+            {
+                if (caster.Row == 1)
+                {
+                    return (
+                        "Mũi Tên Gió — Tầm Bắn Chuẩn",
+                        "Gây 100% ATK (+20% sát thương tầm xa) lên 1 mục tiêu.",
+                        "[HẬU PHƯƠNG: +20% DMG]");
+                }
+
+                return (
+                    "Mũi Tên Gió — Bắn Phòng Thủ",
+                    "Gây 100% ATK lên 1 mục tiêu và tự nhận +15 Khiên phòng thủ.",
+                    "[TIỀN TUYẾN: +15 KHIÊN]");
+            }
+
+            if (string.Equals(baseCard.CardId, "CARD_MAGE_BASIC", StringComparison.OrdinalIgnoreCase))
+            {
+                if (caster.IsInvading)
+                {
+                    return (
+                        "Bùng Cháy Cận Chiến",
+                        "Gây 100% ATK, gắn 1 tầng Thiêu đốt và lan ô Dung Nham (2 lượt) sang các ô kề cùng hàng.",
+                        "[ĐỘT KÍCH: LAN DUNG NHAM]");
+                }
+
+                string desc = rules.EnableInteractiveBoard
+                    ? "Gây 100% ATK, gắn 1 tầng Thiêu đốt và tạo ô Dung Nham (2 lượt) tại ô mục tiêu."
+                    : baseCard.Description;
+                string tag = rules.EnableInteractiveBoard ? "[HẬU PHƯƠNG: DUNG NHAM]" : string.Empty;
+                return (baseCard.CardName, desc, tag);
+            }
+
+            if (string.Equals(baseCard.CardId, "CARD_GOLEM_BASIC", StringComparison.OrdinalIgnoreCase))
+            {
+                if (caster.IsInvading)
+                {
+                    return (
+                        "Cú Đấm Địa Chấn — Phá Trận",
+                        "Gây 100% ATK, đẩy lùi mục tiêu và tăng +30 sát thương chuẩn cho đòn đẩy va chạm.",
+                        "[ĐỘT KÍCH: +30 VA CHẠM]");
+                }
+
+                string desc = rules.EnableInteractiveBoard
+                    ? "Gây 100% ATK và đẩy lùi mục tiêu; va tường hoặc đơn vị gây 60 sát thương chuẩn."
+                    : baseCard.Description;
+                string tag = rules.EnableInteractiveBoard ? "[VA CHẠM: 60 DMG]" : string.Empty;
+                return (baseCard.CardName, desc, tag);
+            }
+
+            return (baseCard.CardName, baseCard.Description, string.Empty);
+        }
+    }
 }

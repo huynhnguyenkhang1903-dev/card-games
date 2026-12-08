@@ -99,6 +99,7 @@ namespace Antigravity.UI
         private readonly CharacterStats[,] playerGrid = new CharacterStats[BattleSessionData.Rows, BattleSessionData.Cols];
         private readonly List<CardData> selectedTacticalCards = new List<CardData>();
         private readonly List<EnemySpawnData> currentEnemySpawns = new List<EnemySpawnData>();
+        private readonly List<StageEnemySpawnDto> currentTowerPreviewDefs = new List<StageEnemySpawnDto>();
 
         private int currentStageIndex = 0;
         private string currentStageName = "Ải 1: Tiền Đồn Goblin";
@@ -125,6 +126,10 @@ namespace Antigravity.UI
 
         private ArenaAtmosphereController prepAtmosphere;
         private Image prepBackdropImg;
+        private CharacterStats runtimeGoblinKingAlly;
+        private int rosterPageOffset = 0;
+        private Button rosterPageToggleButton;
+        private Text rosterPageToggleLabel;
 
         private void Start()
         {
@@ -132,12 +137,115 @@ namespace Antigravity.UI
             AssetLookupBridge.RegisterHeroes(AvailableHeroes);
             AssetLookupBridge.RegisterEnemies(new[] { GoblinStats, GoblinKingStats });
             AssetLookupBridge.RegisterCards(AvailableTacticalCards);
+            FilterAvailableHeroesBySave();
             InjectUnlockedGoblinKingAllyIfEligible();
+            EnsureRosterPagerIfNeeded();
             BindListeners();
             InitializeFormationState();
             SyncStageFromSession();
             UpgradePrepGraphics();
             RefreshAllUI();
+        }
+
+        private void OnDestroy()
+        {
+            if (runtimeGoblinKingAlly != null)
+            {
+                Destroy(runtimeGoblinKingAlly);
+                runtimeGoblinKingAlly = null;
+            }
+        }
+
+        private void FilterAvailableHeroesBySave()
+        {
+            PlayerSaveDataDto save = JsonSaveService.Load();
+            if (save == null || save.UnlockedHeroIds == null || save.UnlockedHeroIds.Count == 0) return;
+
+            List<CharacterStats> unlockedOnly = new List<CharacterStats>();
+            for (int i = 0; i < AvailableHeroes.Count; i++)
+            {
+                CharacterStats h = AvailableHeroes[i];
+                if (h == null) continue;
+                string key = !string.IsNullOrEmpty(h.CharacterID) ? h.CharacterID : h.name;
+                if (save.UnlockedHeroIds.Contains(key))
+                {
+                    unlockedOnly.Add(h);
+                }
+            }
+
+            if (unlockedOnly.Count > 0)
+            {
+                AvailableHeroes.Clear();
+                AvailableHeroes.AddRange(unlockedOnly);
+            }
+        }
+
+        private void EnsureRosterPagerIfNeeded()
+        {
+            if (AvailableHeroes.Count <= RosterItems.Count)
+            {
+                rosterPageOffset = 0;
+                if (rosterPageToggleButton != null) rosterPageToggleButton.gameObject.SetActive(false);
+                return;
+            }
+
+            if (rosterPageToggleButton == null)
+            {
+                Transform safeRoot = transform.Find("SafeAreaContainer") ?? transform.Find("SafeAreaRoot") ?? transform;
+                Transform rosterPanel = safeRoot.Find("BottomSection/HeroRosterPanel") ?? safeRoot.Find("HeroRosterPanel");
+                if (rosterPanel == null) return;
+
+                Font f = ResolvePrepFont();
+
+                GameObject btnGo = new GameObject("RosterPageToggleButton", typeof(RectTransform), typeof(Image), typeof(Button));
+                btnGo.transform.SetParent(rosterPanel, false);
+                RectTransform rt = btnGo.GetComponent<RectTransform>();
+                rt.anchorMin = new Vector2(0.68f, 0.845f);
+                rt.anchorMax = new Vector2(0.985f, 0.975f);
+                rt.offsetMin = Vector2.zero;
+                rt.offsetMax = Vector2.zero;
+
+                AureliaGraphicsUpgrader.ApplyBeveledFrame(btnGo.GetComponent<Image>(), DarkFantasyFrameStyle.ArcaneBlueButton, false);
+
+                GameObject lblGo = new GameObject("Label", typeof(RectTransform), typeof(Text));
+                lblGo.transform.SetParent(btnGo.transform, false);
+                RectTransform lrt = lblGo.GetComponent<RectTransform>();
+                lrt.anchorMin = Vector2.zero;
+                lrt.anchorMax = Vector2.one;
+                lrt.offsetMin = Vector2.zero;
+                lrt.offsetMax = Vector2.zero;
+
+                Text lbl = lblGo.GetComponent<Text>();
+                lbl.font = f;
+                lbl.fontSize = 12;
+                lbl.fontStyle = FontStyle.Bold;
+                lbl.color = Color.white;
+                lbl.alignment = TextAnchor.MiddleCenter;
+                lbl.raycastTarget = false;
+
+                rosterPageToggleButton = btnGo.GetComponent<Button>();
+                rosterPageToggleLabel = lbl;
+                rosterPageToggleButton.onClick.AddListener(ToggleRosterPage);
+            }
+
+            rosterPageToggleButton.gameObject.SetActive(true);
+            UpdateRosterPagerLabel();
+        }
+
+        private void ToggleRosterPage()
+        {
+            int maxOffset = Mathf.Max(0, AvailableHeroes.Count - RosterItems.Count);
+            rosterPageOffset = rosterPageOffset == 0 ? maxOffset : 0;
+            UpdateRosterPagerLabel();
+            RefreshRosterUI();
+        }
+
+        private void UpdateRosterPagerLabel()
+        {
+            if (rosterPageToggleLabel == null) return;
+            rosterPageToggleLabel.text = rosterPageOffset == 0
+                ? $"XEM THÊM ({AvailableHeroes.Count}) >"
+                : "< TRANG ĐẦU";
         }
 
         private void UpgradePrepGraphics()
@@ -146,9 +254,9 @@ namespace Antigravity.UI
             Transform bgTr = transform.Find("DarkBackground") ?? safeRoot.Find("DarkBackground");
             if (bgTr != null) prepBackdropImg = bgTr.GetComponent<Image>();
 
-            foreach (string panelName in new[] { "EnvironmentPanel", "BattlefieldSection", "HeroRosterPanel", "TacticalDeckPanel", "TopBar" })
+            foreach (string panelPath in new[] { "EnvironmentPanel", "BattlefieldSection", "BottomSection/HeroRosterPanel", "BottomSection/TacticalDeckPanel", "HeroRosterPanel", "TacticalDeckPanel", "TopBar" })
             {
-                Transform pt = safeRoot.Find(panelName);
+                Transform pt = safeRoot.Find(panelPath);
                 if (pt != null)
                 {
                     Image pImg = pt.GetComponent<Image>();
@@ -205,9 +313,29 @@ namespace Antigravity.UI
             ApplyPrepBackdropTheme();
         }
 
+        private Font ResolvePrepFont()
+        {
+            if (HeroCountText != null && HeroCountText.font != null) return HeroCountText.font;
+            if (HintText != null && HintText.font != null) return HintText.font;
+            if (EnvironmentNameText != null && EnvironmentNameText.font != null) return EnvironmentNameText.font;
+            Font loaded = Resources.Load<Font>("Fonts/LiberationSans") ?? Resources.Load<Font>("LiberationSans");
+            if (loaded != null) return loaded;
+            return Font.CreateDynamicFontFromOSFont("Liberation Sans", 16);
+        }
+
         private void ApplyPrepBackdropTheme()
         {
             if (prepBackdropImg == null) return;
+            if (BattleSessionData.IsTowerRunActive && BattleSessionData.CurrentGameMode == GameModeKind.Tower)
+            {
+                TowerFloorDefinitionDto floor = TowerAndRelicCatalog.GetTowerFloor(BattleSessionData.CurrentTowerFloor);
+                ArenaTheme towerTheme = (floor != null && floor.FloorNumber >= 5)
+                    ? ArenaTheme.EclipseSanctum
+                    : ((floor != null && (floor.IsBossFloor || floor.InitialEnemyLavaCells.Count > 0)) ? ArenaTheme.MagmaCitadel : ArenaTheme.AshPlains);
+                AureliaGraphicsUpgrader.ApplyArenaBackdrop(prepBackdropImg, towerTheme);
+                prepAtmosphere = AureliaGraphicsUpgrader.AttachAtmosphere(prepBackdropImg.transform, towerTheme, 24, false);
+                return;
+            }
             StageDefinitionDto stage = StoryCatalog.GetStage(BattleSessionData.CurrentStageId);
             bool isEclipse = stage != null && stage.ActNumber >= 3;
             bool isFire = currentStageIndex == 1 || (stage != null && stage.HasFireEnvironment);
@@ -219,31 +347,64 @@ namespace Antigravity.UI
         private void InjectUnlockedGoblinKingAllyIfEligible()
         {
             PlayerSaveDataDto save = JsonSaveService.Load();
-            if (!save.UnlockedGoblinKingAlly) return;
+            if (save == null || !save.UnlockedGoblinKingAlly) return;
+            if (save.UnlockedHeroIds != null && !save.UnlockedHeroIds.Contains("GoblinKingAlly")) return;
             foreach (CharacterStats h in AvailableHeroes)
             {
                 if (h != null && h.CharacterID == "GoblinKingAlly") return;
             }
             if (GoblinKingStats == null) return;
 
-            CharacterStats allyKing = ScriptableObject.CreateInstance<CharacterStats>();
-            allyKing.CharacterID = "GoblinKingAlly";
-            allyKing.CharacterName = "Vua Krag'thar (Liên Minh)";
-            allyKing.Portrait = GoblinKingStats.Portrait;
-            allyKing.FullBody = GoblinKingStats.FullBody;
-            allyKing.BaseHP = 1600;
-            allyKing.BaseATK = 85;
-            allyKing.BaseDEF = 45;
-            allyKing.APContribution = 4;
-            allyKing.PassiveID = "PASSIVE_GOBLIN_ROYAL_VOW";
-            allyKing.PassiveName = "Lời Thề Tro Tàn";
-            allyKing.PassiveDescription = "Khi Đột kích hoặc đứng Tiền tuyến, hồi 40 HP đầu lượt.";
-            AvailableHeroes.Add(allyKing);
-            AssetLookupBridge.RegisterHeroes(new[] { allyKing });
+            runtimeGoblinKingAlly = ScriptableObject.CreateInstance<CharacterStats>();
+            runtimeGoblinKingAlly.name = "GoblinKingAlly_Runtime";
+            runtimeGoblinKingAlly.CharacterID = "GoblinKingAlly";
+            runtimeGoblinKingAlly.CharacterName = "Vua Krag'thar (Liên Minh)";
+            runtimeGoblinKingAlly.Portrait = GoblinKingStats.Portrait;
+            runtimeGoblinKingAlly.FullBody = GoblinKingStats.FullBody;
+            runtimeGoblinKingAlly.BaseHP = 1600;
+            runtimeGoblinKingAlly.BaseATK = 85;
+            runtimeGoblinKingAlly.BaseDEF = 45;
+            runtimeGoblinKingAlly.APContribution = 4;
+            runtimeGoblinKingAlly.PassiveID = "PASSIVE_GOBLIN_ROYAL_VOW";
+            runtimeGoblinKingAlly.PassiveName = "Lời Thề Tro Tàn";
+            runtimeGoblinKingAlly.PassiveDescription = "Khi Đột kích hoặc đứng Tiền tuyến, hồi 40 HP đầu lượt.";
+            AvailableHeroes.Add(runtimeGoblinKingAlly);
+            AssetLookupBridge.RegisterHeroes(new[] { runtimeGoblinKingAlly });
         }
 
         private void SyncStageFromSession()
         {
+            currentTowerPreviewDefs.Clear();
+            if (BattleSessionData.IsTowerRunActive && BattleSessionData.CurrentGameMode == GameModeKind.Tower)
+            {
+                TowerFloorDefinitionDto floor = TowerAndRelicCatalog.GetTowerFloor(BattleSessionData.CurrentTowerFloor);
+                if (floor != null)
+                {
+                    currentStageIndex = (floor.IsBossFloor || floor.InitialEnemyLavaCells.Count > 0) ? 1 : 0;
+                    currentStageName = $"LEO THÁP - TẦNG {floor.FloorNumber}/{TowerAndRelicCatalog.MaxFloors}: {floor.Title}";
+                    currentEnvName = currentStageName;
+                    string relicSummary = BuildOwnedRelicsSummaryLine();
+                    string baseDesc = $"{floor.Subtitle} (Thưởng: +{floor.RewardGold}V, +{floor.RewardDiamonds}KC)";
+                    currentEnvDesc = string.IsNullOrEmpty(relicSummary) ? baseDesc : $"{baseDesc} | {relicSummary}";
+
+                    currentEnemySpawns.Clear();
+                    if (floor.EnemySpawns != null)
+                    {
+                        for (int i = 0; i < floor.EnemySpawns.Count; i++)
+                        {
+                            StageEnemySpawnDto e = floor.EnemySpawns[i];
+                            if (e == null) continue;
+                            currentTowerPreviewDefs.Add(e);
+                            EnemyDefinition edef = GameCatalog.GetEnemy(e.EnemyId);
+                            bool isBoss = edef != null && edef.IsBoss;
+                            EnemyStats stats = AssetLookupBridge.GetEnemy(e.EnemyId) ?? (isBoss ? GoblinKingStats : GoblinStats);
+                            if (stats != null) currentEnemySpawns.Add(new EnemySpawnData(stats, e.Row, e.Col));
+                        }
+                    }
+                    return;
+                }
+            }
+
             if (BattleSessionData.CurrentGameMode == GameModeKind.Campaign && !string.IsNullOrEmpty(BattleSessionData.CurrentStageId))
             {
                 StageDefinitionDto stage = StoryCatalog.GetStage(BattleSessionData.CurrentStageId);
@@ -264,6 +425,19 @@ namespace Antigravity.UI
                 }
             }
             SelectStage(BattleSessionData.HasValidSetup() ? BattleSessionData.StageIndex : 0);
+        }
+
+        private static string BuildOwnedRelicsSummaryLine()
+        {
+            List<string> ids = BattleSessionData.ActiveTowerRelicIds;
+            if (ids == null || ids.Count == 0) return string.Empty;
+            List<string> names = new List<string>(ids.Count);
+            for (int i = 0; i < ids.Count; i++)
+            {
+                RelicDefinitionDto def = TowerAndRelicCatalog.GetRelic(ids[i]);
+                names.Add(def != null ? def.Name : ids[i]);
+            }
+            return $"Di Vật ({names.Count}): {string.Join(", ", names)}";
         }
 
         private void BindListeners()
@@ -349,25 +523,38 @@ namespace Antigravity.UI
         {
             if (BattleSessionData.HasValidSetup())
             {
+                int restoredCount = 0;
                 for (int r = 0; r < BattleSessionData.Rows; r++)
                 {
                     for (int c = 0; c < BattleSessionData.Cols; c++)
                     {
-                        playerGrid[r, c] = BattleSessionData.PlayerGridStats[r, c];
+                        CharacterStats savedHero = BattleSessionData.PlayerGridStats[r, c];
+                        if (savedHero != null && IsHeroInAvailableRoster(savedHero))
+                        {
+                            playerGrid[r, c] = savedHero;
+                            restoredCount++;
+                        }
+                        else
+                        {
+                            playerGrid[r, c] = null;
+                        }
                     }
                 }
 
-                selectedTacticalCards.Clear();
-                foreach (CardData card in BattleSessionData.SelectedTacticalCards)
+                if (restoredCount > 0)
                 {
-                    if (card != null && !selectedTacticalCards.Contains(card))
+                    selectedTacticalCards.Clear();
+                    foreach (CardData card in BattleSessionData.SelectedTacticalCards)
                     {
-                        selectedTacticalCards.Add(card);
+                        if (card != null && !selectedTacticalCards.Contains(card))
+                        {
+                            selectedTacticalCards.Add(card);
+                        }
                     }
+                    TrimExcessTacticalCards();
+                    SetHint("Đã tải đội hình chuẩn bị. Kéo thả hoặc chạm để chỉnh sửa.");
+                    return;
                 }
-                TrimExcessTacticalCards();
-                SetHint("Đã tải đội hình chuẩn bị. Kéo thả hoặc chạm để chỉnh sửa.");
-                return;
             }
 
             // Mặc định xếp sẵn Paladin ở Tiền tuyến giữa (0,1) và Xạ thủ ở Hậu phương giữa (1,1) -> 6 AP
@@ -381,6 +568,21 @@ namespace Antigravity.UI
             if (sniper != null && sniper != paladin) playerGrid[1, 1] = sniper;
 
             SetHint("Đã xếp sẵn đội hình mẫu (6 AP). Kéo thả hoặc chạm để thay đổi đội hình tối đa 4 tướng.");
+        }
+
+        private bool IsHeroInAvailableRoster(CharacterStats hero)
+        {
+            if (hero == null) return false;
+            string key = !string.IsNullOrEmpty(hero.CharacterID) ? hero.CharacterID : hero.name;
+            for (int i = 0; i < AvailableHeroes.Count; i++)
+            {
+                CharacterStats h = AvailableHeroes[i];
+                if (h == null) continue;
+                if (h == hero) return true;
+                string hk = !string.IsNullOrEmpty(h.CharacterID) ? h.CharacterID : h.name;
+                if (string.Equals(hk, key, StringComparison.OrdinalIgnoreCase)) return true;
+            }
+            return false;
         }
 
         private CharacterStats FindHeroByKeyword(string keyword)
@@ -399,6 +601,8 @@ namespace Antigravity.UI
 
         public void SelectStage(int stageIndex)
         {
+            BattleSessionData.ResetTowerRun();
+            BattleSessionData.CurrentGameMode = GameModeKind.Campaign;
             currentStageIndex = Mathf.Clamp(stageIndex, 0, 1);
             BattleSessionData.CurrentStageId = currentStageIndex == 0 ? "STAGE_1" : "STAGE_4";
             currentEnemySpawns.Clear();
@@ -496,12 +700,13 @@ namespace Antigravity.UI
             MoveOrSwapGridSlots(fromRow, fromCol, toRow, toCol);
         }
 
-        private void OnRosterCardClicked(int index)
+        private void OnRosterCardClicked(int slotIndex)
         {
             if (WasJustDragged()) return;
-            if (index < 0 || index >= AvailableHeroes.Count) return;
+            int heroIndex = rosterPageOffset + slotIndex;
+            if (heroIndex < 0 || heroIndex >= AvailableHeroes.Count) return;
 
-            CharacterStats hero = AvailableHeroes[index];
+            CharacterStats hero = AvailableHeroes[heroIndex];
             if (hero == null) return;
 
             if (IsHeroDeployed(hero))
@@ -684,6 +889,10 @@ namespace Antigravity.UI
 
         private void OnBackToLobbyClicked()
         {
+            if (BattleSessionData.IsTowerRunActive)
+            {
+                BattleSessionData.ResetTowerRun();
+            }
             if (Application.CanStreamedLevelBeLoaded(MainMenuSceneName))
             {
                 SceneManager.LoadScene(MainMenuSceneName);
@@ -743,9 +952,12 @@ namespace Antigravity.UI
 
         private void RefreshStageUI()
         {
+            bool isTower = BattleSessionData.IsTowerRunActive && BattleSessionData.CurrentGameMode == GameModeKind.Tower;
+            if (Stage1Button != null) Stage1Button.gameObject.SetActive(!isTower);
+            if (Stage2Button != null) Stage2Button.gameObject.SetActive(!isTower);
             if (Stage1ButtonBackground != null) Stage1ButtonBackground.color = currentStageIndex == 0 ? stageActiveColor : stageInactiveColor;
             if (Stage2ButtonBackground != null) Stage2ButtonBackground.color = currentStageIndex == 1 ? stageActiveColor : stageInactiveColor;
-            if (EnvironmentNameText != null) EnvironmentNameText.text = $"Môi trường: {currentEnvName}";
+            if (EnvironmentNameText != null) EnvironmentNameText.text = isTower ? currentStageName : $"Môi trường: {currentEnvName}";
             if (EnvironmentDescText != null) EnvironmentDescText.text = currentEnvDesc;
             ApplyPrepBackdropTheme();
         }
@@ -825,9 +1037,24 @@ namespace Antigravity.UI
                     }
                 }
 
-                bool hasEnemy = foundSpawn.HasValue;
-                EnemyStats enemy = hasEnemy ? foundSpawn.Value.Stats : null;
-                bool isBoss = enemy != null && enemy.IsBoss;
+                bool isTower = BattleSessionData.IsTowerRunActive && BattleSessionData.CurrentGameMode == GameModeKind.Tower;
+                StageEnemySpawnDto towerDef = null;
+                if (isTower)
+                {
+                    for (int t = 0; t < currentTowerPreviewDefs.Count; t++)
+                    {
+                        if (currentTowerPreviewDefs[t].Row == slot.Row && currentTowerPreviewDefs[t].Col == slot.Column)
+                        {
+                            towerDef = currentTowerPreviewDefs[t];
+                            break;
+                        }
+                    }
+                }
+                EnemyDefinition towerEnemyMeta = towerDef != null ? GameCatalog.GetEnemy(towerDef.EnemyId) : null;
+
+                bool hasEnemy = foundSpawn.HasValue || towerEnemyMeta != null;
+                EnemyStats enemy = foundSpawn.HasValue ? foundSpawn.Value.Stats : null;
+                bool isBoss = towerEnemyMeta != null ? towerEnemyMeta.IsBoss : (enemy != null && enemy.IsBoss);
 
                 if (slot.Background != null)
                 {
@@ -842,7 +1069,15 @@ namespace Antigravity.UI
 
                 if (slot.PortraitImage != null)
                 {
-                    Sprite enemySprite = hasEnemy ? (enemy.Portrait != null ? enemy.Portrait : enemy.FullBody) : null;
+                    Sprite enemySprite = null;
+                    if (towerEnemyMeta != null)
+                    {
+                        enemySprite = AssetLookupBridge.ResolveUnitSprite(towerEnemyMeta.EnemyId, towerEnemyMeta.IsBoss);
+                    }
+                    if (enemySprite == null && enemy != null)
+                    {
+                        enemySprite = enemy.Portrait != null ? enemy.Portrait : enemy.FullBody;
+                    }
                     bool showPortrait = hasEnemy && enemySprite != null;
                     slot.PortraitImage.gameObject.SetActive(showPortrait);
                     if (showPortrait)
@@ -863,13 +1098,21 @@ namespace Antigravity.UI
 
                 if (slot.EnemyNameText != null)
                 {
-                    slot.EnemyNameText.text = hasEnemy ? enemy.EnemyName : "Trống";
+                    string displayEnemyName = towerEnemyMeta != null ? towerEnemyMeta.EnemyName : (enemy != null ? enemy.EnemyName : "Trống");
+                    slot.EnemyNameText.text = hasEnemy ? displayEnemyName : "Trống";
                     slot.EnemyNameText.color = hasEnemy ? Color.white : new Color(0.50f, 0.40f, 0.44f);
                 }
 
                 if (slot.StatsText != null)
                 {
-                    if (hasEnemy)
+                    if (towerEnemyMeta != null)
+                    {
+                        string hpText = towerEnemyMeta.MaxHealthBars > 1
+                            ? $"{towerEnemyMeta.BaseHP}×{towerEnemyMeta.MaxHealthBars}"
+                            : $"{towerEnemyMeta.BaseHP}";
+                        slot.StatsText.text = $"HP {hpText} | ATK {towerEnemyMeta.BaseATK} | DEF {towerEnemyMeta.BaseDEF}";
+                    }
+                    else if (hasEnemy && enemy != null)
                     {
                         string hpText = enemy.MaxHealthBars > 1
                             ? $"{enemy.BaseHP}×{enemy.MaxHealthBars}"
@@ -899,7 +1142,8 @@ namespace Antigravity.UI
                     slot.BossBadgeText.gameObject.SetActive(showBossBadge);
                     if (showBossBadge)
                     {
-                        slot.BossBadgeText.text = $"BOSS · {enemy.MaxHealthBars} PHASE";
+                        int bars = towerEnemyMeta != null ? towerEnemyMeta.MaxHealthBars : (enemy != null ? enemy.MaxHealthBars : 2);
+                        slot.BossBadgeText.text = $"BOSS · {bars} PHASE";
                     }
                 }
             }
@@ -907,15 +1151,24 @@ namespace Antigravity.UI
 
         private void RefreshRosterUI()
         {
+            int maxOffset = Mathf.Max(0, AvailableHeroes.Count - RosterItems.Count);
+            rosterPageOffset = Mathf.Clamp(rosterPageOffset, 0, maxOffset);
+
             for (int i = 0; i < RosterItems.Count; i++)
             {
                 RosterHeroItemUI item = RosterItems[i];
                 if (item == null) continue;
 
-                CharacterStats hero = i < AvailableHeroes.Count ? AvailableHeroes[i] : null;
+                int heroIndex = rosterPageOffset + i;
+                CharacterStats hero = heroIndex < AvailableHeroes.Count ? AvailableHeroes[heroIndex] : null;
                 bool hasData = hero != null;
                 bool isDeployed = hasData && IsHeroDeployed(hero);
                 bool isSelected = hasData && selectedRosterHero == hero;
+
+                if (item.CardButton != null)
+                {
+                    item.CardButton.interactable = hasData;
+                }
 
                 if (item.DragHandler != null)
                 {

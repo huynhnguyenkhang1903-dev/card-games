@@ -32,6 +32,8 @@ namespace Aurelia.UnityClient.Online
 
         private ClientWebSocket webSocket;
         private CancellationTokenSource cts;
+        private readonly SemaphoreSlim sendLock = new SemaphoreSlim(1, 1);
+        private bool isDisposed;
         private bool handshakeDone;
         private int nextInvocationId = 1;
         private readonly ConcurrentQueue<Action> mainThreadQueue = new ConcurrentQueue<Action>();
@@ -66,7 +68,13 @@ namespace Aurelia.UnityClient.Online
 
         private void OnDestroy()
         {
+            isDisposed = true;
             Disconnect();
+            try
+            {
+                sendLock.Dispose();
+            }
+            catch { }
             if (Instance == this) Instance = null;
         }
 
@@ -345,9 +353,47 @@ namespace Aurelia.UnityClient.Online
 
         private async Task SendRawAsync(string payload, CancellationToken token)
         {
-            if (webSocket == null || webSocket.State != WebSocketState.Open) return;
-            byte[] bytes = Encoding.UTF8.GetBytes(payload);
-            await webSocket.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, token);
+            if (isDisposed || webSocket == null || webSocket.State != WebSocketState.Open) return;
+            bool lockTaken = false;
+            try
+            {
+                await sendLock.WaitAsync(token);
+                lockTaken = true;
+                if (isDisposed || webSocket == null || webSocket.State != WebSocketState.Open) return;
+                byte[] bytes = Encoding.UTF8.GetBytes(payload);
+                await webSocket.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, token);
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+            catch (WebSocketException ex)
+            {
+                if (!token.IsCancellationRequested && !isDisposed)
+                {
+                    mainThreadQueue.Enqueue(() => OnConnectionStatusChanged?.Invoke("Lỗi gửi WebSocket: " + ex.Message));
+                }
+            }
+            catch (Exception ex)
+            {
+                if (!token.IsCancellationRequested && !isDisposed)
+                {
+                    mainThreadQueue.Enqueue(() => OnConnectionStatusChanged?.Invoke("Lỗi gửi dữ liệu PvP: " + ex.Message));
+                }
+            }
+            finally
+            {
+                if (lockTaken && !isDisposed)
+                {
+                    try
+                    {
+                        sendLock.Release();
+                    }
+                    catch (ObjectDisposedException) { }
+                }
+            }
         }
 
         private static string EscapeJson(string s)

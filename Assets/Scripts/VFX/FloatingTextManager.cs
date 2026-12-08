@@ -10,8 +10,9 @@ public class FloatingTextManager : MonoBehaviour
     public enum TextColorType
     {
         DamageHP,      // Đỏ = Mất HP
-        DamageShield,  // Xanh lơ = Mất Shield
+        DamageShield,  // Xanh lơ = Mất Shield / Nhận Shield
         HealHP,        // Xanh lá = Hồi HP
+        TrueDamage,    // Cam = Sát thương chuẩn / DoT
         StatusInfo     // Vàng = Trượt / Trạng thái / Buff
     }
 
@@ -89,14 +90,7 @@ public class FloatingTextManager : MonoBehaviour
 
     public void ShowText(string content, Vector3 worldPos, TextColorType colorType)
     {
-        Color targetColor = colorType switch
-        {
-            TextColorType.DamageHP => ColorDamageHP,
-            TextColorType.DamageShield => ColorDamageShield,
-            TextColorType.HealHP => ColorHealHP,
-            TextColorType.StatusInfo => ColorStatusInfo,
-            _ => Color.white
-        };
+        Color targetColor = ResolveTextColor(colorType);
 
         EnsurePoolSetup();
         if (TextPool == null || FloatingContainer == null)
@@ -107,6 +101,45 @@ public class FloatingTextManager : MonoBehaviour
 
         Vector3 spawnPos = Camera.main != null ? Camera.main.WorldToScreenPoint(worldPos) : worldPos;
         SpawnAnimatedText(content, spawnPos, targetColor, Vector2.zero, useAnchored: false);
+    }
+
+    public void ShowAtRect(RectTransform targetRect, string content, TextColorType colorType)
+    {
+        if (string.IsNullOrEmpty(content)) return;
+        Color targetColor = ResolveTextColor(colorType);
+
+        EnsurePoolSetup();
+        if (TextPool == null || FloatingContainer == null)
+        {
+            Debug.Log($"[FloatingText] '{content}' ({colorType})");
+            return;
+        }
+
+        if (targetRect != null)
+        {
+            Vector3 worldCenter = targetRect.TransformPoint(targetRect.rect.center);
+            Vector3 localInContainer = FloatingContainer.InverseTransformPoint(worldCenter);
+            Vector2 anchoredStart = new Vector2(
+                localInContainer.x + UnityEngine.Random.Range(-22f, 22f),
+                localInContainer.y + 12f);
+            SpawnAnimatedText(content, FloatingContainer.position, targetColor, anchoredStart, useAnchored: true);
+            return;
+        }
+
+        SpawnAnimatedText(content, FloatingContainer.position, targetColor, Vector2.zero, useAnchored: true);
+    }
+
+    public static Color ResolveTextColor(TextColorType colorType)
+    {
+        return colorType switch
+        {
+            TextColorType.DamageHP => ColorDamageHP,
+            TextColorType.DamageShield => ColorDamageShield,
+            TextColorType.HealHP => ColorHealHP,
+            TextColorType.TrueDamage => ColorTrueDamage,
+            TextColorType.StatusInfo => ColorStatusInfo,
+            _ => Color.white
+        };
     }
 
     public void ShowForUnit(BattleUnit unit, string content, Color color)

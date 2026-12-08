@@ -46,12 +46,20 @@ namespace Antigravity.UI
         private Sprite impactSparkSprite;
         private Sprite projectileSprite;
         private Sprite orbSprite;
+        private Sprite pillarBeamSprite;
+
+        private struct ActiveCellShake
+        {
+            public RectTransform Target;
+            public Vector2 OriginalPos;
+        }
 
         private readonly List<Texture2D> runtimeTextures = new List<Texture2D>();
         private readonly List<Sprite> runtimeSprites = new List<Sprite>();
         private readonly List<ActiveAttackAnim> activeAttackAnims = new List<ActiveAttackAnim>();
         private readonly List<Coroutine> standaloneVfxCoroutines = new List<Coroutine>();
         private readonly List<GameObject> standaloneVfxObjects = new List<GameObject>();
+        private readonly List<ActiveCellShake> activeCellShakes = new List<ActiveCellShake>();
 
         private RectTransform animationLayer;
         private ArenaAtmosphereController atmosphere;
@@ -76,6 +84,7 @@ namespace Antigravity.UI
             if (impactSparkSprite == null) impactSparkSprite = CreateImpactSparkSprite(96, 96);
             if (projectileSprite == null) projectileSprite = CreateProjectileBoltSprite(128, 40);
             if (orbSprite == null) orbSprite = CreateGlowingOrbSprite(96, 96);
+            if (pillarBeamSprite == null) pillarBeamSprite = CreateVerticalPillarSprite(96, 192);
         }
 
         public Sprite CreateArenaGradientSprite(bool isFireArena)
@@ -202,6 +211,449 @@ namespace Antigravity.UI
                 if (standaloneVfxObjects[i] != null) Destroy(standaloneVfxObjects[i]);
             }
             standaloneVfxObjects.Clear();
+
+            for (int i = 0; i < activeCellShakes.Count; i++)
+            {
+                if (activeCellShakes[i].Target != null)
+                {
+                    activeCellShakes[i].Target.anchoredPosition = activeCellShakes[i].OriginalPos;
+                }
+            }
+            activeCellShakes.Clear();
+        }
+
+        public void PlayCollisionImpactVfx(RectTransform cellRect)
+        {
+            EnsureAssets();
+            if (cellRect == null || animationLayer == null) return;
+
+            Vector2 centerLocal = WorldToLayerAnchoredPos(animationLayer, cellRect.TransformPoint(cellRect.rect.center));
+            RectTransform shakeTarget = ResolveSafeShakeTarget(cellRect);
+            standaloneVfxCoroutines.Add(StartCoroutine(PlayCollisionImpactCoroutine(centerLocal, shakeTarget)));
+        }
+
+        public void PlayTelegraphDetonationVfx(List<RectTransform> targetCellRects)
+        {
+            EnsureAssets();
+            if (targetCellRects == null || targetCellRects.Count == 0 || animationLayer == null) return;
+
+            List<Vector2> centers = new List<Vector2>(targetCellRects.Count);
+            for (int i = 0; i < targetCellRects.Count; i++)
+            {
+                RectTransform rt = targetCellRects[i];
+                if (rt == null) continue;
+                centers.Add(WorldToLayerAnchoredPos(animationLayer, rt.TransformPoint(rt.rect.center)));
+            }
+            if (centers.Count == 0) return;
+
+            standaloneVfxCoroutines.Add(StartCoroutine(PlayTelegraphDetonationCoroutine(centers)));
+        }
+
+        public void PlayElementalReactionVfx(RectTransform targetCellRect, bool isPoisonBurnExplosion)
+        {
+            EnsureAssets();
+            if (targetCellRect == null || animationLayer == null) return;
+
+            Vector2 centerLocal = WorldToLayerAnchoredPos(animationLayer, targetCellRect.TransformPoint(targetCellRect.rect.center));
+            if (isPoisonBurnExplosion)
+            {
+                standaloneVfxCoroutines.Add(StartCoroutine(PlayPoisonBurnReactionCoroutine(centerLocal)));
+            }
+            else
+            {
+                standaloneVfxCoroutines.Add(StartCoroutine(PlayRootNailReactionCoroutine(centerLocal)));
+            }
+        }
+
+        private static RectTransform ResolveSafeShakeTarget(RectTransform cellRect)
+        {
+            if (cellRect == null) return null;
+            if (cellRect.parent != null && cellRect.parent.GetComponent<LayoutGroup>() != null)
+            {
+                Transform visual = cellRect.Find("UnitVisualRoot");
+                if (visual is RectTransform visualRt) return visualRt;
+                return null;
+            }
+            return cellRect;
+        }
+
+        private Vector2 RegisterOrGetOriginalShakePos(RectTransform target)
+        {
+            for (int i = 0; i < activeCellShakes.Count; i++)
+            {
+                if (activeCellShakes[i].Target == target)
+                {
+                    return activeCellShakes[i].OriginalPos;
+                }
+            }
+            Vector2 orig = target.anchoredPosition;
+            activeCellShakes.Add(new ActiveCellShake { Target = target, OriginalPos = orig });
+            return orig;
+        }
+
+        private void ReleaseCellShake(RectTransform target, Vector2 originalPos)
+        {
+            if (target != null)
+            {
+                target.anchoredPosition = originalPos;
+            }
+            for (int i = activeCellShakes.Count - 1; i >= 0; i--)
+            {
+                if (activeCellShakes[i].Target == target)
+                {
+                    activeCellShakes.RemoveAt(i);
+                }
+            }
+        }
+
+        private IEnumerator PlayCollisionImpactCoroutine(Vector2 centerLocal, RectTransform shakeTarget)
+        {
+            RectTransform layer = animationLayer;
+            if (layer == null) yield break;
+
+            List<GameObject> spawned = new List<GameObject>(10);
+            Image outerRing = CreateLayerVfxImage("CollisionShockRing", layer, PedestalRingSprite, new Color(1.0f, 0.72f, 0.28f, 0.98f), centerLocal, new Vector2(180f, 96f));
+            Image coreFlash = CreateLayerVfxImage("CollisionCoreFlash", layer, impactSparkSprite, new Color(1.0f, 0.92f, 0.72f, 0.98f), centerLocal, new Vector2(158f, 158f));
+            spawned.Add(outerRing.gameObject);
+            spawned.Add(coreFlash.gameObject);
+            standaloneVfxObjects.Add(outerRing.gameObject);
+            standaloneVfxObjects.Add(coreFlash.gameObject);
+
+            const int sparkCount = 6;
+            List<Image> sparks = new List<Image>(sparkCount);
+            List<Vector2> dirs = new List<Vector2>(sparkCount);
+            for (int i = 0; i < sparkCount; i++)
+            {
+                float ang = (i / (float)sparkCount) * Mathf.PI * 2f + 0.35f;
+                Vector2 dir = new Vector2(Mathf.Cos(ang), Mathf.Sin(ang));
+                Color spCol = (i % 2 == 0) ? new Color(1.0f, 0.96f, 0.85f, 1f) : new Color(1.0f, 0.52f, 0.14f, 1f);
+                Image sp = CreateLayerVfxImage($"CollisionSpark_{i}", layer, orbSprite, spCol, centerLocal, new Vector2(22f, 22f));
+                sparks.Add(sp);
+                dirs.Add(dir);
+                spawned.Add(sp.gameObject);
+                standaloneVfxObjects.Add(sp.gameObject);
+            }
+
+            Vector2 origShakePos = Vector2.zero;
+            if (shakeTarget != null)
+            {
+                origShakePos = RegisterOrGetOriginalShakePos(shakeTarget);
+            }
+
+            atmosphere?.PlayScreenShake(9.5f, 0.22f);
+            atmosphere?.PlayImpactFlash(new Color(1.0f, 0.52f, 0.14f), 0.24f, 0.16f);
+
+            const float duration = 0.22f;
+            float elapsed = 0f;
+            while (elapsed < duration)
+            {
+                elapsed += Time.deltaTime;
+                float t = Mathf.Clamp01(elapsed / duration);
+                float inv = 1f - t;
+
+                if (outerRing != null)
+                {
+                    float ringScale = Mathf.Lerp(0.45f, 1.90f, t);
+                    outerRing.rectTransform.localScale = new Vector3(ringScale, ringScale, 1f);
+                    outerRing.color = new Color(1.0f, Mathf.Lerp(0.95f, 0.45f, t), Mathf.Lerp(0.75f, 0.12f, t), inv);
+                }
+                if (coreFlash != null)
+                {
+                    float flashScale = Mathf.Lerp(0.55f, 1.50f, t);
+                    coreFlash.rectTransform.localScale = new Vector3(flashScale, flashScale, 1f);
+                    coreFlash.color = new Color(1.0f, 0.92f, 0.72f, inv * 0.95f);
+                }
+                for (int i = 0; i < sparks.Count; i++)
+                {
+                    if (sparks[i] == null) continue;
+                    sparks[i].rectTransform.anchoredPosition = centerLocal + dirs[i] * (t * 112f);
+                    Color sc = sparks[i].color;
+                    sc.a = inv;
+                    sparks[i].color = sc;
+                }
+                if (shakeTarget != null)
+                {
+                    float sx = Mathf.Sin(t * Mathf.PI * 8f) * 15f * inv;
+                    float sy = Mathf.Cos(t * Mathf.PI * 6f) * 6f * inv;
+                    shakeTarget.anchoredPosition = origShakePos + new Vector2(sx, sy);
+                }
+                yield return null;
+            }
+
+            if (shakeTarget != null)
+            {
+                ReleaseCellShake(shakeTarget, origShakePos);
+            }
+            CleanupSpawnedStandaloneList(spawned);
+        }
+
+        private IEnumerator PlayTelegraphDetonationCoroutine(List<Vector2> centers)
+        {
+            RectTransform layer = animationLayer;
+            if (layer == null) yield break;
+
+            List<GameObject> spawned = new List<GameObject>(centers.Count * 9);
+            List<Image> pillars = new List<Image>(centers.Count);
+            List<Image> cores = new List<Image>(centers.Count);
+            List<Image> rings = new List<Image>(centers.Count);
+            List<Image> embers = new List<Image>(centers.Count * 6);
+            List<Vector2> emberOrigins = new List<Vector2>(centers.Count * 6);
+            List<Vector2> emberDirs = new List<Vector2>(centers.Count * 6);
+
+            for (int c = 0; c < centers.Count; c++)
+            {
+                Vector2 pt = centers[c];
+                Image pillar = CreateLayerVfxImage($"DetonatePillar_{c}", layer, pillarBeamSprite, new Color(1.0f, 0.24f, 0.08f, 0.96f), pt + new Vector2(0f, 52f), new Vector2(146f, 250f));
+                Image core = CreateLayerVfxImage($"DetonateCore_{c}", layer, impactSparkSprite, new Color(1.0f, 0.68f, 0.18f, 0.98f), pt, new Vector2(186f, 186f));
+                Image ring = CreateLayerVfxImage($"DetonateRing_{c}", layer, PedestalRingSprite, new Color(1.0f, 0.18f, 0.06f, 0.94f), pt, new Vector2(182f, 92f));
+
+                pillars.Add(pillar);
+                cores.Add(core);
+                rings.Add(ring);
+                spawned.Add(pillar.gameObject);
+                spawned.Add(core.gameObject);
+                spawned.Add(ring.gameObject);
+                standaloneVfxObjects.Add(pillar.gameObject);
+                standaloneVfxObjects.Add(core.gameObject);
+                standaloneVfxObjects.Add(ring.gameObject);
+
+                for (int e = 0; e < 6; e++)
+                {
+                    float ang = (e / 6f) * Mathf.PI * 2f + c * 0.4f;
+                    Vector2 dir = new Vector2(Mathf.Cos(ang), Mathf.Sin(ang) * 0.85f + 0.35f);
+                    Image emb = CreateLayerVfxImage($"DetonateEmber_{c}_{e}", layer, orbSprite, new Color(1.0f, 0.56f, 0.14f, 1f), pt, new Vector2(20f, 20f));
+                    embers.Add(emb);
+                    emberOrigins.Add(pt);
+                    emberDirs.Add(dir);
+                    spawned.Add(emb.gameObject);
+                    standaloneVfxObjects.Add(emb.gameObject);
+                }
+            }
+
+            atmosphere?.PlayScreenShake(13f, 0.28f);
+            atmosphere?.PlayImpactFlash(new Color(1.0f, 0.20f, 0.06f), 0.36f, 0.24f);
+
+            const float duration = 0.30f;
+            float elapsed = 0f;
+            while (elapsed < duration)
+            {
+                elapsed += Time.deltaTime;
+                float t = Mathf.Clamp01(elapsed / duration);
+                float inv = 1f - t;
+
+                for (int i = 0; i < pillars.Count; i++)
+                {
+                    if (pillars[i] != null)
+                    {
+                        float sx = Mathf.Lerp(1.25f, 0.35f, t);
+                        float sy = Mathf.Lerp(0.45f, 1.35f, Mathf.Min(1f, t * 2.2f));
+                        pillars[i].rectTransform.localScale = new Vector3(sx, sy, 1f);
+                        pillars[i].color = new Color(1.0f, Mathf.Lerp(0.65f, 0.16f, t), 0.08f, inv);
+                    }
+                    if (cores[i] != null)
+                    {
+                        float sc = Mathf.Lerp(0.50f, 1.72f, t);
+                        cores[i].rectTransform.localScale = new Vector3(sc, sc, 1f);
+                        cores[i].color = new Color(1.0f, 0.68f, 0.18f, inv);
+                    }
+                    if (rings[i] != null)
+                    {
+                        float rsc = Mathf.Lerp(0.45f, 1.95f, t);
+                        rings[i].rectTransform.localScale = new Vector3(rsc, rsc, 1f);
+                        rings[i].color = new Color(1.0f, 0.20f, 0.06f, inv * 0.90f);
+                    }
+                }
+
+                for (int e = 0; e < embers.Count; e++)
+                {
+                    if (embers[e] == null) continue;
+                    embers[e].rectTransform.anchoredPosition = emberOrigins[e] + emberDirs[e] * (t * 135f);
+                    Color ec = embers[e].color;
+                    ec.a = inv;
+                    embers[e].color = ec;
+                }
+                yield return null;
+            }
+
+            CleanupSpawnedStandaloneList(spawned);
+        }
+
+        private IEnumerator PlayPoisonBurnReactionCoroutine(Vector2 centerLocal)
+        {
+            RectTransform layer = animationLayer;
+            if (layer == null) yield break;
+
+            List<GameObject> spawned = new List<GameObject>(14);
+            Image outerToxicCloud = CreateLayerVfxImage("PoisonGasOuter", layer, orbSprite, new Color(0.24f, 0.94f, 0.36f, 0.85f), centerLocal, new Vector2(175f, 175f));
+            Image toxicRing = CreateLayerVfxImage("PoisonGasRing", layer, PedestalRingSprite, new Color(0.32f, 0.98f, 0.42f, 0.95f), centerLocal, new Vector2(190f, 110f));
+            Image innerFireBlast = CreateLayerVfxImage("PoisonFireInner", layer, impactSparkSprite, new Color(1.0f, 0.46f, 0.08f, 0.98f), centerLocal, new Vector2(168f, 168f));
+            spawned.Add(outerToxicCloud.gameObject);
+            spawned.Add(toxicRing.gameObject);
+            spawned.Add(innerFireBlast.gameObject);
+            standaloneVfxObjects.Add(outerToxicCloud.gameObject);
+            standaloneVfxObjects.Add(toxicRing.gameObject);
+            standaloneVfxObjects.Add(innerFireBlast.gameObject);
+
+            const int sparkCount = 10;
+            List<Image> sparks = new List<Image>(sparkCount);
+            List<Vector2> dirs = new List<Vector2>(sparkCount);
+            for (int i = 0; i < sparkCount; i++)
+            {
+                float ang = (i / (float)sparkCount) * Mathf.PI * 2f + 0.18f;
+                Vector2 dir = new Vector2(Mathf.Cos(ang), Mathf.Sin(ang));
+                Color col = (i % 2 == 0) ? new Color(0.30f, 0.98f, 0.38f, 1f) : new Color(1.0f, 0.48f, 0.10f, 1f);
+                Image sp = CreateLayerVfxImage($"ReactionSpark_{i}", layer, orbSprite, col, centerLocal, new Vector2(20f, 20f));
+                sparks.Add(sp);
+                dirs.Add(dir);
+                spawned.Add(sp.gameObject);
+                standaloneVfxObjects.Add(sp.gameObject);
+            }
+
+            atmosphere?.PlayScreenShake(10f, 0.24f);
+            atmosphere?.PlayImpactFlash(new Color(0.45f, 0.92f, 0.20f), 0.24f, 0.20f);
+
+            const float duration = 0.32f;
+            float elapsed = 0f;
+            while (elapsed < duration)
+            {
+                elapsed += Time.deltaTime;
+                float t = Mathf.Clamp01(elapsed / duration);
+                float inv = 1f - t;
+
+                if (outerToxicCloud != null)
+                {
+                    float sc = Mathf.Lerp(0.42f, 1.95f, t);
+                    outerToxicCloud.rectTransform.localScale = new Vector3(sc, sc, 1f);
+                    outerToxicCloud.color = new Color(0.24f, 0.94f, 0.36f, inv * 0.80f);
+                }
+                if (toxicRing != null)
+                {
+                    float sc = Mathf.Lerp(0.45f, 2.05f, t);
+                    toxicRing.rectTransform.localScale = new Vector3(sc, sc, 1f);
+                    toxicRing.color = new Color(0.32f, 0.98f, 0.42f, inv * 0.92f);
+                }
+                if (innerFireBlast != null)
+                {
+                    float sc = Mathf.Lerp(0.48f, 1.68f, t);
+                    innerFireBlast.rectTransform.localScale = new Vector3(sc, sc, 1f);
+                    innerFireBlast.rectTransform.localRotation = Quaternion.Euler(0f, 0f, t * 45f);
+                    innerFireBlast.color = new Color(1.0f, Mathf.Lerp(0.75f, 0.32f, t), 0.08f, inv);
+                }
+                for (int i = 0; i < sparks.Count; i++)
+                {
+                    if (sparks[i] == null) continue;
+                    sparks[i].rectTransform.anchoredPosition = centerLocal + dirs[i] * (t * 140f);
+                    Color sc = sparks[i].color;
+                    sc.a = inv;
+                    sparks[i].color = sc;
+                }
+                yield return null;
+            }
+
+            CleanupSpawnedStandaloneList(spawned);
+        }
+
+        private IEnumerator PlayRootNailReactionCoroutine(Vector2 centerLocal)
+        {
+            RectTransform layer = animationLayer;
+            if (layer == null) yield break;
+
+            List<GameObject> spawned = new List<GameObject>(8);
+            Image beamA = CreateLayerVfxImage("NailBeamCyan", layer, projectileSprite, new Color(0.22f, 0.96f, 1.0f, 1f), centerLocal, new Vector2(195f, 36f));
+            beamA.rectTransform.localRotation = Quaternion.Euler(0f, 0f, 36f);
+            Image beamB = CreateLayerVfxImage("NailBeamGold", layer, projectileSprite, new Color(1.0f, 0.88f, 0.28f, 1f), centerLocal, new Vector2(195f, 32f));
+            beamB.rectTransform.localRotation = Quaternion.Euler(0f, 0f, -36f);
+            Image starFlash = CreateLayerVfxImage("NailCenterStar", layer, impactSparkSprite, new Color(0.80f, 0.98f, 1.0f, 1f), centerLocal, new Vector2(150f, 150f));
+            Image pinRing = CreateLayerVfxImage("NailPinRing", layer, PedestalRingSprite, new Color(1.0f, 0.88f, 0.30f, 0.95f), centerLocal, new Vector2(150f, 80f));
+
+            spawned.Add(beamA.gameObject);
+            spawned.Add(beamB.gameObject);
+            spawned.Add(starFlash.gameObject);
+            spawned.Add(pinRing.gameObject);
+            standaloneVfxObjects.Add(beamA.gameObject);
+            standaloneVfxObjects.Add(beamB.gameObject);
+            standaloneVfxObjects.Add(starFlash.gameObject);
+            standaloneVfxObjects.Add(pinRing.gameObject);
+
+            Vector2[] diagDirs =
+            {
+                new Vector2(0.81f, 0.59f),
+                new Vector2(-0.81f, -0.59f),
+                new Vector2(0.81f, -0.59f),
+                new Vector2(-0.81f, 0.59f)
+            };
+            List<Image> needles = new List<Image>(4);
+            for (int i = 0; i < diagDirs.Length; i++)
+            {
+                Color col = (i % 2 == 0) ? new Color(0.32f, 0.98f, 1.0f, 1f) : new Color(1.0f, 0.90f, 0.32f, 1f);
+                Image nd = CreateLayerVfxImage($"NailSpark_{i}", layer, orbSprite, col, centerLocal, new Vector2(18f, 18f));
+                needles.Add(nd);
+                spawned.Add(nd.gameObject);
+                standaloneVfxObjects.Add(nd.gameObject);
+            }
+
+            atmosphere?.PlayScreenShake(8f, 0.18f);
+            atmosphere?.PlayImpactFlash(new Color(0.32f, 0.92f, 1.0f), 0.22f, 0.16f);
+
+            const float duration = 0.26f;
+            float elapsed = 0f;
+            while (elapsed < duration)
+            {
+                elapsed += Time.deltaTime;
+                float t = Mathf.Clamp01(elapsed / duration);
+                float inv = 1f - t;
+                float lenScale = Mathf.Lerp(0.45f, 1.75f, t);
+                float thinScale = Mathf.Lerp(1.20f, 0.28f, t);
+
+                if (beamA != null)
+                {
+                    beamA.rectTransform.localScale = new Vector3(lenScale, thinScale, 1f);
+                    beamA.color = new Color(0.22f, 0.96f, 1.0f, inv);
+                }
+                if (beamB != null)
+                {
+                    beamB.rectTransform.localScale = new Vector3(lenScale, thinScale, 1f);
+                    beamB.color = new Color(1.0f, 0.88f, 0.28f, inv);
+                }
+                if (starFlash != null)
+                {
+                    float sc = Mathf.Lerp(0.55f, 1.48f, t);
+                    starFlash.rectTransform.localScale = new Vector3(sc, sc, 1f);
+                    starFlash.color = new Color(0.80f, 0.98f, 1.0f, inv);
+                }
+                if (pinRing != null)
+                {
+                    float rsc = Mathf.Lerp(1.35f, 0.55f, t);
+                    pinRing.rectTransform.localScale = new Vector3(rsc, rsc, 1f);
+                    pinRing.color = new Color(1.0f, 0.88f, 0.30f, inv);
+                }
+                for (int i = 0; i < needles.Count; i++)
+                {
+                    if (needles[i] == null) continue;
+                    needles[i].rectTransform.anchoredPosition = centerLocal + diagDirs[i] * (t * 126f);
+                    Color nc = needles[i].color;
+                    nc.a = inv;
+                    needles[i].color = nc;
+                }
+                yield return null;
+            }
+
+            CleanupSpawnedStandaloneList(spawned);
+        }
+
+        private void CleanupSpawnedStandaloneList(List<GameObject> spawned)
+        {
+            if (spawned == null) return;
+            for (int i = 0; i < spawned.Count; i++)
+            {
+                GameObject go = spawned[i];
+                if (go != null)
+                {
+                    standaloneVfxObjects.Remove(go);
+                    Destroy(go);
+                }
+            }
+            spawned.Clear();
         }
 
         public void PlaySupportAura(TacticalCombatUI.CombatCellSlot cell, Color pulseColor)
@@ -231,7 +683,14 @@ namespace Antigravity.UI
             cell.HitReactionCoroutine = StartCoroutine(PlayHitReactionCoroutine(cell, baseBgResolver, basePortraitResolver));
         }
 
-        public void PlayMeleeAttack(string attackerUnitId, TacticalCombatUI.CombatCellSlot attackerCell, TacticalCombatUI.CombatCellSlot targetCell, Color slashColor, bool doubleSlash, bool isHeavySlam)
+        public void PlayMeleeAttack(
+            string attackerUnitId,
+            TacticalCombatUI.CombatCellSlot attackerCell,
+            TacticalCombatUI.CombatCellSlot targetCell,
+            Color slashColor,
+            bool doubleSlash,
+            bool isHeavySlam,
+            List<TacticalCombatUI.CombatCellSlot> secondaryCells = null)
         {
             EnsureAssets();
             if (attackerCell == null || targetCell == null || animationLayer == null) return;
@@ -245,10 +704,16 @@ namespace Antigravity.UI
 
             ActiveAttackAnim anim = CaptureAnim(attackerUnitId, attackerCell, standRt);
             activeAttackAnims.Add(anim);
-            anim.Coroutine = StartCoroutine(PlayMeleeSlashCoroutine(anim, targetCell, slashColor, doubleSlash, isHeavySlam));
+            anim.Coroutine = StartCoroutine(PlayMeleeSlashCoroutine(anim, targetCell, secondaryCells, slashColor, doubleSlash, isHeavySlam));
         }
 
-        public void PlayRangedProjectile(string attackerUnitId, TacticalCombatUI.CombatCellSlot attackerCell, TacticalCombatUI.CombatCellSlot targetCell, Color projColor, bool useEnergyArrow)
+        public void PlayRangedProjectile(
+            string attackerUnitId,
+            TacticalCombatUI.CombatCellSlot attackerCell,
+            TacticalCombatUI.CombatCellSlot targetCell,
+            Color projColor,
+            bool useEnergyArrow,
+            List<TacticalCombatUI.CombatCellSlot> extraTargetCells = null)
         {
             EnsureAssets();
             if (attackerCell == null || targetCell == null || animationLayer == null) return;
@@ -262,7 +727,28 @@ namespace Antigravity.UI
 
             ActiveAttackAnim anim = CaptureAnim(attackerUnitId, attackerCell, standRt);
             activeAttackAnims.Add(anim);
-            anim.Coroutine = StartCoroutine(PlayRangedCoroutine(anim, targetCell, projColor, useEnergyArrow));
+            anim.Coroutine = StartCoroutine(PlayRangedCoroutine(anim, targetCell, extraTargetCells, projColor, useEnergyArrow));
+        }
+
+        public void PlayMageMeteor(
+            string attackerUnitId,
+            TacticalCombatUI.CombatCellSlot attackerCell,
+            List<TacticalCombatUI.CombatCellSlot> targetCells,
+            Color meteorColor)
+        {
+            EnsureAssets();
+            if (attackerCell == null || targetCells == null || targetCells.Count == 0 || animationLayer == null) return;
+            RectTransform standRt = attackerCell.StandRectTransform != null
+                ? attackerCell.StandRectTransform
+                : (attackerCell.PortraitImage != null ? attackerCell.PortraitImage.rectTransform : null);
+            if (standRt == null) return;
+
+            CleanupActiveAttackForUnit(attackerUnitId);
+            CleanupActiveAttackForCell(attackerCell);
+
+            ActiveAttackAnim anim = CaptureAnim(attackerUnitId, attackerCell, standRt);
+            activeAttackAnims.Add(anim);
+            anim.Coroutine = StartCoroutine(PlayMageMeteorCoroutine(anim, targetCells, meteorColor));
         }
 
         public void ResetCellMotionAndFlash(TacticalCombatUI.CombatCellSlot cell, Color baseBgColor)
@@ -333,7 +819,13 @@ namespace Antigravity.UI
             }
         }
 
-        private IEnumerator PlayMeleeSlashCoroutine(ActiveAttackAnim anim, TacticalCombatUI.CombatCellSlot targetCell, Color slashColor, bool doubleSlash, bool isHeavySlam)
+        private IEnumerator PlayMeleeSlashCoroutine(
+            ActiveAttackAnim anim,
+            TacticalCombatUI.CombatCellSlot targetCell,
+            List<TacticalCombatUI.CombatCellSlot> secondaryCells,
+            Color slashColor,
+            bool doubleSlash,
+            bool isHeavySlam)
         {
             RectTransform standRt = anim.StandRt;
             RectTransform layer = animationLayer;
@@ -390,6 +882,23 @@ namespace Antigravity.UI
             Image shockRing = CreateLayerVfxImage("ImpactShockRing", layer, PedestalRingSprite, new Color(slashColor.r, slashColor.g, slashColor.b, 0.85f), targetTorsoLocal, new Vector2(140f, 70f));
             anim.SpawnedVfxObjects.Add(shockRing.gameObject);
 
+            // Secondary AoE / Blast target impact sparks
+            List<Image> extraSparks = new List<Image>();
+            if (secondaryCells != null)
+            {
+                for (int i = 0; i < secondaryCells.Count; i++)
+                {
+                    TacticalCombatUI.CombatCellSlot sc = secondaryCells[i];
+                    if (sc == null || sc == targetCell) continue;
+                    RectTransform scRt = sc.PortraitImage != null ? sc.PortraitImage.rectTransform : sc.CellButton.GetComponent<RectTransform>();
+                    if (scRt == null) continue;
+                    Vector2 scLocal = WorldToLayerAnchoredPos(layer, scRt.TransformPoint(scRt.rect.center));
+                    Image exSpark = CreateLayerVfxImage("BlastWave", layer, impactSparkSprite, slashColor, scLocal, new Vector2(124f, 124f));
+                    anim.SpawnedVfxObjects.Add(exSpark.gameObject);
+                    extraSparks.Add(exSpark);
+                }
+            }
+
             // Radial flying sparks
             const int sparkCount = 6;
             List<Image> flyingSparks = new List<Image>(sparkCount);
@@ -404,7 +913,7 @@ namespace Antigravity.UI
                 sparkDirs.Add(sDir);
             }
 
-            if (isHeavySlam || doubleSlash)
+            if (isHeavySlam || doubleSlash || extraSparks.Count > 0)
             {
                 atmosphere?.PlayScreenShake(isHeavySlam ? 11f : 6.5f, isHeavySlam ? 0.22f : 0.14f);
                 if (isHeavySlam) atmosphere?.PlayImpactFlash(slashColor, 0.22f, 0.18f);
@@ -428,6 +937,13 @@ namespace Antigravity.UI
                 spark.color = c;
                 shockRing.rectTransform.localScale = Vector3.one * Mathf.Lerp(0.45f, 1.65f, t);
                 shockRing.color = new Color(slashColor.r, slashColor.g, slashColor.b, (1f - t) * 0.75f);
+
+                for (int i = 0; i < extraSparks.Count; i++)
+                {
+                    if (extraSparks[i] == null) continue;
+                    extraSparks[i].rectTransform.localScale = Vector3.one * Mathf.Lerp(0.45f, 1.35f, t);
+                    extraSparks[i].color = new Color(slashColor.r, slashColor.g, slashColor.b, (1f - t) * 0.90f);
+                }
 
                 for (int s = 0; s < flyingSparks.Count; s++)
                 {
@@ -457,7 +973,12 @@ namespace Antigravity.UI
             RestoreAnim(anim);
         }
 
-        private IEnumerator PlayRangedCoroutine(ActiveAttackAnim anim, TacticalCombatUI.CombatCellSlot targetCell, Color projColor, bool useEnergyArrow)
+        private IEnumerator PlayRangedCoroutine(
+            ActiveAttackAnim anim,
+            TacticalCombatUI.CombatCellSlot targetCell,
+            List<TacticalCombatUI.CombatCellSlot> extraTargetCells,
+            Color projColor,
+            bool useEnergyArrow)
         {
             RectTransform standRt = anim.StandRt;
             RectTransform layer = animationLayer;
@@ -470,7 +991,31 @@ namespace Antigravity.UI
 
             Vector2 originLocal = WorldToLayerAnchoredPos(layer, standRt.TransformPoint(standRt.rect.center));
             RectTransform targetRefRt = targetCell.PortraitImage != null ? targetCell.PortraitImage.rectTransform : targetCell.CellButton.GetComponent<RectTransform>();
-            Vector2 destLocal = WorldToLayerAnchoredPos(layer, targetRefRt.TransformPoint(targetRefRt.rect.center));
+            Vector2 primaryLocal = WorldToLayerAnchoredPos(layer, targetRefRt.TransformPoint(targetRefRt.rect.center));
+
+            List<Vector2> impactPoints = new List<Vector2> { primaryLocal };
+            Vector2 destLocal = primaryLocal;
+            float maxDistSq = (primaryLocal - originLocal).sqrMagnitude;
+
+            if (extraTargetCells != null)
+            {
+                for (int i = 0; i < extraTargetCells.Count; i++)
+                {
+                    TacticalCombatUI.CombatCellSlot ec = extraTargetCells[i];
+                    if (ec == null || ec == targetCell) continue;
+                    RectTransform ecRt = ec.PortraitImage != null ? ec.PortraitImage.rectTransform : ec.CellButton.GetComponent<RectTransform>();
+                    if (ecRt == null) continue;
+                    Vector2 pt = WorldToLayerAnchoredPos(layer, ecRt.TransformPoint(ecRt.rect.center));
+                    impactPoints.Add(pt);
+                    float dSq = (pt - originLocal).sqrMagnitude;
+                    if (dSq > maxDistSq)
+                    {
+                        maxDistSq = dSq;
+                        destLocal = pt;
+                    }
+                }
+            }
+
             Vector2 delta = destLocal - originLocal;
             float angleDeg = Mathf.Atan2(delta.y, delta.x) * Mathf.Rad2Deg;
 
@@ -501,15 +1046,22 @@ namespace Antigravity.UI
             Destroy(trailB.gameObject);
             anim.SpawnedVfxObjects.Clear();
 
-            if (!useEnergyArrow)
+            if (!useEnergyArrow || impactPoints.Count > 1)
             {
                 atmosphere?.PlayScreenShake(6f, 0.15f);
             }
 
-            Image burst = CreateLayerVfxImage("RangedBurst", layer, impactSparkSprite, Color.Lerp(projColor, Color.white, 0.4f), destLocal, new Vector2(140f, 140f));
-            Image burstRing = CreateLayerVfxImage("RangedRing", layer, PedestalRingSprite, new Color(projColor.r, projColor.g, projColor.b, 0.8f), destLocal, new Vector2(130f, 65f));
-            anim.SpawnedVfxObjects.Add(burst.gameObject);
-            anim.SpawnedVfxObjects.Add(burstRing.gameObject);
+            List<Image> bursts = new List<Image>(impactPoints.Count);
+            List<Image> rings = new List<Image>(impactPoints.Count);
+            for (int i = 0; i < impactPoints.Count; i++)
+            {
+                Image burst = CreateLayerVfxImage("RangedBurst", layer, impactSparkSprite, Color.Lerp(projColor, Color.white, 0.4f), impactPoints[i], new Vector2(140f, 140f));
+                Image burstRing = CreateLayerVfxImage("RangedRing", layer, PedestalRingSprite, new Color(projColor.r, projColor.g, projColor.b, 0.8f), impactPoints[i], new Vector2(130f, 65f));
+                anim.SpawnedVfxObjects.Add(burst.gameObject);
+                anim.SpawnedVfxObjects.Add(burstRing.gameObject);
+                bursts.Add(burst);
+                rings.Add(burstRing);
+            }
 
             const float burstDur = 0.17f;
             elapsed = 0f;
@@ -517,11 +1069,136 @@ namespace Antigravity.UI
             {
                 elapsed += Time.deltaTime;
                 float t = Mathf.Clamp01(elapsed / burstDur);
-                burst.rectTransform.localScale = Vector3.one * Mathf.Lerp(0.45f, 1.45f, t);
-                burstRing.rectTransform.localScale = Vector3.one * Mathf.Lerp(0.45f, 1.60f, t);
                 Color c = projColor; c.a = 1f - t;
-                burst.color = c;
-                burstRing.color = new Color(projColor.r, projColor.g, projColor.b, (1f - t) * 0.7f);
+                Color rc = new Color(projColor.r, projColor.g, projColor.b, (1f - t) * 0.7f);
+                for (int i = 0; i < bursts.Count; i++)
+                {
+                    bursts[i].rectTransform.localScale = Vector3.one * Mathf.Lerp(0.45f, 1.45f, t);
+                    bursts[i].color = c;
+                    rings[i].rectTransform.localScale = Vector3.one * Mathf.Lerp(0.45f, 1.60f, t);
+                    rings[i].color = rc;
+                }
+                yield return null;
+            }
+
+            activeAttackAnims.Remove(anim);
+            RestoreAnim(anim);
+        }
+
+        private IEnumerator PlayMageMeteorCoroutine(
+            ActiveAttackAnim anim,
+            List<TacticalCombatUI.CombatCellSlot> targetCells,
+            Color meteorColor)
+        {
+            RectTransform layer = animationLayer;
+            if (layer == null || targetCells == null || targetCells.Count == 0)
+            {
+                activeAttackAnims.Remove(anim);
+                RestoreAnim(anim);
+                yield break;
+            }
+
+            List<Vector2> targetLocals = new List<Vector2>(targetCells.Count);
+            List<Image> meteors = new List<Image>(targetCells.Count);
+            List<Image> tails = new List<Image>(targetCells.Count);
+
+            for (int i = 0; i < targetCells.Count; i++)
+            {
+                TacticalCombatUI.CombatCellSlot cell = targetCells[i];
+                if (cell == null) continue;
+                RectTransform cellRefRt = cell.PortraitImage != null ? cell.PortraitImage.rectTransform : cell.CellButton.GetComponent<RectTransform>();
+                if (cellRefRt == null) continue;
+
+                Vector2 dst = WorldToLayerAnchoredPos(layer, cellRefRt.TransformPoint(cellRefRt.rect.center));
+                Vector2 src = dst + new Vector2(-135f, 250f);
+                targetLocals.Add(dst);
+
+                Image tail = CreateLayerVfxImage("MeteorTail", layer, orbSprite, new Color(meteorColor.r, meteorColor.g, meteorColor.b, 0.55f), src, new Vector2(46f, 46f));
+                Image meteor = CreateLayerVfxImage("MeteorOrb", layer, orbSprite, Color.Lerp(meteorColor, Color.yellow, 0.25f), src, new Vector2(70f, 70f));
+                anim.SpawnedVfxObjects.Add(tail.gameObject);
+                anim.SpawnedVfxObjects.Add(meteor.gameObject);
+                tails.Add(tail);
+                meteors.Add(meteor);
+            }
+
+            if (meteors.Count == 0)
+            {
+                activeAttackAnims.Remove(anim);
+                RestoreAnim(anim);
+                yield break;
+            }
+
+            Vector2 originPos = anim.OriginalAnchoredPos;
+            const float dropDur = 0.22f;
+            float elapsed = 0f;
+            while (elapsed < dropDur)
+            {
+                elapsed += Time.deltaTime;
+                float t = Mathf.Clamp01(elapsed / dropDur);
+                float lift = Mathf.Sin(t * Mathf.PI) * 10f;
+                if (anim.StandRt != null) anim.StandRt.anchoredPosition = originPos + new Vector2(0f, lift);
+
+                float accel = t * t;
+                float tailAccel = Mathf.Max(0f, t - 0.14f);
+                tailAccel *= tailAccel;
+                for (int i = 0; i < meteors.Count; i++)
+                {
+                    Vector2 dst = targetLocals[i];
+                    Vector2 src = dst + new Vector2(-135f, 250f);
+                    if (meteors[i] != null) meteors[i].rectTransform.anchoredPosition = Vector2.Lerp(src, dst, accel);
+                    if (tails[i] != null) tails[i].rectTransform.anchoredPosition = Vector2.Lerp(src, dst, tailAccel);
+                }
+                yield return null;
+            }
+
+            if (anim.StandRt != null) anim.StandRt.anchoredPosition = originPos;
+
+            for (int i = anim.SpawnedVfxObjects.Count - 1; i >= 0; i--)
+            {
+                if (anim.SpawnedVfxObjects[i] != null) Destroy(anim.SpawnedVfxObjects[i]);
+            }
+            anim.SpawnedVfxObjects.Clear();
+
+            atmosphere?.PlayScreenShake(9f, 0.22f);
+            atmosphere?.PlayImpactFlash(meteorColor, 0.24f, 0.20f);
+
+            List<Image> blasts = new List<Image>(targetLocals.Count);
+            List<Image> rings = new List<Image>(targetLocals.Count);
+            for (int i = 0; i < targetLocals.Count; i++)
+            {
+                Image b = CreateLayerVfxImage("MeteorBlast", layer, impactSparkSprite, Color.Lerp(meteorColor, Color.yellow, 0.3f), targetLocals[i], new Vector2(142f, 142f));
+                Image r = CreateLayerVfxImage("MeteorShockRing", layer, PedestalRingSprite, new Color(meteorColor.r, meteorColor.g, meteorColor.b, 0.85f), targetLocals[i], new Vector2(145f, 70f));
+                anim.SpawnedVfxObjects.Add(b.gameObject);
+                anim.SpawnedVfxObjects.Add(r.gameObject);
+                blasts.Add(b);
+                rings.Add(r);
+            }
+
+            const float blastDur = 0.18f;
+            elapsed = 0f;
+            while (elapsed < blastDur)
+            {
+                elapsed += Time.deltaTime;
+                float t = Mathf.Clamp01(elapsed / blastDur);
+                float sc = Mathf.Lerp(0.45f, 1.48f, t);
+                float ringSc = Mathf.Lerp(0.50f, 1.65f, t);
+                for (int i = 0; i < blasts.Count; i++)
+                {
+                    if (blasts[i] != null)
+                    {
+                        blasts[i].rectTransform.localScale = new Vector3(sc, sc, 1f);
+                        Color c = blasts[i].color;
+                        c.a = 1f - t;
+                        blasts[i].color = c;
+                    }
+                    if (rings[i] != null)
+                    {
+                        rings[i].rectTransform.localScale = new Vector3(ringSc, ringSc, 1f);
+                        Color rc = rings[i].color;
+                        rc.a = (1f - t) * 0.78f;
+                        rings[i].color = rc;
+                    }
+                }
                 yield return null;
             }
 
@@ -778,6 +1455,31 @@ namespace Antigravity.UI
                     float nx = (x - halfW) / halfW;
                     float d = Mathf.Sqrt(nx * nx + ny * ny);
                     pixels[y * width + x] = new Color(1f, 1f, 1f, Mathf.Pow(Mathf.Clamp01(1f - d), 1.35f));
+                }
+            }
+            tex.SetPixels(pixels);
+            tex.Apply();
+            return RegisterRuntimeSprite(tex);
+        }
+
+        private Sprite CreateVerticalPillarSprite(int width, int height)
+        {
+            Texture2D tex = new Texture2D(width, height, TextureFormat.RGBA32, false);
+            tex.wrapMode = TextureWrapMode.Clamp;
+            Color[] pixels = new Color[width * height];
+            float halfW = (width - 1) * 0.5f;
+            for (int y = 0; y < height; y++)
+            {
+                float v = y / (float)(height - 1);
+                float verticalFade = Mathf.Sin(Mathf.Clamp01(v) * Mathf.PI);
+                float baseBoost = Mathf.Exp(-v * 2.8f) * 0.45f;
+                for (int x = 0; x < width; x++)
+                {
+                    float nx = Mathf.Abs((x - halfW) / halfW);
+                    float horiz = Mathf.Pow(Mathf.Clamp01(1f - nx), 1.6f);
+                    float core = Mathf.Exp(-nx * nx * 12f) * 0.55f;
+                    float alpha = Mathf.Clamp01((horiz * 0.85f + core) * Mathf.Clamp01(verticalFade + baseBoost));
+                    pixels[y * width + x] = new Color(1f, 1f, 1f, alpha);
                 }
             }
             tex.SetPixels(pixels);

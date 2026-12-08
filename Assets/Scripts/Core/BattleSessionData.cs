@@ -53,6 +53,164 @@ public static class BattleSessionData
     public static CharacterStats[,] PlayerGridStats = new CharacterStats[Rows, Cols];
     public static List<CardData> SelectedTacticalCards = new List<CardData>();
     public static List<EnemySpawnData> EnemySpawns = new List<EnemySpawnData>();
+    public static List<string> ActiveRelicIds = new List<string>();
+
+    // Tower 5-Floor Roguelite Session State
+    public static bool IsTowerRunActive = false;
+    public static int CurrentTowerFloor = 1;
+    public static List<string> ActiveTowerRelicIds = new List<string>();
+    public static int TowerRunSeed = 1337;
+
+    public static BattleRulesConfig CreateRulesForMode(GameModeKind mode)
+    {
+        return mode == GameModeKind.Puzzle
+            ? BattleRulesConfig.CreateClassic()
+            : BattleRulesConfig.CreateEnhanced();
+    }
+
+    public static BattleStartConfigDto CreateBattleStartConfig(string matchId, int matchSeed, GameModeKind mode, string stageId)
+    {
+        BattleStartConfigDto cfg = new BattleStartConfigDto
+        {
+            MatchId = matchId ?? string.Empty,
+            MatchSeed = matchSeed,
+            GameMode = mode,
+            StageId = string.IsNullOrEmpty(stageId) ? "STAGE_1" : stageId,
+            Rules = CreateRulesForMode(mode)
+        };
+        if (mode == GameModeKind.Tower)
+        {
+            if (ActiveTowerRelicIds != null && ActiveTowerRelicIds.Count > 0)
+            {
+                cfg.ActiveRelicIds.AddRange(ActiveTowerRelicIds);
+            }
+            else if (ActiveRelicIds != null && ActiveRelicIds.Count > 0)
+            {
+                cfg.ActiveRelicIds.AddRange(ActiveRelicIds);
+            }
+
+            TowerFloorDefinitionDto floor = TowerAndRelicCatalog.GetTowerFloor(CurrentTowerFloor);
+            if (floor != null && floor.InitialEnemyLavaCells != null)
+            {
+                for (int i = 0; i < floor.InitialEnemyLavaCells.Count; i++)
+                {
+                    GridCoordDto c = floor.InitialEnemyLavaCells[i];
+                    if (c != null)
+                    {
+                        cfg.InitialEnemyLavaCells.Add(new GridCoordDto(c.Row, c.Col));
+                    }
+                }
+            }
+        }
+        else if (mode != GameModeKind.Puzzle && ActiveRelicIds != null && ActiveRelicIds.Count > 0)
+        {
+            cfg.ActiveRelicIds.AddRange(ActiveRelicIds);
+        }
+        return cfg;
+    }
+
+    public static void StartNewTowerRun()
+    {
+        ResetToDefault();
+        IsTowerRunActive = true;
+        CurrentTowerFloor = 1;
+        ActiveTowerRelicIds.Clear();
+        ActiveRelicIds.Clear();
+        TowerRunSeed = Environment.TickCount ^ Guid.NewGuid().GetHashCode();
+        CurrentGameMode = GameModeKind.Tower;
+        ConfigureTowerFloorBattle(1);
+    }
+
+    public static void RestartTowerRunKeepingFormation()
+    {
+        IsTowerRunActive = true;
+        CurrentTowerFloor = 1;
+        ActiveTowerRelicIds.Clear();
+        ActiveRelicIds.Clear();
+        TowerRunSeed = Environment.TickCount ^ Guid.NewGuid().GetHashCode();
+        CurrentGameMode = GameModeKind.Tower;
+        ConfigureTowerFloorBattle(1);
+    }
+
+    public static void ConfigureTowerFloorBattle(int floorNumber)
+    {
+        int clampedFloor = Mathf.Clamp(floorNumber, 1, TowerAndRelicCatalog.MaxFloors);
+        TowerFloorDefinitionDto floor = TowerAndRelicCatalog.GetTowerFloor(clampedFloor);
+        if (floor == null) return;
+
+        IsTowerRunActive = true;
+        CurrentTowerFloor = clampedFloor;
+        CurrentGameMode = GameModeKind.Tower;
+        CurrentStageId = floor.StageId;
+        CurrentPuzzleId = string.Empty;
+        ActivePuzzle = null;
+        ActiveArenaOpponent = null;
+        ActivePvpRoom = null;
+        LocalPvpSide = TeamSide.Player;
+
+        StageIndex = (floor.IsBossFloor || (floor.InitialEnemyLavaCells != null && floor.InitialEnemyLavaCells.Count > 0)) ? 1 : 0;
+        StageName = $"LEO THÁP - TẦNG {floor.FloorNumber}/{TowerAndRelicCatalog.MaxFloors}: {floor.Title}";
+        EnvironmentEffectName = floor.Subtitle;
+        EnvironmentEffectDescription = (floor.InitialEnemyLavaCells != null && floor.InitialEnemyLavaCells.Count > 0)
+            ? "Sân địch có sẵn Ô Dung Nham khởi đầu. Tận dụng Di Vật Phá Luật & Đột kích!"
+            : "Vượt tầng để chọn 1 trong 3 Di Vật Phá Luật và tiến lên đỉnh Tháp!";
+
+        ActiveRelicIds.Clear();
+        if (ActiveTowerRelicIds != null && ActiveTowerRelicIds.Count > 0)
+        {
+            ActiveRelicIds.AddRange(ActiveTowerRelicIds);
+        }
+
+        EnemySpawns.Clear();
+        if (floor.EnemySpawns != null)
+        {
+            EnemyStats goblinFallback = AssetLookupBridge.GetEnemy("ENEMY_GOBLIN");
+            EnemyStats bossFallback = AssetLookupBridge.GetEnemy("BOSS_GOBLIN_KING");
+            for (int i = 0; i < floor.EnemySpawns.Count; i++)
+            {
+                StageEnemySpawnDto sp = floor.EnemySpawns[i];
+                if (sp == null) continue;
+                EnemyDefinition edef = GameCatalog.GetEnemy(sp.EnemyId);
+                bool isBoss = edef != null && edef.IsBoss;
+                EnemyStats stats = AssetLookupBridge.GetEnemy(sp.EnemyId) ?? (isBoss ? bossFallback : goblinFallback);
+                if (stats != null)
+                {
+                    EnemySpawns.Add(new EnemySpawnData(stats, sp.Row, sp.Col));
+                }
+            }
+        }
+    }
+
+    public static void AddTowerRelicAndAdvanceToNextFloor(string relicId)
+    {
+        if (!string.IsNullOrEmpty(relicId))
+        {
+            bool exists = false;
+            for (int i = 0; i < ActiveTowerRelicIds.Count; i++)
+            {
+                if (string.Equals(ActiveTowerRelicIds[i], relicId, StringComparison.OrdinalIgnoreCase))
+                {
+                    exists = true;
+                    break;
+                }
+            }
+            if (!exists)
+            {
+                ActiveTowerRelicIds.Add(relicId);
+            }
+        }
+
+        int nextFloor = Mathf.Clamp(CurrentTowerFloor + 1, 1, TowerAndRelicCatalog.MaxFloors);
+        ConfigureTowerFloorBattle(nextFloor);
+    }
+
+    public static void ResetTowerRun()
+    {
+        IsTowerRunActive = false;
+        CurrentTowerFloor = 1;
+        ActiveTowerRelicIds.Clear();
+        ActiveRelicIds.Clear();
+    }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     public static void ResetToDefault()
@@ -74,11 +232,13 @@ public static class BattleSessionData
         ClearPlayerGrid();
         SelectedTacticalCards.Clear();
         EnemySpawns.Clear();
+        ResetTowerRun();
     }
 
     public static void ConfigureCampaignStage(StageDefinitionDto stage, EnemyStats goblinStats, EnemyStats goblinKingStats)
     {
         if (stage == null) return;
+        ResetTowerRun();
         CurrentGameMode = GameModeKind.Campaign;
         CurrentStageId = stage.StageId;
         CurrentPuzzleId = string.Empty;

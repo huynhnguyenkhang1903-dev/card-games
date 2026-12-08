@@ -26,8 +26,11 @@ namespace Aurelia.Core
         public bool IsBattleEnded;
         public bool HasWinner;
         public TeamSide WinnerSide;
+        public BattleRulesConfig Rules = BattleRulesConfig.CreateClassic();
 
         public readonly GridBoardState Grid = new GridBoardState();
+        public readonly List<string> ActiveRelicIds = new List<string>();
+        public readonly List<TelegraphZoneDto> ActiveTelegraphs = new List<TelegraphZoneDto>();
         public readonly List<string> PlayerTacticalCardIds = new List<string>();
         public readonly List<string> EnemyTacticalCardIds = new List<string>();
         public readonly Dictionary<string, int> TacticalCooldowns = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
@@ -35,14 +38,58 @@ namespace Aurelia.Core
 
         private readonly List<CombatEventDto> pendingEvents = new List<CombatEventDto>();
         private int summonedCounter = 0;
+        public bool HasTriggeredInvadeApRelicThisTurn;
+        public bool HasTriggeredFirstStrikeThisTurn;
+        private bool isMartyrNovaActive;
+
+        public bool HasRelic(string relicId)
+        {
+            if (Rules == null || !Rules.EnableRelics || string.IsNullOrEmpty(relicId)) return false;
+            for (int i = 0; i < ActiveRelicIds.Count; i++)
+            {
+                if (string.Equals(ActiveRelicIds[i], relicId, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        public void EmitRelicTriggered(string relicId, UnitState unit = null, TeamSide fallbackSide = TeamSide.Player, int fallbackRow = 0, int fallbackCol = 1, int amount = 0)
+        {
+            RelicDefinitionDto def = TowerAndRelicCatalog.GetRelic(relicId);
+            string relicName = def != null ? def.Name : relicId;
+            TeamSide side = unit != null ? unit.BoardSide : fallbackSide;
+            int row = unit != null ? unit.Row : fallbackRow;
+            int col = unit != null ? unit.Col : fallbackCol;
+            string uid = unit != null ? unit.UnitId : string.Empty;
+            EmitEvent(CombatEventKind.RelicTriggered, uid, uid, side, row, col, amount, $"DI VAT: {relicName}");
+        }
 
         public void Initialize(BattleStartConfigDto config)
         {
             GameCatalog.EnsureInitialized();
+            config = config ?? new BattleStartConfigDto();
             Grid.Clear();
             pendingEvents.Clear();
             TacticalCooldowns.Clear();
             CurrentIntents.Clear();
+            ActiveTelegraphs.Clear();
+            ActiveRelicIds.Clear();
+
+            if (config.GameMode == GameModeKind.Puzzle || config.Rules == null)
+            {
+                Rules = BattleRulesConfig.CreateClassic();
+            }
+            else
+            {
+                Rules = config.Rules.Clone();
+            }
+
+            if (config.ActiveRelicIds != null)
+            {
+                ActiveRelicIds.AddRange(config.ActiveRelicIds);
+            }
 
             MatchId = string.IsNullOrEmpty(config.MatchId) ? Guid.NewGuid().ToString("N") : config.MatchId;
             Rng = new DeterministicRng(config.MatchSeed);
@@ -59,6 +106,9 @@ namespace Aurelia.Core
             IsBattleEnded = false;
             HasWinner = false;
             summonedCounter = 0;
+            HasTriggeredInvadeApRelicThisTurn = false;
+            HasTriggeredFirstStrikeThisTurn = false;
+            isMartyrNovaActive = false;
 
             PlayerTacticalCardIds.Clear();
             if (config.PlayerTacticalCardIds != null)
@@ -82,6 +132,28 @@ namespace Aurelia.Core
             }
 
             RegisterExistingMinionsForBosses();
+
+            // Hook 1 (Khởi tạo trận): Địa hình khởi đầu của tầng Leo Tháp & Relic #5 Thánh Ấn Bảo Hộ
+            if (Rules.EnableInteractiveBoard)
+            {
+                if (config.InitialEnemyLavaCells != null)
+                {
+                    for (int i = 0; i < config.InitialEnemyLavaCells.Count; i++)
+                    {
+                        GridCoordDto c = config.InitialEnemyLavaCells[i];
+                        if (c != null && GridBoardState.IsValidCoordinate(c.Row, c.Col))
+                        {
+                            Grid.SetTerrain(TeamSide.Enemy, c.Row, c.Col, TileTerrainKind.Lava, 2);
+                        }
+                    }
+                }
+
+                if (HasRelic(TowerAndRelicCatalog.RelicHolyBastion))
+                {
+                    Grid.SetTerrain(TeamSide.Player, 0, 1, TileTerrainKind.HolyGround, 3);
+                }
+            }
+
             BeginTurnForSide(TeamSide.Player, isFirstTurn: true);
         }
 
@@ -304,11 +376,102 @@ namespace Aurelia.Core
                 TurnDamageBuff = turnBuff
             };
 
+            // Relic #11: Kiếm Tiên Phong (+30% sát thương đòn gây sát thương đầu tiên của phe ta mỗi lượt)
+            if (caster.OwnerSide == TeamSide.Player &&
+                isAttackCard &&
+                !HasTriggeredFirstStrikeThisTurn &&
+                HasRelic(TowerAndRelicCatalog.RelicFirstStrike))
+            {
+                HasTriggeredFirstStrikeThisTurn = true;
+                ctx.IsFirstStrikeRelicActive = true;
+                EmitRelicTriggered(TowerAndRelicCatalog.RelicFirstStrike, caster, caster.BoardSide, caster.Row, caster.Col, 30);
+            }
+
+            // Capture target coordinates before damage resolves (for Lava terrain creation even if target dies)
+            bool hasPrimaryTargetCoord = target != null;
+            TeamSide primaryBoardSide = target != null ? target.BoardSide : TeamSide.Enemy;
+            int primaryRow = target != null ? target.Row : 0;
+            int primaryCol = target != null ? target.Col : 0;
+
+            List<(TeamSide Side, int Row, int Col)> capturedAllEnemyCoords = null;
+            if (Rules.EnableInteractiveBoard && string.Equals(card.CardId, "CARD_MAGE_ULT", StringComparison.OrdinalIgnoreCase))
+            {
+                TeamSide oppOwner = caster.OwnerSide == TeamSide.Player ? TeamSide.Enemy : TeamSide.Player;
+                List<UnitState> livingOpp = Grid.GetLivingUnitsByOwner(oppOwner);
+                capturedAllEnemyCoords = new List<(TeamSide, int, int)>(livingOpp.Count);
+                for (int i = 0; i < livingOpp.Count; i++)
+                {
+                    capturedAllEnemyCoords.Add((livingOpp[i].BoardSide, livingOpp[i].Row, livingOpp[i].Col));
+                }
+            }
+
             for (int i = 0; i < card.Effects.Count; i++)
             {
                 if (caster.IsDead) break;
                 ctx.Spec = card.Effects[i];
                 CardEffectRegistry.ExecuteEffect(ctx);
+            }
+
+            // Relic #8: Dao Găm Hút Huyết (Tướng đang Đột kích sân địch gây sát thương kỹ năng tự hồi +35 HP)
+            if (ctx.DealtDamageToEnemy &&
+                !caster.IsDead &&
+                caster.OwnerSide == TeamSide.Player &&
+                caster.IsInvading &&
+                HasRelic(TowerAndRelicCatalog.RelicFlankLeech))
+            {
+                HealUnit(caster, caster, 35);
+                EmitRelicTriggered(TowerAndRelicCatalog.RelicFlankLeech, caster, caster.BoardSide, caster.Row, caster.Col, 35);
+            }
+
+            // Post-effect Stance bonuses (only when EnableStanceAndReactions is enabled)
+            if (Rules.EnableStanceAndReactions && !caster.IsDead)
+            {
+                if (string.Equals(card.CardId, "CARD_PALADIN_BASIC", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (caster.Row == 0)
+                    {
+                        AddShield(caster, caster, 20);
+                    }
+                    else if (caster.Row == 1)
+                    {
+                        GainAP(1, caster, "CO VU +1 AP");
+                    }
+                }
+                else if (string.Equals(card.CardId, "CARD_SNIPER_BASIC", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (caster.Row == 0)
+                    {
+                        AddShield(caster, caster, 15);
+                    }
+                }
+            }
+
+            // Post-effect Terrain creation (only when EnableInteractiveBoard is enabled)
+            if (Rules.EnableInteractiveBoard)
+            {
+                if (string.Equals(card.CardId, "CARD_MAGE_BASIC", StringComparison.OrdinalIgnoreCase) && hasPrimaryTargetCoord)
+                {
+                    SetTileTerrain(caster, primaryBoardSide, primaryRow, primaryCol, TileTerrainKind.Lava, 2);
+                    if (Rules.EnableStanceAndReactions && caster.IsInvading)
+                    {
+                        if (GridBoardState.IsValidCoordinate(primaryRow, primaryCol - 1))
+                        {
+                            SetTileTerrain(caster, primaryBoardSide, primaryRow, primaryCol - 1, TileTerrainKind.Lava, 2);
+                        }
+                        if (GridBoardState.IsValidCoordinate(primaryRow, primaryCol + 1))
+                        {
+                            SetTileTerrain(caster, primaryBoardSide, primaryRow, primaryCol + 1, TileTerrainKind.Lava, 2);
+                        }
+                    }
+                }
+                else if (capturedAllEnemyCoords != null)
+                {
+                    for (int i = 0; i < capturedAllEnemyCoords.Count; i++)
+                    {
+                        var coord = capturedAllEnemyCoords[i];
+                        SetTileTerrain(caster, coord.Side, coord.Row, coord.Col, TileTerrainKind.Lava, 2);
+                    }
+                }
             }
 
             EmitEvent(CombatEventKind.Log, caster.UnitId, target != null ? target.UnitId : string.Empty,
@@ -355,7 +518,9 @@ namespace Aurelia.Core
                 return false;
             }
 
-            int moveCost = (unit.PassiveId == "PASSIVE_SNIPER_LIGHT_STEP" && !unit.HasUsedFreeMoveThisTurn) ? 0 : 1;
+            bool freeByPassive = unit.PassiveId == "PASSIVE_SNIPER_LIGHT_STEP" && !unit.HasUsedFreeMoveThisTurn;
+            bool freeByRelic = unit.OwnerSide == TeamSide.Player && !unit.HasUsedFreeMoveThisTurn && HasRelic(TowerAndRelicCatalog.RelicFreeFootwork);
+            int moveCost = (freeByPassive || freeByRelic) ? 0 : 1;
             if (CurrentAP < moveCost)
             {
                 error = $"Không đủ AP để di chuyển (cần {moveCost}, còn {CurrentAP}).";
@@ -363,11 +528,16 @@ namespace Aurelia.Core
             }
 
             CurrentAP -= moveCost;
-            if (moveCost == 0 && unit.PassiveId == "PASSIVE_SNIPER_LIGHT_STEP")
+            if (moveCost == 0 && (freeByPassive || freeByRelic))
             {
                 unit.HasUsedFreeMoveThisTurn = true;
+                if (!freeByPassive && freeByRelic)
+                {
+                    EmitRelicTriggered(TowerAndRelicCatalog.RelicFreeFootwork, unit);
+                }
             }
 
+            UnitState swappedAlly = Grid.GetUnitAt(cmd.TargetBoardSide, cmd.TargetRow, cmd.TargetCol);
             Grid.ExecuteMoveOrInvade(unit, cmd.TargetBoardSide, cmd.TargetRow, cmd.TargetCol, out isInvasion, out isRetreat, out _);
 
             if (isInvasion)
@@ -376,6 +546,16 @@ namespace Aurelia.Core
                     $"{unit.UnitName} ĐỘT KÍCH SÂN ĐỊCH tại ({unit.Row + 1}, {unit.Col + 1})! (+25% Sát thương sườn)");
                 EmitEvent(CombatEventKind.Banter, unit.UnitId, string.Empty, unit.BoardSide, unit.Row, unit.Col, 0,
                     $"{unit.UnitName}: \"Mở đường thành công! Chặn đứng tuyến tiếp viện của chúng!\"");
+
+                // Relic #1: Chiến Hài Đột Kích (lần đầu mỗi lượt 1 tướng nhảy Đột kích sân địch hồi ngay +1 AP)
+                if (unit.OwnerSide == TeamSide.Player &&
+                    !HasTriggeredInvadeApRelicThisTurn &&
+                    HasRelic(TowerAndRelicCatalog.RelicInvaderMomentum))
+                {
+                    HasTriggeredInvadeApRelicThisTurn = true;
+                    GainAP(1, unit, "CHIEN HAI +1 AP");
+                    EmitRelicTriggered(TowerAndRelicCatalog.RelicInvaderMomentum, unit, unit.BoardSide, unit.Row, unit.Col, 1);
+                }
             }
             else if (isRetreat)
             {
@@ -386,6 +566,15 @@ namespace Aurelia.Core
             {
                 EmitEvent(CombatEventKind.UnitMoved, unit.UnitId, unit.UnitId, unit.BoardSide, unit.Row, unit.Col, moveCost,
                     $"{unit.UnitName} di chuyển chiến thuật sang ({unit.Row + 1}, {unit.Col + 1}) (-{moveCost} AP).");
+            }
+
+            if (Rules.EnableInteractiveBoard)
+            {
+                TriggerTileEntryEffect(unit);
+                if (swappedAlly != null && swappedAlly != unit && !swappedAlly.IsDead)
+                {
+                    TriggerTileEntryEffect(swappedAlly);
+                }
             }
 
             return true;
@@ -445,8 +634,16 @@ namespace Aurelia.Core
         private void BeginTurnForSide(TeamSide side, bool isFirstTurn)
         {
             ActiveSide = side;
-            if (side == TeamSide.Player) PlayerTurnDamageBuff = 0f;
-            else EnemyTurnDamageBuff = 0f;
+            if (side == TeamSide.Player)
+            {
+                PlayerTurnDamageBuff = 0f;
+                HasTriggeredInvadeApRelicThisTurn = false;
+                HasTriggeredFirstStrikeThisTurn = false;
+            }
+            else
+            {
+                EnemyTurnDamageBuff = 0f;
+            }
 
             List<UnitState> living = Grid.GetLivingUnitsByOwner(side);
             int sumAP = 0;
@@ -458,8 +655,17 @@ namespace Aurelia.Core
             {
                 sumAP = OverrideStartingAP;
             }
+            bool triggeredApOverdrive = side == TeamSide.Player && HasRelic(TowerAndRelicCatalog.RelicApOverdrive);
+            if (triggeredApOverdrive)
+            {
+                sumAP += 1;
+            }
             MaxAP = sumAP;
             CurrentAP = sumAP;
+            if (triggeredApOverdrive)
+            {
+                EmitRelicTriggered(TowerAndRelicCatalog.RelicApOverdrive, living.Count > 0 ? living[0] : null, TeamSide.Player, 0, 1, 1);
+            }
 
             // Reduce cooldowns on turn start (except very first turn of match)
             if (!isFirstTurn)
@@ -507,6 +713,7 @@ namespace Aurelia.Core
 
                 u.HasUsedFreeMoveThisTurn = false;
                 u.HasActedSkillThisTurn = false;
+                u.HasClaimedHolyEntryShieldThisTurn = false;
                 if (u.PassiveId == "PASSIVE_PALADIN_MORNING_LIGHT" && u.MaxHP > 0 && u.CurrentHP > u.MaxHP * 0.8f)
                 {
                     UnitState lowest = null;
@@ -530,6 +737,43 @@ namespace Aurelia.Core
                 }
             }
 
+            if (Rules.EnableInteractiveBoard)
+            {
+                bool hasHolyBastion = side == TeamSide.Player && HasRelic(TowerAndRelicCatalog.RelicHolyBastion);
+                int holyShieldAmount = hasHolyBastion ? 60 : 30;
+                for (int i = 0; i < living.Count; i++)
+                {
+                    UnitState u = living[i];
+                    if (u.IsDead || u.OwnerSide != u.BoardSide) continue;
+                    TileTerrainState tile = Grid.GetTerrain(u.BoardSide, u.Row, u.Col);
+                    if (tile.Terrain == TileTerrainKind.HolyGround && tile.RemainingTurns > 0)
+                    {
+                        AddShield(null, u, holyShieldAmount);
+                        if (hasHolyBastion)
+                        {
+                            EmitRelicTriggered(TowerAndRelicCatalog.RelicHolyBastion, u, u.BoardSide, u.Row, u.Col, holyShieldAmount);
+                        }
+                    }
+                }
+
+                // Relic #4: Nhẫn Dung Nham (đầu mỗi lượt phe ta đặt 1 Ô Dung Nham 2 lượt dưới chân 1 kẻ địch ngẫu nhiên còn sống)
+                if (side == TeamSide.Player && HasRelic(TowerAndRelicCatalog.RelicLavaSpreader))
+                {
+                    List<UnitState> livingEnemies = Grid.GetLivingUnitsByOwner(TeamSide.Enemy);
+                    if (livingEnemies.Count > 0)
+                    {
+                        UnitState pick = livingEnemies[Rng.NextInt(0, livingEnemies.Count)];
+                        SetTileTerrain(null, pick.BoardSide, pick.Row, pick.Col, TileTerrainKind.Lava, 2);
+                        EmitRelicTriggered(TowerAndRelicCatalog.RelicLavaSpreader, pick);
+                    }
+                }
+
+                if (!isFirstTurn)
+                {
+                    TickTerrainsOnBoard(side);
+                }
+            }
+
             if (side == TeamSide.Player)
             {
                 RefreshEnemyIntents();
@@ -544,6 +788,7 @@ namespace Aurelia.Core
             List<UnitState> living = Grid.GetLivingUnitsByOwner(side);
             for (int i = 0; i < living.Count; i++)
             {
+                if (IsBattleEnded) break;
                 UnitState u = living[i];
                 if (u.IsDead) continue;
                 if (u.CurrentShield > 0)
@@ -551,6 +796,14 @@ namespace Aurelia.Core
                     u.CurrentShield = 0;
                 }
                 ProcessTurnEndStatuses(u);
+                if (Rules.EnableInteractiveBoard && !u.IsDead)
+                {
+                    TileTerrainState tile = Grid.GetTerrain(u.BoardSide, u.Row, u.Col);
+                    if (tile.Terrain == TileTerrainKind.Lava && tile.RemainingTurns > 0)
+                    {
+                        ApplyStatus(null, u, DomainStatusType.Burn, 2, 1, 0f, skipNextEndDecay: false, allowReaction: true);
+                    }
+                }
             }
         }
 
@@ -731,7 +984,198 @@ namespace Aurelia.Core
             }
         }
 
-        public void ApplyStatus(UnitState source, UnitState target, DomainStatusType type, int duration, int stack, float value, bool skipNextEndDecay = false)
+        public void GainAP(int amount, UnitState source = null, string statusText = null)
+        {
+            if (amount <= 0) return;
+            CurrentAP += amount;
+            if (source != null)
+            {
+                EmitEvent(CombatEventKind.StatusText, source.UnitId, source.UnitId,
+                    source.BoardSide, source.Row, source.Col, amount,
+                    string.IsNullOrEmpty(statusText) ? $"+{amount} AP" : statusText);
+            }
+        }
+
+        public void SetTileTerrain(UnitState source, TeamSide side, int row, int col, TileTerrainKind kind, int turns)
+        {
+            if (!GridBoardState.IsValidCoordinate(row, col)) return;
+            Grid.SetTerrain(side, row, col, kind, turns);
+            string label = kind == TileTerrainKind.Lava
+                ? "O DUNG NHAM"
+                : (kind == TileTerrainKind.HolyGround ? "O THANH QUANG" : "HET DIA HINH");
+            int emitTurns = kind == TileTerrainKind.None ? 0 : Math.Max(0, turns);
+            EmitEvent(CombatEventKind.TerrainChanged, source != null ? source.UnitId : string.Empty, string.Empty,
+                side, row, col, emitTurns, label);
+        }
+
+        private void TickTerrainsOnBoard(TeamSide side)
+        {
+            for (int r = 0; r < GridBoardState.Rows; r++)
+            {
+                for (int c = 0; c < GridBoardState.Cols; c++)
+                {
+                    TileTerrainState state = Grid.GetTerrain(side, r, c);
+                    if (state.Terrain == TileTerrainKind.None || state.RemainingTurns <= 0) continue;
+                    int nextTurns = state.RemainingTurns - 1;
+                    if (nextTurns <= 0)
+                    {
+                        Grid.SetTerrain(side, r, c, TileTerrainKind.None, 0);
+                        EmitEvent(CombatEventKind.TerrainChanged, string.Empty, string.Empty, side, r, c, 0, "HET DIA HINH");
+                    }
+                    else
+                    {
+                        Grid.SetTerrain(side, r, c, state.Terrain, nextTurns);
+                    }
+                }
+            }
+        }
+
+        public void TriggerTileEntryEffect(UnitState unit)
+        {
+            if (!Rules.EnableInteractiveBoard || unit == null || unit.IsDead) return;
+            TileTerrainState tile = Grid.GetTerrain(unit.BoardSide, unit.Row, unit.Col);
+            if (tile.Terrain == TileTerrainKind.None || tile.RemainingTurns <= 0) return;
+
+            if (tile.Terrain == TileTerrainKind.Lava)
+            {
+                EmitEvent(CombatEventKind.StatusText, string.Empty, unit.UnitId,
+                    unit.BoardSide, unit.Row, unit.Col, 50, "DUNG NHAM -50");
+                ApplyDamage(null, unit, 50, true, 1.0f, 0);
+            }
+            else if (tile.Terrain == TileTerrainKind.HolyGround)
+            {
+                if (unit.OwnerSide == unit.BoardSide)
+                {
+                    if (!unit.HasClaimedHolyEntryShieldThisTurn)
+                    {
+                        unit.HasClaimedHolyEntryShieldThisTurn = true;
+                        AddShield(null, unit, 20);
+                    }
+                }
+                else
+                {
+                    if (unit.CurrentShield > 0)
+                    {
+                        int stripped = Math.Min(40, unit.CurrentShield);
+                        unit.CurrentShield -= stripped;
+                        EmitEvent(CombatEventKind.DamageShield, string.Empty, unit.UnitId,
+                            unit.BoardSide, unit.Row, unit.Col, stripped, $"THANH QUANG -{stripped} KHIEN");
+                    }
+                    else
+                    {
+                        for (int i = unit.Statuses.Items.Count - 1; i >= 0; i--)
+                        {
+                            if (!ActiveStatusState.IsNegative(unit.Statuses.Items[i].Type))
+                            {
+                                DomainStatusType removedType = unit.Statuses.Items[i].Type;
+                                unit.Statuses.Items.RemoveAt(i);
+                                if (removedType == DomainStatusType.Taunt && !unit.Statuses.HasStatus(DomainStatusType.Taunt))
+                                {
+                                    unit.HasTaunt = false;
+                                }
+                                EmitEvent(CombatEventKind.StatusText, string.Empty, unit.UnitId,
+                                    unit.BoardSide, unit.Row, unit.Col, 1, "THANH QUANG XOA BUFF");
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        public void ExecutePushOrPull(UnitState caster, UnitState target, bool isPush, CardDefinition sourceCard = null)
+        {
+            if (target == null || target.IsDead) return;
+
+            PushPullOutcome outcome = isPush ? Grid.ForcePushDetailed(target) : Grid.ForcePullDetailed(target);
+            switch (outcome.OutcomeKind)
+            {
+                case PushPullOutcomeKind.BlockedByRoot:
+                    if (!string.IsNullOrEmpty(outcome.StatusText))
+                    {
+                        EmitEvent(CombatEventKind.StatusText, caster != null ? caster.UnitId : string.Empty, target.UnitId,
+                            target.BoardSide, target.Row, target.Col, 0, outcome.StatusText);
+                    }
+                    break;
+
+                case PushPullOutcomeKind.Moved:
+                    EmitEvent(CombatEventKind.UnitMoved, caster != null ? caster.UnitId : string.Empty, target.UnitId,
+                        target.BoardSide, target.Row, target.Col, 0, outcome.StatusText);
+                    OnControlOrDisplaceUsed(caster);
+                    if (Rules.EnableInteractiveBoard && !target.IsDead)
+                    {
+                        TriggerTileEntryEffect(target);
+                    }
+                    break;
+
+                case PushPullOutcomeKind.HitWall:
+                    if (!Rules.EnableInteractiveBoard) return;
+                    {
+                        int collisionDmg = ComputeCollisionDamage(caster, sourceCard, out bool usedWallCrusher);
+                        if (usedWallCrusher)
+                        {
+                            EmitRelicTriggered(TowerAndRelicCatalog.RelicWallCrusher, caster, target.BoardSide, target.Row, target.Col, 50);
+                        }
+                        EmitEvent(CombatEventKind.CollisionDamage, caster != null ? caster.UnitId : string.Empty, target.UnitId,
+                            target.BoardSide, target.Row, target.Col, collisionDmg, $"VA CHAM TUONG -{collisionDmg}");
+                        ApplyDamage(caster, target, collisionDmg, true, 1.0f, 0);
+                        OnControlOrDisplaceUsed(caster);
+                    }
+                    break;
+
+                case PushPullOutcomeKind.HitUnit:
+                    if (!Rules.EnableInteractiveBoard) return;
+                    {
+                        UnitState blocker = outcome.BlockerUnit;
+                        int collisionDmg = ComputeCollisionDamage(caster, sourceCard, out bool usedWallCrusher);
+                        if (usedWallCrusher)
+                        {
+                            EmitRelicTriggered(TowerAndRelicCatalog.RelicWallCrusher, caster, target.BoardSide, target.Row, target.Col, 50);
+                        }
+
+                        EmitEvent(CombatEventKind.CollisionDamage, caster != null ? caster.UnitId : string.Empty, target.UnitId,
+                            target.BoardSide, target.Row, target.Col, collisionDmg, $"VA CHAM -{collisionDmg}");
+                        ApplyDamage(caster, target, collisionDmg, true, 1.0f, 0);
+
+                        if (!target.IsDead)
+                        {
+                            ApplyStatus(caster, target, DomainStatusType.Stun, 1, 1, 0f);
+                        }
+
+                        if (blocker != null && !blocker.IsDead)
+                        {
+                            EmitEvent(CombatEventKind.CollisionDamage, caster != null ? caster.UnitId : string.Empty, blocker.UnitId,
+                                blocker.BoardSide, blocker.Row, blocker.Col, collisionDmg, $"VA CHAM -{collisionDmg}");
+                            ApplyDamage(caster, blocker, collisionDmg, true, 1.0f, 0);
+                        }
+
+                        OnControlOrDisplaceUsed(caster);
+                    }
+                    break;
+            }
+        }
+
+        private int ComputeCollisionDamage(UnitState caster, CardDefinition sourceCard, out bool usedWallCrusher)
+        {
+            usedWallCrusher = false;
+            int dmg = 60;
+            if (Rules.EnableStanceAndReactions &&
+                caster != null &&
+                caster.IsInvading &&
+                sourceCard != null &&
+                string.Equals(sourceCard.CardId, "CARD_GOLEM_BASIC", StringComparison.OrdinalIgnoreCase))
+            {
+                dmg += 30;
+            }
+            if (caster != null && caster.OwnerSide == TeamSide.Player && HasRelic(TowerAndRelicCatalog.RelicWallCrusher))
+            {
+                dmg += 50;
+                usedWallCrusher = true;
+            }
+            return dmg;
+        }
+
+        public void ApplyStatus(UnitState source, UnitState target, DomainStatusType type, int duration, int stack, float value, bool skipNextEndDecay = false, bool allowReaction = true)
         {
             if (target == null || target.IsDead) return;
             if (ActiveStatusState.IsNegative(type) && target.Statuses.HasCCImmunity())
@@ -773,15 +1217,61 @@ namespace Aurelia.Core
             EmitEvent(CombatEventKind.StatusApplied, source != null ? source.UnitId : string.Empty, target.UnitId,
                 target.BoardSide, target.Row, target.Col, safeStack, type.ToString(), type);
 
+            // Elemental Reaction #1: NO KHI DOC (Poison + Burn)
+            if (allowReaction &&
+                Rules.EnableStanceAndReactions &&
+                (type == DomainStatusType.Poison || type == DomainStatusType.Burn))
+            {
+                TryTriggerPoisonBurnReaction(source, target);
+            }
+
             // Mage Passive: Eternal Flame spreads +1 Burn to an adjacent enemy on the same board
-            if (type == DomainStatusType.Burn && !skipNextEndDecay && source != null && source.PassiveId == "PASSIVE_MAGE_ETERNAL_FLAME")
+            if (!target.IsDead && type == DomainStatusType.Burn && !skipNextEndDecay && source != null && source.PassiveId == "PASSIVE_MAGE_ETERNAL_FLAME")
             {
                 List<UnitState> neighbors = Grid.GetAdjacentLivingUnitsSameOwner(target);
                 if (neighbors.Count > 0)
                 {
                     UnitState extra = neighbors[Rng.NextInt(0, neighbors.Count)];
-                    ApplyStatus(null, extra, DomainStatusType.Burn, 2, 1, 0f, skipNextEndDecay: true);
+                    ApplyStatus(null, extra, DomainStatusType.Burn, 2, 1, 0f, skipNextEndDecay: true, allowReaction: allowReaction);
                     EmitEvent(CombatEventKind.StatusText, source.UnitId, extra.UnitId, extra.BoardSide, extra.Row, extra.Col, 1, "+1 LỬA LAN!");
+                }
+            }
+        }
+
+        private void TryTriggerPoisonBurnReaction(UnitState source, UnitState target)
+        {
+            if (target == null || target.IsDead) return;
+            ActiveStatusState poison = target.Statuses.Find(DomainStatusType.Poison);
+            ActiveStatusState burn = target.Statuses.Find(DomainStatusType.Burn);
+            if (poison == null || poison.Stack <= 0 || burn == null || burn.Stack <= 0) return;
+
+            poison.Stack--;
+            if (poison.Stack <= 0) target.Statuses.Items.Remove(poison);
+
+            burn.Stack--;
+            if (burn.Stack <= 0) target.Statuses.Items.Remove(burn);
+
+            // Capture neighbors before dealing damage in case target dies and is removed from grid
+            List<UnitState> neighbors = Grid.GetAdjacentLivingUnitsSameOwner(target);
+            int mainDmg = 45;
+            int splashDmg = 25;
+            if (target.OwnerSide == TeamSide.Enemy && HasRelic(TowerAndRelicCatalog.RelicToxicCatalyst))
+            {
+                mainDmg += 35;
+                splashDmg += 20;
+                EmitRelicTriggered(TowerAndRelicCatalog.RelicToxicCatalyst, target, target.BoardSide, target.Row, target.Col, mainDmg);
+            }
+
+            EmitEvent(CombatEventKind.ElementalReaction, source != null ? source.UnitId : string.Empty, target.UnitId,
+                target.BoardSide, target.Row, target.Col, mainDmg, "NO KHI DOC!");
+
+            ApplyDamage(source, target, mainDmg, true, 1.0f, 0);
+            for (int i = 0; i < neighbors.Count; i++)
+            {
+                UnitState nb = neighbors[i];
+                if (nb != null && !nb.IsDead)
+                {
+                    ApplyDamage(source, nb, splashDmg, true, 1.0f, 0);
                 }
             }
         }
@@ -873,6 +1363,7 @@ namespace Aurelia.Core
         private bool TryInterceptBossDeath(UnitState unit)
         {
             if (!unit.IsBoss || unit.BossPhase >= 2) return false;
+            ClearTelegraphsForCaster(unit.UnitId);
             unit.BossPhase = 2;
             unit.HasRoyalAuthority = true;
 
@@ -943,12 +1434,42 @@ namespace Aurelia.Core
 
         private void HandleUnitDeath(UnitState unit)
         {
+            ClearTelegraphsForCaster(unit.UnitId);
             unit.CurrentHP = 0;
             unit.HasTaunt = false;
             Grid.RemoveFromGridCells(unit);
 
             EmitEvent(CombatEventKind.UnitDied, string.Empty, unit.UnitId, unit.BoardSide, unit.Row, unit.Col, 0,
                 $"{unit.UnitName} đã bị hạ gục!");
+
+            // Hook 5 — Relic #10 Huy Hiệu Truy Sát (hạ gục 1 địch -> +1 AP & +25 Shield toàn đội phe ta)
+            if (unit.OwnerSide == TeamSide.Enemy && HasRelic(TowerAndRelicCatalog.RelicExecutionChain))
+            {
+                GainAP(1);
+                List<UnitState> livingPlayers = Grid.GetLivingUnitsByOwner(TeamSide.Player);
+                for (int i = 0; i < livingPlayers.Count; i++)
+                {
+                    AddShield(null, livingPlayers[i], 25);
+                }
+                EmitRelicTriggered(TowerAndRelicCatalog.RelicExecutionChain, unit, unit.BoardSide, unit.Row, unit.Col, 25);
+            }
+
+            // Hook 5 — Relic #12 Trái Tim Tử Sĩ (tướng phe ta chết -> kích nổ APContribution * 35 sát thương chuẩn toàn địch)
+            if (unit.OwnerSide == TeamSide.Player && !isMartyrNovaActive && HasRelic(TowerAndRelicCatalog.RelicMartyrNova))
+            {
+                int novaDmg = Math.Max(1, unit.APContribution * 35);
+                isMartyrNovaActive = true;
+                EmitRelicTriggered(TowerAndRelicCatalog.RelicMartyrNova, unit, unit.BoardSide, unit.Row, unit.Col, novaDmg);
+                List<UnitState> livingEnemies = Grid.GetLivingUnitsByOwner(TeamSide.Enemy);
+                for (int i = 0; i < livingEnemies.Count; i++)
+                {
+                    if (!livingEnemies[i].IsDead)
+                    {
+                        ApplyDamage(null, livingEnemies[i], novaDmg, true, 1.0f, 0);
+                    }
+                }
+                isMartyrNovaActive = false;
+            }
 
             // Check Boss Royal Authority break
             if (unit.OwnerSide == TeamSide.Enemy && !unit.IsBoss)
@@ -1016,6 +1537,45 @@ namespace Aurelia.Core
 
             if (enemy.IsBoss)
             {
+                if (Rules.EnableInteractiveBoard)
+                {
+                    TelegraphZoneDto activeZone = FindTelegraphForCaster(enemy.UnitId);
+                    if (activeZone != null)
+                    {
+                        return new EnemyIntentDto
+                        {
+                            EnemyUnitId = enemy.UnitId,
+                            SkillName = activeZone.SkillName,
+                            TargetBoardSide = activeZone.TargetBoardSide,
+                            TargetRow = activeZone.CenterCell != null ? activeZone.CenterCell.Row : 0,
+                            TargetCol = activeZone.CenterCell != null ? activeZone.CenterCell.Col : 1,
+                            PredictedDamage = activeZone.Damage,
+                            IsBlast = true,
+                            StunChancePercent = activeZone.ApplyStunOnHit ? 30 : 0,
+                            TargetDescription = $"Vùng đỏ ({activeZone.TargetCells.Count} ô)",
+                            SummaryText = $"KÍCH NỔ {activeZone.Damage} (VÙNG ĐỎ)"
+                        };
+                    }
+
+                    if ((enemy.BossActionTurnCount + 1) % 2 == 0)
+                    {
+                        int chargeDmg = Math.Max(1, (int)Math.Round(enemy.CurrentATK * 1.55f, MidpointRounding.AwayFromZero));
+                        return new EnemyIntentDto
+                        {
+                            EnemyUnitId = enemy.UnitId,
+                            SkillName = "Chùy Hủy Diệt",
+                            TargetBoardSide = TeamSide.Player,
+                            TargetRow = ResolvePlayerFrontOrBackRow(),
+                            TargetCol = 1,
+                            PredictedDamage = chargeDmg,
+                            IsBlast = true,
+                            StunChancePercent = enemy.BossPhase >= 2 ? 30 : 0,
+                            TargetDescription = "Tụ lực 2 ô đỏ",
+                            SummaryText = "GỒNG CHÙY HỦY DIỆT"
+                        };
+                    }
+                }
+
                 // Check if any Player unit is INVADING the Enemy board -> Boss blasts that invader (Blast Redirect friendly-fire!)
                 UnitState invaderTarget = FindInvaderOnBoard(TeamSide.Enemy);
                 TeamSide blastBoard = invaderTarget != null ? TeamSide.Enemy : TeamSide.Player;
@@ -1099,8 +1659,174 @@ namespace Aurelia.Core
             return best ?? players[0];
         }
 
+        private void ClearTelegraphsForCaster(string casterUnitId)
+        {
+            if (string.IsNullOrEmpty(casterUnitId) || ActiveTelegraphs.Count == 0) return;
+            for (int i = ActiveTelegraphs.Count - 1; i >= 0; i--)
+            {
+                if (ActiveTelegraphs[i] == null || ActiveTelegraphs[i].CasterUnitId == casterUnitId)
+                {
+                    ActiveTelegraphs.RemoveAt(i);
+                }
+            }
+        }
+
+        private TelegraphZoneDto FindTelegraphForCaster(string casterUnitId)
+        {
+            if (string.IsNullOrEmpty(casterUnitId)) return null;
+            for (int i = 0; i < ActiveTelegraphs.Count; i++)
+            {
+                if (ActiveTelegraphs[i] != null && ActiveTelegraphs[i].CasterUnitId == casterUnitId)
+                {
+                    return ActiveTelegraphs[i];
+                }
+            }
+            return null;
+        }
+
+        private bool HasPendingTelegraphForCaster(string casterUnitId)
+        {
+            return FindTelegraphForCaster(casterUnitId) != null;
+        }
+
+        private TelegraphZoneDto CreateBossTelegraphZone(UnitState boss)
+        {
+            int centerRow = 0;
+            int centerCol = 1;
+            UnitState anchor = null;
+
+            for (int r = 0; r < GridBoardState.Rows && anchor == null; r++)
+            {
+                for (int c = 0; c < GridBoardState.Cols; c++)
+                {
+                    UnitState u = Grid.GetUnitAt(TeamSide.Player, r, c);
+                    if (u != null && !u.IsDead && u.OwnerSide == TeamSide.Player)
+                    {
+                        anchor = u;
+                        centerRow = r;
+                        centerCol = c;
+                        break;
+                    }
+                }
+            }
+
+            int secondCol = -1;
+            int[] candidateCols = centerCol == 0
+                ? new[] { 1 }
+                : (centerCol == 2 ? new[] { 1 } : new[] { 2, 0 });
+            for (int i = 0; i < candidateCols.Length; i++)
+            {
+                UnitState neighbor = Grid.GetUnitAt(TeamSide.Player, centerRow, candidateCols[i]);
+                if (neighbor != null && !neighbor.IsDead && neighbor.OwnerSide == TeamSide.Player)
+                {
+                    secondCol = candidateCols[i];
+                    break;
+                }
+            }
+            if (secondCol < 0)
+            {
+                secondCol = candidateCols[0];
+            }
+
+            List<GridCoordDto> cells = new List<GridCoordDto>
+            {
+                new GridCoordDto(centerRow, centerCol),
+                new GridCoordDto(centerRow, secondCol)
+            };
+
+            int dmg = Math.Max(1, (int)Math.Round(boss.CurrentATK * 1.55f, MidpointRounding.AwayFromZero));
+            return new TelegraphZoneDto
+            {
+                ZoneId = $"TEL_{boss.UnitId}_{TurnNumber}_{boss.BossActionTurnCount}",
+                CasterUnitId = boss.UnitId,
+                TargetBoardSide = TeamSide.Player,
+                TargetCells = cells,
+                CenterCell = new GridCoordDto(centerRow, centerCol),
+                SkillName = "Chùy Hủy Diệt",
+                Damage = dmg,
+                ApplyStunOnHit = boss.BossPhase >= 2,
+                SpawnLavaAtCenter = true
+            };
+        }
+
+        private HashSet<string> ProcessPendingTelegraphsAtEnemyTurnStart()
+        {
+            HashSet<string> castersActedViaTelegraph = new HashSet<string>();
+            if (!Rules.EnableInteractiveBoard || ActiveTelegraphs.Count == 0)
+            {
+                return castersActedViaTelegraph;
+            }
+
+            List<TelegraphZoneDto> pending = new List<TelegraphZoneDto>(ActiveTelegraphs);
+            ActiveTelegraphs.Clear();
+
+            for (int i = 0; i < pending.Count; i++)
+            {
+                if (IsBattleEnded) break;
+                TelegraphZoneDto zone = pending[i];
+                if (zone == null) continue;
+
+                UnitState caster = Grid.FindUnitById(zone.CasterUnitId);
+                if (caster == null || caster.IsDead)
+                {
+                    continue;
+                }
+
+                if (caster.Statuses.IsStunned())
+                {
+                    EmitEvent(CombatEventKind.TelegraphInterrupted, caster.UnitId, caster.UnitId,
+                        caster.BoardSide, caster.Row, caster.Col, 0, "PHA CHIEU TU LUC!");
+                    continue;
+                }
+
+                castersActedViaTelegraph.Add(caster.UnitId);
+
+                int centerRow = zone.CenterCell != null ? zone.CenterCell.Row : 0;
+                int centerCol = zone.CenterCell != null ? zone.CenterCell.Col : 1;
+                EmitEvent(CombatEventKind.TelegraphTriggered, caster.UnitId, string.Empty,
+                    zone.TargetBoardSide, centerRow, centerCol, zone.Damage, $"{zone.SkillName} KICH NO!");
+
+                int hitCount = 0;
+                if (zone.TargetCells != null)
+                {
+                    for (int c = 0; c < zone.TargetCells.Count; c++)
+                    {
+                        GridCoordDto coord = zone.TargetCells[c];
+                        if (coord == null) continue;
+                        UnitState victim = Grid.GetUnitAt(zone.TargetBoardSide, coord.Row, coord.Col);
+                        if (victim == null || victim.IsDead || victim == caster || victim.OwnerSide == caster.OwnerSide) continue;
+
+                        hitCount++;
+                        ApplyDamage(caster, victim, zone.Damage, false, 1.0f, 0);
+                        if (!victim.IsDead && zone.ApplyStunOnHit && Rng.RollChance(0.30f))
+                        {
+                            ApplyStatus(caster, victim, DomainStatusType.Stun, 1, 1, 0f);
+                        }
+                    }
+                }
+
+                if (zone.SpawnLavaAtCenter && GridBoardState.IsValidCoordinate(centerRow, centerCol))
+                {
+                    SetTileTerrain(caster, zone.TargetBoardSide, centerRow, centerCol, TileTerrainKind.Lava, 2);
+                }
+
+                if (hitCount == 0)
+                {
+                    EmitEvent(CombatEventKind.StatusText, caster.UnitId, string.Empty,
+                        zone.TargetBoardSide, centerRow, centerCol, 0, "NE DON THANH CONG!");
+                }
+
+                CheckBattleEnd();
+            }
+
+            return castersActedViaTelegraph;
+        }
+
         private void ExecuteAiEnemyTurn()
         {
+            HashSet<string> castersActedViaTelegraph = ProcessPendingTelegraphsAtEnemyTurnStart();
+            if (IsBattleEnded) return;
+
             List<UnitState> enemies = Grid.GetLivingUnitsByOwner(TeamSide.Enemy);
             for (int i = 0; i < enemies.Count; i++)
             {
@@ -1112,6 +1838,15 @@ namespace Aurelia.Core
                 {
                     EmitEvent(CombatEventKind.Log, enemy.UnitId, string.Empty, enemy.BoardSide, enemy.Row, enemy.Col, 0,
                         $"{enemy.UnitName} bị Choáng — bỏ qua lượt!");
+                    continue;
+                }
+
+                if (castersActedViaTelegraph.Contains(enemy.UnitId))
+                {
+                    if (enemy.IsBoss)
+                    {
+                        enemy.BossActionTurnCount++;
+                    }
                     continue;
                 }
 
@@ -1137,6 +1872,20 @@ namespace Aurelia.Core
                         SummonMinionsIntoEmptyEnemyCells(enemy, 3);
                     }
 
+                    enemy.BossActionTurnCount++;
+                    if (Rules.EnableInteractiveBoard &&
+                        enemy.BossActionTurnCount % 2 == 0 &&
+                        !HasPendingTelegraphForCaster(enemy.UnitId))
+                    {
+                        TelegraphZoneDto zone = CreateBossTelegraphZone(enemy);
+                        ActiveTelegraphs.Add(zone);
+                        EmitEvent(CombatEventKind.TelegraphPlaced, enemy.UnitId, string.Empty,
+                            zone.TargetBoardSide, zone.CenterCell.Row, zone.CenterCell.Col, zone.Damage,
+                            "GONG CHUY HUY DIET!");
+                        CheckBattleEnd();
+                        continue;
+                    }
+
                     UnitState invader = FindInvaderOnBoard(TeamSide.Enemy);
                     TeamSide blastBoard = invader != null ? TeamSide.Enemy : TeamSide.Player;
                     int targetCol = invader != null ? invader.Col : 1;
@@ -1146,8 +1895,8 @@ namespace Aurelia.Core
                     for (int t = 0; t < targets.Count; t++)
                     {
                         UnitState hit = targets[t];
-                        if (hit == null || hit.IsDead) continue;
-                        // If blasting Enemy board because of Invader, friendly-fire hits adjacent enemies too!
+                        if (hit == null || hit.IsDead || hit == enemy) continue;
+                        // If blasting Enemy board because of Invader, friendly-fire hits adjacent enemies too (never the Boss itself)!
                         if (blastBoard == TeamSide.Player && hit.OwnerSide != TeamSide.Player) continue;
 
                         bool isCenter = hit.Col == targetCol;
@@ -1259,8 +2008,18 @@ namespace Aurelia.Core
                 MaxTurnsLimit = MaxTurnsLimit,
                 IsBattleEnded = IsBattleEnded,
                 HasWinner = HasWinner,
-                WinnerSide = WinnerSide
+                WinnerSide = WinnerSide,
+                Rules = Rules != null ? Rules.Clone() : BattleRulesConfig.CreateClassic()
             };
+            snap.ActiveRelicIds.AddRange(ActiveRelicIds);
+            snap.Tiles = Grid.ExportTerrains();
+            for (int i = 0; i < ActiveTelegraphs.Count; i++)
+            {
+                if (ActiveTelegraphs[i] != null)
+                {
+                    snap.Telegraphs.Add(ActiveTelegraphs[i].Clone());
+                }
+            }
             snap.PlayerTacticalCardIds.AddRange(PlayerTacticalCardIds);
             snap.EnemyTacticalCardIds.AddRange(EnemyTacticalCardIds);
             foreach (KeyValuePair<string, int> kv in TacticalCooldowns)
@@ -1292,8 +2051,10 @@ namespace Aurelia.Core
                     IgnoreFrontlineLock = u.IgnoreFrontlineLock,
                     HasUsedFreeMoveThisTurn = u.HasUsedFreeMoveThisTurn,
                     HasActedSkillThisTurn = u.HasActedSkillThisTurn,
+                    HasClaimedHolyEntryShieldThisTurn = u.HasClaimedHolyEntryShieldThisTurn,
                     PassiveId = u.PassiveId,
                     BossPhase = u.BossPhase,
+                    BossActionTurnCount = u.BossActionTurnCount,
                     HasRoyalAuthority = u.HasRoyalAuthority,
                     HasSummonedPhase1Minions = u.HasSummonedPhase1Minions
                 };
