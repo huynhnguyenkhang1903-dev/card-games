@@ -824,6 +824,86 @@ namespace Aurelia.Tests
             Assert.AreEqual(allRelics[11].Id, lastRoll[0].Id);
         }
 
+        [Test]
+        public void StoryLore_AllSixHeroesHaveNonEmptyBackstory()
+        {
+            GameCatalog.EnsureInitialized();
+            string[] expectedHeroIds =
+            {
+                "Paladin",
+                "Sniper",
+                "Assassin",
+                "Mage",
+                "MagmaGolem",
+                "GoblinKingAlly"
+            };
+
+            for (int i = 0; i < expectedHeroIds.Length; i++)
+            {
+                HeroDefinition def = GameCatalog.GetHero(expectedHeroIds[i]);
+                Assert.IsNotNull(def, $"Không tìm thấy HeroDefinition cho '{expectedHeroIds[i]}'.");
+                Assert.IsFalse(string.IsNullOrWhiteSpace(def.Backstory), $"Tướng '{expectedHeroIds[i]}' thiếu trường Backstory.");
+                Assert.GreaterOrEqual(def.Backstory.Trim().Length, 40, $"Tiểu sử của '{expectedHeroIds[i]}' quá ngắn.");
+            }
+        }
+
+        [Test]
+        public void BossPhase2_Act3BossesEmitDistinctLoreDialogue()
+        {
+            string hungrySunBanter = TriggerBossPhase2AndExtractBanter("BOSS_HUNGRY_SUN", "Hiện Thân Mặt Trời Đói Khát");
+            string solariusBanter = TriggerBossPhase2AndExtractBanter("BOSS_SOLARIUS", "Tổng Giám Mục Solarius");
+            string goblinKingBanter = TriggerBossPhase2AndExtractBanter("BOSS_GOBLIN_KING", "Vua Krag'thar");
+
+            Assert.IsFalse(string.IsNullOrWhiteSpace(hungrySunBanter), "BOSS_HUNGRY_SUN phải phát thoại Banter khi sang Phase 2.");
+            Assert.IsFalse(string.IsNullOrWhiteSpace(solariusBanter), "BOSS_SOLARIUS phải phát thoại Banter khi sang Phase 2.");
+            Assert.IsFalse(hungrySunBanter.Contains("giải phóng sức mạnh Phase 2!"), "BOSS_HUNGRY_SUN không được rơi về câu thoại mặc định.");
+            Assert.IsFalse(solariusBanter.Contains("giải phóng sức mạnh Phase 2!"), "BOSS_SOLARIUS không được rơi về câu thoại mặc định.");
+            Assert.AreNotEqual(hungrySunBanter, solariusBanter, "Hai Boss Chương 3 phải có thoại Phase 2 riêng biệt.");
+            Assert.AreNotEqual(hungrySunBanter, goblinKingBanter);
+            Assert.AreNotEqual(solariusBanter, goblinKingBanter);
+        }
+
+        private static string TriggerBossPhase2AndExtractBanter(string bossTemplateId, string bossName)
+        {
+            BattleEngine engine = new BattleEngine();
+            engine.Initialize(new BattleStartConfigDto
+            {
+                MatchSeed = 777,
+                OverrideStartingAP = 10,
+                Rules = BattleRulesConfig.CreateEnhanced(),
+                Units = new List<UnitSetupSlotDto>
+                {
+                    StoryCatalog.CreateHeroSlot("P_SNIPER", "Sniper", TeamSide.Player, TeamSide.Player, 0, 1),
+                    StoryCatalog.CreateCustomEnemySlot("E_BOSS", bossTemplateId, bossName, 1, 1, 100, 0, true)
+                }
+            });
+
+            UnitState boss = engine.Grid.FindUnitById("E_BOSS");
+            Assert.IsNotNull(boss);
+            boss.HasSummonedPhase1Minions = true;
+
+            CombatCommandResultDto res = engine.ExecuteCommand(new CombatCommandDto
+            {
+                CommandType = CombatCommandType.PlayCard,
+                ActorSide = TeamSide.Player,
+                CasterUnitId = "P_SNIPER",
+                CardId = "CARD_SNIPER_BASIC",
+                TargetUnitId = "E_BOSS"
+            });
+
+            Assert.IsTrue(res.Success);
+            Assert.AreEqual(2, boss.BossPhase, $"{bossTemplateId} phải chuyển sang Phase 2 sau khi cạn thanh máu 1.");
+
+            for (int i = 0; i < res.Events.Count; i++)
+            {
+                if (res.Events[i] != null && res.Events[i].Kind == CombatEventKind.Banter)
+                {
+                    return res.Events[i].Text;
+                }
+            }
+            return string.Empty;
+        }
+
         private static bool HasEvent(List<CombatEventDto> events, CombatEventKind kind, string textContains)
         {
             if (events == null) return false;

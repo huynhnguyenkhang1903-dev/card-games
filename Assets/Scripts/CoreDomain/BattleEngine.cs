@@ -277,9 +277,9 @@ namespace Aurelia.Core
                     error = "Thẻ chiến thuật không nằm trong bộ bài trận này.";
                     return false;
                 }
-                if (GetTacticalCooldown(card.CardId) > 0)
+                if (GetTacticalCooldown(ActiveSide, card.CardId) > 0)
                 {
-                    error = $"Thẻ đang hồi chiêu ({GetTacticalCooldown(card.CardId)} lượt).";
+                    error = $"Thẻ đang hồi chiêu ({GetTacticalCooldown(ActiveSide, card.CardId)} lượt).";
                     return false;
                 }
                 if (caster == null || caster.IsDead || caster.OwnerSide != ActiveSide)
@@ -344,7 +344,7 @@ namespace Aurelia.Core
             CurrentAP -= card.Cost;
             if (isTactical)
             {
-                SetTacticalCooldown(card.CardId, card.Cooldown);
+                SetTacticalCooldown(ActiveSide, card.CardId, card.Cooldown);
             }
             else
             {
@@ -686,9 +686,13 @@ namespace Aurelia.Core
                 List<string> tacKeys = new List<string>(TacticalCooldowns.Keys);
                 for (int k = 0; k < tacKeys.Count; k++)
                 {
-                    if (TacticalCooldowns[tacKeys[k]] > 0)
+                    string key = tacKeys[k];
+                    bool belongsToSide = side == TeamSide.Enemy
+                        ? key.StartsWith("E|", StringComparison.Ordinal)
+                        : !key.StartsWith("E|", StringComparison.Ordinal);
+                    if (belongsToSide && TacticalCooldowns[key] > 0)
                     {
-                        TacticalCooldowns[tacKeys[k]]--;
+                        TacticalCooldowns[key]--;
                     }
                 }
             }
@@ -1385,9 +1389,23 @@ namespace Aurelia.Core
 
             int summoned = SummonMinionsIntoEmptyEnemyCells(unit, 5);
 
-            string banter = unit.TemplateId == "BOSS_GOBLIN_KING"
-                ? "Vua Krag'thar: \"Lũ ngốc Sunsworn! Chính Giáo Hội Aurelia mới là kẻ đang đốt cạn Lõi Nhiệt của thế giới này!\""
-                : $"{unit.UnitName} giải phóng sức mạnh Phase 2!";
+            string banter;
+            if (string.Equals(unit.TemplateId, "BOSS_GOBLIN_KING", StringComparison.OrdinalIgnoreCase))
+            {
+                banter = "Vua Krag'thar: \"Lũ ngốc Sunsworn! Chính Giáo Hội Aurelia mới là kẻ đang đốt cạn Lõi Nhiệt của thế giới này!\"";
+            }
+            else if (string.Equals(unit.TemplateId, "BOSS_HUNGRY_SUN", StringComparison.OrdinalIgnoreCase))
+            {
+                banter = "Mặt Trời Đói Khát: \"ẤN CHÚ TRÊN NGỰC CÁC NGƯƠI THUỘC VỀ LÒ THÁI DƯƠNG! HÃY HIẾN DÂNG SINH LỰC ĐỂ AURELIA BẤT DIỆT!\"";
+            }
+            else if (string.Equals(unit.TemplateId, "BOSS_SOLARIUS", StringComparison.OrdinalIgnoreCase))
+            {
+                banter = "Tổng Giám Mục Solarius: \"Kẻ phản nghịch Aurelius! Ta đã giữ cho kinh thành sống sót suốt mười năm — ngọn lửa Nhật Thực sẽ thiêu rụi cả hai tộc!\"";
+            }
+            else
+            {
+                banter = $"{unit.UnitName} giải phóng sức mạnh Phase 2!";
+            }
 
             EmitEvent(CombatEventKind.BossPhase2, unit.UnitId, unit.UnitId, unit.BoardSide, unit.Row, unit.Col, summoned,
                 $"{unit.UnitName} SANG PHASE 2! Gọi {summoned} hộ vệ (các ô bị Đột kích giữ nguyên không thể triệu hồi)!");
@@ -1965,12 +1983,30 @@ namespace Aurelia.Core
 
         public int GetTacticalCooldown(string cardId)
         {
-            return TacticalCooldowns.TryGetValue(cardId, out int cd) ? cd : 0;
+            return GetTacticalCooldown(TeamSide.Player, cardId);
+        }
+
+        public int GetTacticalCooldown(TeamSide side, string cardId)
+        {
+            if (string.IsNullOrEmpty(cardId)) return 0;
+            string key = ResolveTacticalCooldownKey(side, cardId);
+            return TacticalCooldowns.TryGetValue(key, out int cd) ? cd : 0;
         }
 
         public void SetTacticalCooldown(string cardId, int cd)
         {
-            TacticalCooldowns[cardId] = Math.Max(0, cd);
+            SetTacticalCooldown(TeamSide.Player, cardId, cd);
+        }
+
+        public void SetTacticalCooldown(TeamSide side, string cardId, int cd)
+        {
+            if (string.IsNullOrEmpty(cardId)) return;
+            TacticalCooldowns[ResolveTacticalCooldownKey(side, cardId)] = Math.Max(0, cd);
+        }
+
+        private static string ResolveTacticalCooldownKey(TeamSide side, string cardId)
+        {
+            return side == TeamSide.Enemy ? "E|" + cardId : cardId;
         }
 
         public void EmitEvent(CombatEventKind kind, string srcId, string dstId, TeamSide side, int row, int col, int amount, string text, DomainStatusType statusType = DomainStatusType.Stun)

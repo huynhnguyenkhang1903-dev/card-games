@@ -64,6 +64,7 @@ namespace Aurelia.Core
         public string PassiveId = string.Empty;
         public string PassiveName = string.Empty;
         public string PassiveDescription = string.Empty;
+        public string Backstory = string.Empty;
         public List<string> CardIds = new List<string>();
     }
 
@@ -510,6 +511,7 @@ namespace Aurelia.Core
                 PassiveId = "PASSIVE_PALADIN_MORNING_LIGHT",
                 PassiveName = "Ánh Sáng Ban Mai",
                 PassiveDescription = "Đầu lượt, nếu HP > 80% Max HP, tạo 30 Khiên cho đồng minh có HP hiện tại thấp nhất.",
+                Backstory = "Ser Aurelius là đội trưởng Đội Sunsworn, từng đặt trọn niềm tin vào Giáo Hội Aurelia trước khi phát hiện bí mật đen tối phía sau Lò Thái Dương. Anh giương khiên trấn giữ tiền tuyến để bảo vệ đồng đội khỏi trở thành vật tế cho ngọn lửa giả tạo.",
                 CardIds = new List<string> { "CARD_PALADIN_BASIC", "CARD_PALADIN_SKILL", "CARD_PALADIN_ULT" }
             });
             AddHero(new HeroDefinition
@@ -523,6 +525,7 @@ namespace Aurelia.Core
                 PassiveId = "PASSIVE_SNIPER_LIGHT_STEP",
                 PassiveName = "Bước Chân Khinh Linh",
                 PassiveDescription = "Lần Di chuyển chiến thuật hoặc Rút lui đầu tiên mỗi lượt tốn 0 AP.",
+                Backstory = "Lyra trưởng thành nơi biên ải Tro Tàn và gia nhập Sunsworn nhằm bảo vệ người em trai vừa nhận lệnh Khắc Ấn của Giáo Hội. Ống ngắm sắc bén giúp cô bắn xuyên mọi phòng tuyến và vạch trần sự thật ẩn sau những mật lệnh xâm lược.",
                 CardIds = new List<string> { "CARD_SNIPER_BASIC", "CARD_SNIPER_SKILL", "CARD_SNIPER_ULT" }
             });
             AddHero(new HeroDefinition
@@ -536,6 +539,7 @@ namespace Aurelia.Core
                 PassiveId = "PASSIVE_ASSASSIN_TOXIC_BLADE",
                 PassiveName = "Lưỡi Dao Tẩm Độc",
                 PassiveDescription = "Gây +20% sát thương lên mục tiêu đang dính DoT; khi Đột kích sân địch nhận +30 Xuyên giáp.",
+                Backstory = "Vesper từng là đặc vụ thu thập mật thư cho Thánh Đường trước khi rời bỏ tổ chức vì những vụ thanh trừng nhân chứng dưới lòng đất. Hắn thông thạo chiến thuật đột kích hậu phương và kết liễu mục tiêu bằng lưỡi dao tẩm độc.",
                 CardIds = new List<string> { "CARD_ASSASSIN_BASIC", "CARD_ASSASSIN_SKILL", "CARD_ASSASSIN_ULT" }
             });
             AddHero(new HeroDefinition
@@ -549,6 +553,7 @@ namespace Aurelia.Core
                 PassiveId = "PASSIVE_MAGE_ETERNAL_FLAME",
                 PassiveName = "Ngọn Lửa Vĩnh Hằng",
                 PassiveDescription = "Đòn đánh Thiêu đốt tự động lan +1 tầng Burn sang 1 kẻ địch ở ô kề bên.",
+                Backstory = "Ignis Vael là học giả trận pháp nghiên cứu mạch nhiệt Địa Tâm tại Aurelia, người đầu tiên giải mã hoa văn hút sinh khí khắc trên ấn chú Sunsworn. Ngọn lửa tinh tú của ông vừa thiêu rụi kẻ cản đường, vừa mở lối trả hơi ấm tự nhiên về lòng đất.",
                 CardIds = new List<string> { "CARD_MAGE_BASIC", "CARD_MAGE_SKILL", "CARD_MAGE_ULT" }
             });
             AddHero(new HeroDefinition
@@ -562,6 +567,7 @@ namespace Aurelia.Core
                 PassiveId = "PASSIVE_GOLEM_LAVA_CRUST",
                 PassiveName = "Vỏ Đá Dung Nham",
                 PassiveDescription = "Khi dùng chiêu Đẩy/Kéo hoặc chịu đòn trực tiếp, tự tích +25 Khiên và phản 15% DEF sát thương chuẩn.",
+                Backstory = "Kael-04 mang trong lõi đá linh hồn bị phong ấn của Kael — Đội trưởng Sunsworn khóa thứ I bị Solarius ném vào Lò Thái Dương trong Đêm Nhật Thực 10 năm trước. Bước vào địa đạo cổ đại, ký ức của người chiến binh ấy thức tỉnh để đòi lại công lý.",
                 CardIds = new List<string> { "CARD_GOLEM_BASIC", "CARD_GOLEM_SKILL", "CARD_GOLEM_ULT" }
             });
             AddHero(new HeroDefinition
@@ -575,6 +581,7 @@ namespace Aurelia.Core
                 PassiveId = "PASSIVE_GOBLIN_ROYAL_VOW",
                 PassiveName = "Lời Thề Tro Tàn",
                 PassiveDescription = "Khi Đột kích hoặc đứng Tiền tuyến, nhận +25 DEF và hồi 40 HP đầu lượt.",
+                Backstory = "Vị vua kiêu hãnh của tộc Ash-Kin, người suốt một thập kỷ qua đã giữ Mảnh Lõi Lửa cuối cùng trước những đường ống hút sinh khí của Giáo Hội. Khi nhận ra Đội Sunsworn cũng là nạn nhân của Solarius, ông lập lời thề liên minh đòi lại bình minh cho cả hai tộc.",
                 CardIds = new List<string> { "CARD_GOBLINKING_BASIC", "CARD_GOBLINKING_SKILL", "CARD_GOBLINKING_ULT" }
             });
         }

@@ -148,6 +148,15 @@ namespace Antigravity.UI
         private Func<int, bool> trySpendGoldCallback;
         private Func<int> getGoldBalanceCallback;
         private Func<int> getGemBalanceCallback;
+        private Button watchAdSpinButton;
+        private Text watchAdSpinButtonText;
+        private Image watchAdSpinButtonBg;
+        private RectTransform watchAdSpinButtonRt;
+        private RewardedAdManager cachedAdManager;
+        private bool adSpinVisualInitialized = false;
+        private int lastAdSpinCooldownSec = -1;
+        private bool lastAdSpinCanWatch = false;
+        private bool lastAdSpinHighlight = false;
 
         public void SetMainMenuOwner(TacticalMainMenuUI menu)
         {
@@ -158,6 +167,18 @@ namespace Antigravity.UI
         {
             StopAllCoroutines();
             isSpinning = false;
+            if (watchAdSpinButtonRt != null)
+            {
+                watchAdSpinButtonRt.localScale = Vector3.one;
+            }
+        }
+
+        private void Update()
+        {
+            if (WheelModalRoot != null && !WheelModalRoot.activeSelf) return;
+            if (watchAdSpinButton == null) return;
+
+            RefreshWatchAdSpinButtonVisual(false);
         }
 
         public void Initialize(
@@ -196,6 +217,7 @@ namespace Antigravity.UI
             }
 
             if (ResultPopupRoot != null) ResultPopupRoot.SetActive(false);
+            EnsureWatchAdSpinButton();
             RefreshBalanceFromCallbacks();
             UpdateSpinButtonState();
         }
@@ -212,6 +234,7 @@ namespace Antigravity.UI
             modalRoot.SetActive(true);
             modalRoot.transform.SetAsLastSibling();
             if (ResultPopupRoot != null) ResultPopupRoot.SetActive(false);
+            EnsureWatchAdSpinButton();
             RefreshBalanceFromCallbacks();
             UpdateSpinButtonState();
             menu?.RefreshModeBarVisibility();
@@ -267,7 +290,7 @@ namespace Antigravity.UI
                     if (FreeSpinCountText != null)
                     {
                         FreeSpinCountText.color = new Color(1f, 0.42f, 0.42f);
-                        FreeSpinCountText.text = $"Cần {SpinCostGold} Vàng hoặc Vé quay (nhận khi thắng ải)!";
+                        FreeSpinCountText.text = $"Cần {SpinCostGold} Vàng hoặc bấm [XEM QC +1 LƯỢT QUAY] miễn phí!";
                     }
                     return;
                 }
@@ -283,6 +306,7 @@ namespace Antigravity.UI
         {
             isSpinning = true;
             if (SpinButton != null) SpinButton.interactable = false;
+            if (watchAdSpinButton != null) watchAdSpinButton.interactable = false;
 
             int targetIndex = PickRewardIndex();
             float segmentAngle = 360f / Mathf.Max(1, Rewards.Count);
@@ -389,12 +413,210 @@ namespace Antigravity.UI
             }
             if (SpinButtonText != null)
             {
-                SpinButtonText.text = FreeSpinsAvailable > 0 ? "QUAY DANH HIỆU (MIỄN PHÍ)" : $"QUAY ({SpinCostGold} VÀNG)";
+                SpinButtonText.resizeTextForBestFit = true;
+                SpinButtonText.resizeTextMinSize = 12;
+                SpinButtonText.resizeTextMaxSize = 18;
+                SpinButtonText.text = FreeSpinsAvailable > 0 ? "QUAY MIỄN PHÍ" : $"QUAY ({SpinCostGold} VÀNG)";
             }
             if (SpinButton != null)
             {
                 SpinButton.interactable = !isSpinning;
             }
+            RefreshWatchAdSpinButtonVisual(true);
+        }
+
+        private void EnsureWatchAdSpinButton()
+        {
+            if (SpinButton == null) return;
+            Transform parent = SpinButton.transform.parent;
+            if (parent == null) return;
+
+            // Tách gọn 2 nút ngang hàng ở đáy hộp thoại Vòng Quay, không đè đĩa quay hay nút đóng
+            RectTransform spinRt = SpinButton.GetComponent<RectTransform>();
+            if (spinRt != null)
+            {
+                spinRt.anchorMin = new Vector2(0.05f, 0.03f);
+                spinRt.anchorMax = new Vector2(0.49f, 0.12f);
+                spinRt.offsetMin = Vector2.zero;
+                spinRt.offsetMax = Vector2.zero;
+            }
+
+            if (watchAdSpinButton != null) return;
+
+            Transform existing = parent.Find("WatchAdSpinButton");
+            if (existing != null)
+            {
+                watchAdSpinButton = existing.GetComponent<Button>();
+                watchAdSpinButtonBg = existing.GetComponent<Image>();
+                watchAdSpinButtonRt = existing.GetComponent<RectTransform>();
+                watchAdSpinButtonText = existing.GetComponentInChildren<Text>(true);
+            }
+            else
+            {
+                GameObject go = new GameObject("WatchAdSpinButton", typeof(RectTransform), typeof(Image), typeof(Button));
+                go.transform.SetParent(parent, false);
+                watchAdSpinButtonRt = go.GetComponent<RectTransform>();
+                watchAdSpinButtonRt.anchorMin = new Vector2(0.51f, 0.03f);
+                watchAdSpinButtonRt.anchorMax = new Vector2(0.95f, 0.12f);
+                watchAdSpinButtonRt.offsetMin = Vector2.zero;
+                watchAdSpinButtonRt.offsetMax = Vector2.zero;
+
+                watchAdSpinButtonBg = go.GetComponent<Image>();
+                AureliaGraphicsUpgrader.ApplyBeveledFrame(watchAdSpinButtonBg, DarkFantasyFrameStyle.EmeraldButton, false);
+
+                GameObject lblGo = new GameObject("Label", typeof(RectTransform), typeof(Text));
+                lblGo.transform.SetParent(go.transform, false);
+                RectTransform lrt = lblGo.GetComponent<RectTransform>();
+                lrt.anchorMin = new Vector2(0.04f, 0.04f);
+                lrt.anchorMax = new Vector2(0.96f, 0.96f);
+                lrt.offsetMin = Vector2.zero;
+                lrt.offsetMax = Vector2.zero;
+
+                watchAdSpinButtonText = lblGo.GetComponent<Text>();
+                watchAdSpinButtonText.font = ResolveWheelFont();
+                watchAdSpinButtonText.fontSize = 15;
+                watchAdSpinButtonText.resizeTextForBestFit = true;
+                watchAdSpinButtonText.resizeTextMinSize = 11;
+                watchAdSpinButtonText.resizeTextMaxSize = 16;
+                watchAdSpinButtonText.fontStyle = FontStyle.Bold;
+                watchAdSpinButtonText.color = Color.white;
+                watchAdSpinButtonText.alignment = TextAnchor.MiddleCenter;
+                watchAdSpinButtonText.raycastTarget = false;
+                watchAdSpinButtonText.text = "XEM QC +1 LƯỢT QUAY";
+
+                watchAdSpinButton = go.GetComponent<Button>();
+            }
+
+            if (watchAdSpinButton != null)
+            {
+                watchAdSpinButton.onClick.RemoveAllListeners();
+                watchAdSpinButton.onClick.AddListener(OnWatchAdSpinClicked);
+            }
+        }
+
+        private void OnWatchAdSpinClicked()
+        {
+            if (isSpinning) return;
+            RewardedAdManager adMgr = ResolveRewardedAdManager();
+            if (adMgr == null || !adMgr.CanWatchSpinAd) return;
+
+            ProceduralAudioManager.EnsureExists().PlaySfx(GameSfxKind.UiClick);
+            adMgr.WatchAdForExtraSpin(OnExtraSpinGrantedFromAd);
+        }
+
+        private void OnExtraSpinGrantedFromAd()
+        {
+            PlayerSaveDataDto save = JsonSaveService.Load();
+            save.WheelFreeSpins = Mathf.Max(0, save.WheelFreeSpins) + 1;
+            JsonSaveService.Save(save);
+            FreeSpinsAvailable = save.WheelFreeSpins;
+
+            UpdateSpinButtonState();
+            RefreshBalanceFromCallbacks();
+            TacticalMainMenuUI menu = ownerMenu != null ? ownerMenu : FindAnyObjectByType<TacticalMainMenuUI>();
+            menu?.OnInventoryUpdated();
+            ProceduralAudioManager.EnsureExists().PlaySfx(GameSfxKind.Victory);
+
+            if (FreeSpinCountText != null)
+            {
+                FreeSpinCountText.color = new Color(0.42f, 1f, 0.58f);
+                FreeSpinCountText.text = $"Đã nhận +1 Lượt Quay từ QC! Lượt miễn phí: {FreeSpinsAvailable}";
+            }
+        }
+
+        private void RefreshWatchAdSpinButtonVisual(bool force)
+        {
+            if (watchAdSpinButton == null) return;
+
+            RewardedAdManager adMgr = ResolveRewardedAdManager();
+            float cd = adMgr != null ? adMgr.SpinCooldownRemaining : 0f;
+            int cdSec = cd > 0.01f ? Mathf.CeilToInt(cd) : 0;
+            bool canWatch = !isSpinning && (adMgr == null || adMgr.CanWatchSpinAd);
+            bool highlightFreeOption = canWatch && FreeSpinsAvailable == 0;
+
+            if (force || !adSpinVisualInitialized || cdSec != lastAdSpinCooldownSec || canWatch != lastAdSpinCanWatch || highlightFreeOption != lastAdSpinHighlight)
+            {
+                adSpinVisualInitialized = true;
+                lastAdSpinCooldownSec = cdSec;
+                lastAdSpinCanWatch = canWatch;
+                lastAdSpinHighlight = highlightFreeOption;
+
+                watchAdSpinButton.interactable = canWatch;
+
+                if (watchAdSpinButtonText != null)
+                {
+                    if (cdSec > 0)
+                    {
+                        watchAdSpinButtonText.text = $"QC QUAY SAU {cdSec}s";
+                        watchAdSpinButtonText.color = new Color(0.80f, 0.84f, 0.90f);
+                    }
+                    else if (highlightFreeOption)
+                    {
+                        watchAdSpinButtonText.text = "[MIỄN PHÍ] XEM QC +1 LƯỢT";
+                        watchAdSpinButtonText.color = new Color(1f, 0.95f, 0.58f);
+                    }
+                    else
+                    {
+                        watchAdSpinButtonText.text = "XEM QC +1 LƯỢT QUAY";
+                        watchAdSpinButtonText.color = Color.white;
+                    }
+                }
+
+                if (watchAdSpinButtonBg != null)
+                {
+                    watchAdSpinButtonBg.color = highlightFreeOption
+                        ? new Color(1f, 0.96f, 0.72f, 1f)
+                        : Color.white;
+                }
+            }
+
+            if (watchAdSpinButtonRt != null)
+            {
+                if (highlightFreeOption)
+                {
+                    float pulse = 1.0f + 0.025f * Mathf.Sin(Time.unscaledTime * 5.2f);
+                    watchAdSpinButtonRt.localScale = new Vector3(pulse, pulse, 1f);
+                }
+                else if (watchAdSpinButtonRt.localScale != Vector3.one)
+                {
+                    watchAdSpinButtonRt.localScale = Vector3.one;
+                }
+            }
+        }
+
+        private RewardedAdManager ResolveRewardedAdManager()
+        {
+            if (ownerMenu != null && ownerMenu.RewardedAd != null)
+            {
+                cachedAdManager = ownerMenu.RewardedAd;
+                return cachedAdManager;
+            }
+            if (cachedAdManager == null)
+            {
+                cachedAdManager = FindAnyObjectByType<RewardedAdManager>(FindObjectsInactive.Include);
+            }
+            return cachedAdManager;
+        }
+
+        private Font ResolveWheelFont()
+        {
+            if (SpinButtonText != null && SpinButtonText.font != null)
+            {
+                return SpinButtonText.font;
+            }
+            if (FreeSpinCountText != null && FreeSpinCountText.font != null)
+            {
+                return FreeSpinCountText.font;
+            }
+            Font[] loaded = Resources.FindObjectsOfTypeAll<Font>();
+            for (int i = 0; i < loaded.Length; i++)
+            {
+                if (loaded[i] != null && loaded[i].name.IndexOf("LiberationSans", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    return loaded[i];
+                }
+            }
+            return Font.CreateDynamicFontFromOSFont("Arial", 16);
         }
     }
 }

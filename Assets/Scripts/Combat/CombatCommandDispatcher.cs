@@ -76,7 +76,13 @@ namespace Aurelia.UnityClient.Combat
         public void Dispose() { }
     }
 
-    public class OnlinePvpDispatcher : ICombatCommandDispatcher
+    /// <summary>
+    /// Dispatcher PvP 1v1 thời gian thực dùng Photon PUN 2:
+    /// - MasterClient (TeamSide.Player): giữ thực thể BattleEngine authoritative (BattleRulesConfig.CreateEnhanced),
+    ///   xử lý lệnh cục bộ + EVT_CLIENT_COMMAND, phát EVT_ENGINE_RESULT tới cả 2 máy.
+    /// - Client (TeamSide.Enemy): gửi CombatCommandDto qua EVT_CLIENT_COMMAND và đồng bộ bản sao local từ EVT_ENGINE_RESULT.
+    /// </summary>
+    public class PhotonPvpDispatcher : ICombatCommandDispatcher
     {
         public BattleEngine Engine { get; private set; }
         public TeamSide LocalActorSide { get; private set; }
@@ -85,38 +91,74 @@ namespace Aurelia.UnityClient.Combat
         public event Action<BattleSnapshotDto, List<CombatEventDto>> OnMatchStateUpdated;
         public event Action<string> OnCommandRejected;
 
-        private readonly SignalRPvpClient client;
-        private readonly string roomCode;
-        private readonly string playerId;
+        private readonly PhotonPvpClient client;
+        private readonly bool isAuthoritativeMaster;
 
-        public OnlinePvpDispatcher(SignalRPvpClient signalRClient, string roomCode, string playerId, TeamSide localSide, BattleSnapshotDto initialSnapshot)
+        public PhotonPvpDispatcher(
+            PhotonPvpClient photonClient,
+            TeamSide localSide,
+            BattleStartConfigDto startConfig,
+            BattleSnapshotDto initialSnapshot)
         {
-            this.client = signalRClient;
-            this.roomCode = roomCode;
-            this.playerId = playerId;
+            this.client = photonClient;
             this.LocalActorSide = localSide;
-            this.Engine = new BattleEngine();
-            ApplySnapshotToLocalMirror(initialSnapshot);
+            this.isAuthoritativeMaster = localSide == TeamSide.Player && (photonClient == null || photonClient.IsMasterClient);
+
+            if (isAuthoritativeMaster)
+            {
+                Engine = photonClient != null
+                    ? photonClient.TakeOrCreateMasterEngine(startConfig)
+                    : CreateEnhancedFallbackEngine(startConfig);
+            }
+            else
+            {
+                Engine = new BattleEngine();
+                BattleSnapshotDto snapToApply = (photonClient != null && photonClient.LatestSyncedSnapshot != null)
+                    ? photonClient.LatestSyncedSnapshot
+                    : initialSnapshot;
+                ApplySnapshotToLocalMirror(snapToApply);
+            }
 
             if (this.client != null)
             {
-                this.client.OnCommandApplied += HandleServerCommandApplied;
-                this.client.OnServerError += HandleServerError;
+                this.client.OnEngineResultReceived += HandleEngineResultReceived;
+                if (isAuthoritativeMaster)
+                {
+                    this.client.OnClientCommandReceived += HandleRemoteClientCommand;
+                    this.client.OnSnapshotResyncRequested += HandleSnapshotResyncRequested;
+                }
             }
         }
 
         public void RaiseInitialState(BattleSnapshotDto initialSnapshot)
         {
-            BattleSnapshotDto safeSnap = initialSnapshot ?? Engine.ExportSnapshot();
+            if (isAuthoritativeMaster)
+            {
+                BattleSnapshotDto snap = Engine != null ? Engine.ExportSnapshot() : initialSnapshot;
+                LocalCombatDispatcher.NormalizeSnapshotCollections(snap);
+                OnMatchStateUpdated?.Invoke(snap, new List<CombatEventDto>());
+                return;
+            }
+
+            BattleSnapshotDto safeSnap = (client != null && client.LatestSyncedSnapshot != null)
+                ? client.LatestSyncedSnapshot
+                : (initialSnapshot ?? Engine.ExportSnapshot());
             ApplySnapshotToLocalMirror(safeSnap);
             OnMatchStateUpdated?.Invoke(safeSnap, new List<CombatEventDto>());
+            client?.RequestSnapshotResync();
         }
 
         public void SubmitCommand(CombatCommandDto command)
         {
-            if (client == null || !client.IsConnected)
+            if (command == null || Engine == null) return;
+            if (client == null || !client.IsInRoom)
             {
-                OnCommandRejected?.Invoke("Mất kết nối tới PvP Server!");
+                OnCommandRejected?.Invoke("Mất kết nối tới phòng PvP Photon!");
+                return;
+            }
+            if (Engine.IsBattleEnded)
+            {
+                OnCommandRejected?.Invoke("Trận đấu đã kết thúc!");
                 return;
             }
             if (Engine.ActiveSide != LocalActorSide)
@@ -124,31 +166,98 @@ namespace Aurelia.UnityClient.Combat
                 OnCommandRejected?.Invoke("Đang là lượt của đối thủ!");
                 return;
             }
+
             command.ActorSide = LocalActorSide;
-            client.SendCombatCommand(roomCode, playerId, command);
+
+            if (isAuthoritativeMaster)
+            {
+                CombatCommandResultDto res = Engine.ExecuteCommand(command);
+                if (!res.Success)
+                {
+                    OnCommandRejected?.Invoke(res.ErrorMessage);
+                    return;
+                }
+                BattleSnapshotDto snap = Engine.ExportSnapshot();
+                LocalCombatDispatcher.NormalizeSnapshotCollections(snap);
+                client.BroadcastEngineResult(snap, res.Events);
+            }
+            else
+            {
+                client.SendClientCommand(command);
+            }
         }
 
-        private void HandleServerCommandApplied(CombatCommandResultDto res, BattleSnapshotDto snap)
+        private void HandleRemoteClientCommand(int senderActor, CombatCommandDto command)
         {
-            if (snap != null)
+            if (!isAuthoritativeMaster || Engine == null || command == null) return;
+
+            if (Engine.IsBattleEnded)
             {
-                ApplySnapshotToLocalMirror(snap);
-                OnMatchStateUpdated?.Invoke(snap, res != null ? res.Events : new List<CombatEventDto>());
+                client?.SendCommandRejection(senderActor, "Trận đấu đã kết thúc!");
+                return;
             }
-            else if (res != null && !res.Success)
+
+            if (Engine.ActiveSide != TeamSide.Enemy)
             {
-                OnCommandRejected?.Invoke(res.ErrorMessage);
+                client?.SendCommandRejection(senderActor, "Chưa đến lượt hành động của bạn!");
+                return;
+            }
+
+            command.ActorSide = TeamSide.Enemy;
+            CombatCommandResultDto res = Engine.ExecuteCommand(command);
+            if (!res.Success)
+            {
+                client?.SendCommandRejection(senderActor, res.ErrorMessage);
+                return;
+            }
+
+            BattleSnapshotDto snap = Engine.ExportSnapshot();
+            LocalCombatDispatcher.NormalizeSnapshotCollections(snap);
+            client?.BroadcastEngineResult(snap, res.Events);
+        }
+
+        private void HandleSnapshotResyncRequested(int requesterActor)
+        {
+            if (!isAuthoritativeMaster || Engine == null || client == null) return;
+            BattleSnapshotDto snap = Engine.ExportSnapshot();
+            LocalCombatDispatcher.NormalizeSnapshotCollections(snap);
+            client.SendResyncSnapshotToActor(requesterActor, snap);
+        }
+
+        private void HandleEngineResultReceived(PvpEngineResultPayload payload)
+        {
+            if (payload == null) return;
+            if (!payload.Success)
+            {
+                OnCommandRejected?.Invoke(string.IsNullOrEmpty(payload.ErrorMessage) ? "Lệnh bị từ chối!" : payload.ErrorMessage);
+                return;
+            }
+
+            if (payload.Snapshot != null)
+            {
+                LocalCombatDispatcher.NormalizeSnapshotCollections(payload.Snapshot);
+                if (!isAuthoritativeMaster)
+                {
+                    ApplySnapshotToLocalMirror(payload.Snapshot);
+                }
+                OnMatchStateUpdated?.Invoke(payload.Snapshot, payload.Events ?? new List<CombatEventDto>());
             }
         }
 
-        private void HandleServerError(string err)
+        private static BattleEngine CreateEnhancedFallbackEngine(BattleStartConfigDto startConfig)
         {
-            OnCommandRejected?.Invoke(err);
+            BattleStartConfigDto cfg = startConfig ?? new BattleStartConfigDto();
+            cfg.GameMode = GameModeKind.OnlinePvp;
+            cfg.IsPvpMode = true;
+            if (cfg.Rules == null) cfg.Rules = BattleRulesConfig.CreateEnhanced();
+            BattleEngine eng = new BattleEngine();
+            eng.Initialize(cfg);
+            return eng;
         }
 
         private void ApplySnapshotToLocalMirror(BattleSnapshotDto snap)
         {
-            if (snap == null) return;
+            if (snap == null || Engine == null) return;
             LocalCombatDispatcher.NormalizeSnapshotCollections(snap);
             Engine.MatchId = snap.MatchId;
             Engine.GameMode = snap.GameMode;
@@ -277,8 +386,9 @@ namespace Aurelia.UnityClient.Combat
         {
             if (client != null)
             {
-                client.OnCommandApplied -= HandleServerCommandApplied;
-                client.OnServerError -= HandleServerError;
+                client.OnEngineResultReceived -= HandleEngineResultReceived;
+                client.OnClientCommandReceived -= HandleRemoteClientCommand;
+                client.OnSnapshotResyncRequested -= HandleSnapshotResyncRequested;
             }
         }
     }

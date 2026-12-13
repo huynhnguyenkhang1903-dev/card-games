@@ -194,7 +194,7 @@ namespace Aurelia.Core
         Campaign = 0,
         Puzzle = 1,
         AsyncArena = 2,
-        LivePvP = 3,
+        OnlinePvp = 3,
         Tower = 4
     }
 
@@ -510,7 +510,10 @@ namespace Aurelia.Core
         public int HintTokens = 3;
         public int WheelFreeSpins = 2;
         public string ActiveTitle = "Tân Binh Sunsworn";
+        public string EquippedTitle = string.Empty;
         public List<string> UnlockedTitles = new List<string> { "Tân Binh Sunsworn" };
+        public List<string> ClaimedAchievementIds = new List<string>();
+        public int TotalAdsWatched;
         public List<string> UnlockedHeroIds = new List<string> { "Paladin", "Sniper", "Assassin", "Mage", "MagmaGolem" };
         public List<string> UnlockedTacticalCardIds = new List<string>
         {

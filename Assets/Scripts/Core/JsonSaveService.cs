@@ -189,6 +189,63 @@ namespace Aurelia.UnityClient
             Save(save);
         }
 
+        public static void IncrementAdsWatched()
+        {
+            PlayerSaveDataDto save = Load();
+            save.TotalAdsWatched = Mathf.Max(0, save.TotalAdsWatched) + 1;
+            Save(save);
+        }
+
+        public static void SetEquippedTitle(string title)
+        {
+            PlayerSaveDataDto save = Load();
+            string clean = string.IsNullOrWhiteSpace(title) ? string.Empty : title.Trim();
+            save.EquippedTitle = clean;
+            if (!string.IsNullOrEmpty(clean))
+            {
+                if (!save.UnlockedTitles.Contains(clean))
+                {
+                    save.UnlockedTitles.Add(clean);
+                }
+                save.ActiveTitle = clean;
+            }
+            Save(save);
+        }
+
+        public static bool TryClaimAchievement(
+            string achievementId,
+            int rewardGold,
+            int rewardDiamonds,
+            string titleReward,
+            int bonusSpins)
+        {
+            if (string.IsNullOrEmpty(achievementId)) return false;
+            PlayerSaveDataDto save = Load();
+            if (save.ClaimedAchievementIds.Contains(achievementId)) return false;
+
+            save.ClaimedAchievementIds.Add(achievementId);
+            save.Gold = Mathf.Max(0, save.Gold + Mathf.Max(0, rewardGold));
+            save.Diamonds = Mathf.Max(0, save.Diamonds + Mathf.Max(0, rewardDiamonds));
+            save.WheelFreeSpins = Mathf.Max(0, save.WheelFreeSpins + Mathf.Max(0, bonusSpins));
+
+            if (!string.IsNullOrEmpty(titleReward))
+            {
+                if (!save.UnlockedTitles.Contains(titleReward))
+                {
+                    save.UnlockedTitles.Add(titleReward);
+                }
+                if (string.IsNullOrEmpty(save.EquippedTitle))
+                {
+                    save.EquippedTitle = titleReward;
+                    save.ActiveTitle = titleReward;
+                }
+            }
+
+            PlayerCurrencyStore.SetCurrency(save.Gold, save.Diamonds);
+            Save(save);
+            return true;
+        }
+
         private static void AddInventoryItemInternal(PlayerSaveDataDto save, string itemId, InventoryItemKind kind, string displayName, string description, int quantity)
         {
             if (save == null || string.IsNullOrEmpty(itemId) || quantity <= 0) return;
@@ -312,6 +369,18 @@ namespace Aurelia.UnityClient
             if (save.UnlockedTitles == null || save.UnlockedTitles.Count == 0)
             {
                 save.UnlockedTitles = new System.Collections.Generic.List<string> { "Tân Binh Sunsworn" };
+            }
+            if (save.EquippedTitle == null)
+            {
+                save.EquippedTitle = string.Empty;
+            }
+            if (save.ClaimedAchievementIds == null)
+            {
+                save.ClaimedAchievementIds = new System.Collections.Generic.List<string>();
+            }
+            if (save.TotalAdsWatched < 0)
+            {
+                save.TotalAdsWatched = 0;
             }
             if (save.ClearedStageIds == null) save.ClearedStageIds = new System.Collections.Generic.List<string>();
             if (save.SolvedPuzzleIds == null) save.SolvedPuzzleIds = new System.Collections.Generic.List<string>();

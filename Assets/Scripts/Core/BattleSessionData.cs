@@ -39,15 +39,17 @@ public static class BattleSessionData
     public static string EnvironmentEffectName = Stage1EnvName;
     public static string EnvironmentEffectDescription = Stage1EnvDesc;
 
-    // Extended Campaign / Puzzle / Online PvP Session State
+    // Extended Campaign / Puzzle / Photon PvP Session State
     public static GameModeKind CurrentGameMode = GameModeKind.Campaign;
     public static string CurrentStageId = "STAGE_1";
     public static string CurrentPuzzleId = string.Empty;
     public static PuzzleDefinitionDto ActivePuzzle = null;
-    public static ArenaDefenseDto ActiveArenaOpponent = null;
-    public static PvpRoomStateDto ActivePvpRoom = null;
     public static TeamSide LocalPvpSide = TeamSide.Player;
-    public static string ServerBaseUrl = "http://127.0.0.1:5080";
+    public static string PvpRoomCode = string.Empty;
+    public static string PvpOpponentName = string.Empty;
+    public static string PvpOpponentTitle = string.Empty;
+    public static BattleStartConfigDto PvpStartConfig = null;
+    public static BattleSnapshotDto PvpInitialSnapshot = null;
     public static bool IncludeGoblinKingAlly = false;
 
     public static CharacterStats[,] PlayerGridStats = new CharacterStats[Rows, Cols];
@@ -144,9 +146,7 @@ public static class BattleSessionData
         CurrentStageId = floor.StageId;
         CurrentPuzzleId = string.Empty;
         ActivePuzzle = null;
-        ActiveArenaOpponent = null;
-        ActivePvpRoom = null;
-        LocalPvpSide = TeamSide.Player;
+        ClearPhotonPvpSession();
 
         StageIndex = (floor.IsBossFloor || (floor.InitialEnemyLavaCells != null && floor.InitialEnemyLavaCells.Count > 0)) ? 1 : 0;
         StageName = $"LEO THÁP - TẦNG {floor.FloorNumber}/{TowerAndRelicCatalog.MaxFloors}: {floor.Title}";
@@ -224,9 +224,7 @@ public static class BattleSessionData
         CurrentStageId = "STAGE_1";
         CurrentPuzzleId = string.Empty;
         ActivePuzzle = null;
-        ActiveArenaOpponent = null;
-        ActivePvpRoom = null;
-        LocalPvpSide = TeamSide.Player;
+        ClearPhotonPvpSession();
         IncludeGoblinKingAlly = false;
 
         ClearPlayerGrid();
@@ -243,9 +241,7 @@ public static class BattleSessionData
         CurrentStageId = stage.StageId;
         CurrentPuzzleId = string.Empty;
         ActivePuzzle = null;
-        ActiveArenaOpponent = null;
-        ActivePvpRoom = null;
-        LocalPvpSide = TeamSide.Player;
+        ClearPhotonPvpSession();
 
         StageIndex = stage.HasFireEnvironment ? 1 : 0;
         StageName = stage.StageTitle;
@@ -266,6 +262,51 @@ public static class BattleSessionData
                 }
             }
         }
+    }
+
+    public static void ConfigurePhotonPvpBattle(
+        TeamSide localSide,
+        string roomCode,
+        string opponentName,
+        BattleStartConfigDto startConfig,
+        BattleSnapshotDto initialSnapshot)
+    {
+        ConfigurePhotonPvpBattle(localSide, roomCode, opponentName, string.Empty, startConfig, initialSnapshot);
+    }
+
+    public static void ConfigurePhotonPvpBattle(
+        TeamSide localSide,
+        string roomCode,
+        string opponentName,
+        string opponentTitle,
+        BattleStartConfigDto startConfig,
+        BattleSnapshotDto initialSnapshot)
+    {
+        ResetTowerRun();
+        CurrentGameMode = GameModeKind.OnlinePvp;
+        CurrentStageId = "PVP_PHOTON";
+        CurrentPuzzleId = string.Empty;
+        ActivePuzzle = null;
+        LocalPvpSide = localSide;
+        PvpRoomCode = roomCode ?? string.Empty;
+        PvpOpponentName = string.IsNullOrWhiteSpace(opponentName) ? "Đối thủ PvP" : opponentName.Trim();
+        PvpOpponentTitle = opponentTitle ?? string.Empty;
+        PvpStartConfig = startConfig;
+        PvpInitialSnapshot = initialSnapshot;
+        StageIndex = 0;
+        StageName = $"PvP 1v1 (Phòng {PvpRoomCode})";
+        EnvironmentEffectName = "Đấu Trường Photon Cloud";
+        EnvironmentEffectDescription = "Đấu trường 1v1 thời gian thực: Đột kích sân địch, Va chạm, Địa hình & Thẻ biến hình!";
+    }
+
+    public static void ClearPhotonPvpSession()
+    {
+        LocalPvpSide = TeamSide.Player;
+        PvpRoomCode = string.Empty;
+        PvpOpponentName = string.Empty;
+        PvpOpponentTitle = string.Empty;
+        PvpStartConfig = null;
+        PvpInitialSnapshot = null;
     }
 
     /// <summary>
@@ -409,6 +450,29 @@ public static class PlayerCurrencyStore
 
         PlayerSaveDataDto save = JsonSaveService.Load();
         save.Gold = nextGold;
+        JsonSaveService.Save(save);
+        return true;
+    }
+
+    public static bool TrySpendDiamonds(int amount)
+    {
+        if (amount < 0)
+        {
+            return false;
+        }
+
+        int currentDiamonds = LoadDiamonds();
+        if (currentDiamonds < amount)
+        {
+            return false;
+        }
+
+        int nextDiamonds = currentDiamonds - amount;
+        PlayerPrefs.SetInt(DiamondsPrefKey, nextDiamonds);
+        PlayerPrefs.Save();
+
+        PlayerSaveDataDto save = JsonSaveService.Load();
+        save.Diamonds = nextDiamonds;
         JsonSaveService.Save(save);
         return true;
     }

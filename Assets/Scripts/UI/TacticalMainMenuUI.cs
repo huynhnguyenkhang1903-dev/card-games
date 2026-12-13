@@ -180,6 +180,9 @@ namespace Antigravity.UI
         private RectTransform showcaseSwitcherBarRt;
         private Button setShowcaseModalBtn;
         private Text setShowcaseModalBtnLabel;
+        private GameObject equippedTitleBadgeRoot;
+        private Text equippedTitleBadgeText;
+        private Text heroDetailBackstoryText;
 
         private static readonly Color ColorTabActive = new Color(0.95f, 0.68f, 0.18f, 1f);
         private static readonly Color ColorTabInactive = new Color(0.11f, 0.16f, 0.25f, 0.96f);
@@ -206,10 +209,13 @@ namespace Antigravity.UI
             inventoryUI = gameObject.GetComponent<LobbyInventoryUI>() ?? gameObject.AddComponent<LobbyInventoryUI>();
             inventoryUI.Initialize(this);
             EnsureInventoryLobbyButton();
+            EnsureLobbyTitleBadge();
             BuildShowcaseHeroSwitcher();
             EnsureSetShowcaseButtonInHeroesModal();
+            EnsureHeroBackstoryBoxInHeroesModal();
 
             SyncShowcaseHeroArtwork();
+            RefreshEquippedTitleDisplay();
             SyncInitialHeroDetailArtwork();
             BuildCardCatalog();
             RefreshMainActionCounts();
@@ -218,6 +224,14 @@ namespace Antigravity.UI
             storyOnlineHub = gameObject.GetComponent<StoryAndOnlineHubUI>() ?? gameObject.AddComponent<StoryAndOnlineHubUI>();
             storyOnlineHub.Initialize(this);
             CloseAllModals();
+        }
+
+        private void Update()
+        {
+            if (RewardedAd != null)
+            {
+                RewardedAd.RefreshLobbyButtonVisual();
+            }
         }
 
         private void CacheAllHeroTemplates()
@@ -259,6 +273,28 @@ namespace Antigravity.UI
                 CharacterStats h = allHeroTemplates[i];
                 if (h == null) continue;
                 string id = GetHeroKey(h);
+                if (!save.UnlockedHeroIds.Contains(id))
+                {
+                    missing.Add(h);
+                }
+            }
+            return missing;
+        }
+
+        /// <summary>
+        /// Chỉ trả về các Tướng cơ bản bị thiếu (Paladin/Sniper/Assassin/Mage/MagmaGolem),
+        /// tuyệt đối không cho vượt rào mở khóa GoblinKingAlly trước nhánh 3B Chiến dịch.
+        /// </summary>
+        public List<CharacterStats> GetMissingBaseTemplateHeroes(PlayerSaveDataDto save)
+        {
+            List<CharacterStats> missing = new List<CharacterStats>();
+            if (save == null || save.UnlockedHeroIds == null) return missing;
+            for (int i = 0; i < allHeroTemplates.Count; i++)
+            {
+                CharacterStats h = allHeroTemplates[i];
+                if (h == null) continue;
+                string id = GetHeroKey(h);
+                if (string.Equals(id, "GoblinKingAlly", StringComparison.OrdinalIgnoreCase)) continue;
                 if (!save.UnlockedHeroIds.Contains(id))
                 {
                     missing.Add(h);
@@ -316,7 +352,7 @@ namespace Antigravity.UI
                     "1. ĐỘI HÌNH 2×3 & AP: Tối đa 4 tướng. Tổng AP mỗi lượt = tổng AP đóng góp của các tướng còn sống.\n" +
                     "2. ĐỘT KÍCH SÂN ĐỊCH (MỚI): Khi cột Tiền tuyến địch trống, bấm [DI CHUYỂN] nhảy thẳng sang ô sân địch để +25% Sát thương sườn, chặn Boss triệu hồi đệ và ép đòn Blast đánh nhầm quân địch!\n" +
                     "3. PHÓ BẢN (3 CHƯƠNG) & CỜ THẾ: Hội thoại cốt truyện diễn ra trực tiếp trong Phó Bản; vượt ải mở nhánh Liên Minh với Vua Goblin, hoặc giải Cờ Thế 1 Lượt.\n" +
-                    "4. CHƠI ONLINE: Hỗ trợ Cloud Save, Bảng Xếp Hạng, Đấu Async Arena và Live PvP 2 người qua SignalR.";
+                    "4. ĐẤU TRƯỜNG PVP (PHOTON CLOUD): Tạo phòng mã 6 ký tự, vào phòng hoặc Tìm trận nhanh 1v1 trực tiếp với Bàn cờ tương tác & Đột kích sân địch.";
             }
         }
 
@@ -444,19 +480,71 @@ namespace Antigravity.UI
 
         private void EnsureInventoryLobbyButton()
         {
-            if (WatchAdButton != null) WatchAdButton.gameObject.SetActive(false);
-            if (inventoryButton != null) return;
             Transform safeRoot = ResolveSafeContainer();
             Transform quickBar = safeRoot.Find("QuickFeaturesBar");
             if (quickBar == null) return;
 
+            // Giữ QuickFeaturesBar gọn bên trái (0.02..0.49), không chồng lấn AureliaModeHubBar (0.50..0.98)
+            RectTransform qbRt = quickBar.GetComponent<RectTransform>();
+            if (qbRt != null)
+            {
+                qbRt.anchorMin = new Vector2(0.02f, 0.79f);
+                qbRt.anchorMax = new Vector2(0.49f, 0.87f);
+                qbRt.offsetMin = Vector2.zero;
+                qbRt.offsetMax = Vector2.zero;
+            }
+
+            // Nút 1: VÒNG QUAY (0.00..0.32)
+            if (OpenWheelButton != null)
+            {
+                RectTransform wheelRt = OpenWheelButton.GetComponent<RectTransform>();
+                if (wheelRt != null)
+                {
+                    wheelRt.anchorMin = new Vector2(0.00f, 0f);
+                    wheelRt.anchorMax = new Vector2(0.32f, 1f);
+                    wheelRt.offsetMin = Vector2.zero;
+                    wheelRt.offsetMax = Vector2.zero;
+                }
+                Text wheelLbl = OpenWheelButton.GetComponentInChildren<Text>(true);
+                if (wheelLbl != null)
+                {
+                    wheelLbl.text = "VÒNG QUAY";
+                    wheelLbl.resizeTextForBestFit = true;
+                    wheelLbl.resizeTextMinSize = 11;
+                    wheelLbl.resizeTextMaxSize = 16;
+                }
+            }
+
+            // Nút 2: XEM QUẢNG CÁO (0.34..0.66) — luôn bật rõ ràng, 0% IAP
+            if (WatchAdButton != null)
+            {
+                WatchAdButton.gameObject.SetActive(true);
+                RectTransform adRt = WatchAdButton.GetComponent<RectTransform>();
+                if (adRt != null)
+                {
+                    adRt.anchorMin = new Vector2(0.34f, 0f);
+                    adRt.anchorMax = new Vector2(0.66f, 1f);
+                    adRt.offsetMin = Vector2.zero;
+                    adRt.offsetMax = Vector2.zero;
+                }
+                Text adLbl = WatchAdButton.GetComponentInChildren<Text>(true);
+                if (adLbl != null)
+                {
+                    adLbl.resizeTextForBestFit = true;
+                    adLbl.resizeTextMinSize = 11;
+                    adLbl.resizeTextMaxSize = 15;
+                }
+            }
+
+            if (inventoryButton != null) return;
             Font f = ResolveMenuFont();
 
+            // Nút 3: KHO ĐỒ (0.68..1.00)
             GameObject go = new GameObject("InventoryLobbyButton", typeof(RectTransform), typeof(Image), typeof(Button));
             go.transform.SetParent(quickBar, false);
             RectTransform rt = go.GetComponent<RectTransform>();
-            rt.anchorMin = new Vector2(0.52f, 0f);
-            rt.anchorMax = new Vector2(1f, 1f);
+            rt.anchorMin = new Vector2(0.68f, 0f);
+            rt.anchorMax = new Vector2(1.00f, 1f);
             rt.offsetMin = Vector2.zero;
             rt.offsetMax = Vector2.zero;
 
@@ -466,14 +554,17 @@ namespace Antigravity.UI
             GameObject lblGo = new GameObject("Label", typeof(RectTransform), typeof(Text));
             lblGo.transform.SetParent(go.transform, false);
             RectTransform lrt = lblGo.GetComponent<RectTransform>();
-            lrt.anchorMin = Vector2.zero;
-            lrt.anchorMax = Vector2.one;
+            lrt.anchorMin = new Vector2(0.04f, 0.04f);
+            lrt.anchorMax = new Vector2(0.96f, 0.96f);
             lrt.offsetMin = Vector2.zero;
             lrt.offsetMax = Vector2.zero;
 
             Text lbl = lblGo.GetComponent<Text>();
             lbl.font = f;
-            lbl.fontSize = 18;
+            lbl.fontSize = 16;
+            lbl.resizeTextForBestFit = true;
+            lbl.resizeTextMinSize = 11;
+            lbl.resizeTextMaxSize = 16;
             lbl.fontStyle = FontStyle.Bold;
             lbl.color = new Color(0.95f, 0.96f, 1f);
             lbl.alignment = TextAnchor.MiddleCenter;
@@ -482,6 +573,87 @@ namespace Antigravity.UI
             inventoryButton = go.GetComponent<Button>();
             inventoryButtonLabel = lbl;
             inventoryButton.onClick.AddListener(() => inventoryUI?.OpenInventory());
+        }
+
+        private void EnsureLobbyTitleBadge()
+        {
+            if (equippedTitleBadgeRoot != null) return;
+            Transform safeRoot = ResolveSafeContainer();
+            Transform topBar = safeRoot.Find("TopHeaderBar");
+            if (topBar == null) return;
+
+            Transform lobbyTitle = topBar.Find("LobbyTitle");
+            if (lobbyTitle != null)
+            {
+                RectTransform ltRt = lobbyTitle.GetComponent<RectTransform>();
+                if (ltRt != null)
+                {
+                    ltRt.anchorMin = new Vector2(0.02f, 0f);
+                    ltRt.anchorMax = new Vector2(0.335f, 1f);
+                    ltRt.offsetMin = Vector2.zero;
+                    ltRt.offsetMax = Vector2.zero;
+                }
+                Text ltTxt = lobbyTitle.GetComponent<Text>();
+                if (ltTxt != null)
+                {
+                    ltTxt.resizeTextForBestFit = true;
+                    ltTxt.resizeTextMinSize = 14;
+                    ltTxt.resizeTextMaxSize = 20;
+                }
+            }
+
+            GameObject badge = new GameObject("EquippedTitleBadge", typeof(RectTransform), typeof(Image));
+            badge.transform.SetParent(topBar, false);
+            RectTransform brt = badge.GetComponent<RectTransform>();
+            brt.anchorMin = new Vector2(0.345f, 0.14f);
+            brt.anchorMax = new Vector2(0.585f, 0.86f);
+            brt.offsetMin = Vector2.zero;
+            brt.offsetMax = Vector2.zero;
+
+            Image bg = badge.GetComponent<Image>();
+            AureliaGraphicsUpgrader.ApplyBeveledFrame(bg, DarkFantasyFrameStyle.NeutralTintableFrame, true);
+            bg.color = new Color(0.24f, 0.17f, 0.07f, 0.95f);
+            bg.raycastTarget = false;
+
+            GameObject txtGo = new GameObject("TitleText", typeof(RectTransform), typeof(Text));
+            txtGo.transform.SetParent(badge.transform, false);
+            RectTransform trt = txtGo.GetComponent<RectTransform>();
+            trt.anchorMin = new Vector2(0.04f, 0.05f);
+            trt.anchorMax = new Vector2(0.96f, 0.95f);
+            trt.offsetMin = Vector2.zero;
+            trt.offsetMax = Vector2.zero;
+
+            Text t = txtGo.GetComponent<Text>();
+            t.font = ResolveMenuFont();
+            t.fontSize = 15;
+            t.resizeTextForBestFit = true;
+            t.resizeTextMinSize = 11;
+            t.resizeTextMaxSize = 15;
+            t.fontStyle = FontStyle.Bold;
+            t.color = new Color(1.0f, 0.86f, 0.32f);
+            t.alignment = TextAnchor.MiddleCenter;
+            t.raycastTarget = false;
+
+            equippedTitleBadgeRoot = badge;
+            equippedTitleBadgeText = t;
+            equippedTitleBadgeRoot.SetActive(false);
+        }
+
+        public void RefreshEquippedTitleDisplay()
+        {
+            PlayerSaveDataDto save = JsonSaveService.Load();
+            string equipped = save != null ? save.EquippedTitle : string.Empty;
+            bool hasEquipped = !string.IsNullOrWhiteSpace(equipped);
+
+            if (equippedTitleBadgeRoot != null)
+            {
+                equippedTitleBadgeRoot.SetActive(hasEquipped);
+                if (hasEquipped && equippedTitleBadgeText != null)
+                {
+                    equippedTitleBadgeText.text = $"[{equipped.Trim()}]";
+                }
+            }
+            SyncShowcaseHeroArtwork();
         }
 
         private void BuildShowcaseHeroSwitcher()
@@ -605,6 +777,94 @@ namespace Antigravity.UI
                     RefreshSetShowcaseButtonState();
                 }
             });
+        }
+
+        private void EnsureHeroBackstoryBoxInHeroesModal()
+        {
+            if (HeroesModal == null || heroDetailBackstoryText != null) return;
+            Transform card = HeroesModal.transform.Find("Card");
+            if (card == null) return;
+            Transform centerCol = card.Find("HeroDetailColumn");
+            if (centerCol == null) return;
+
+            // Nén nhẹ tỉ lệ dọc cột giữa để dành đủ không gian cho mục TIỂU SỬ mà không chồng lấn chỉ số / bị động
+            SetChildAnchorsIfPresent(centerCol, "HeroFullBody", new Vector2(0.06f, 0.56f), new Vector2(0.94f, 0.98f));
+            SetChildAnchorsIfPresent(centerCol, "HeroFallbackArtworkBox", new Vector2(0.14f, 0.57f), new Vector2(0.86f, 0.97f));
+            SetChildAnchorsIfPresent(centerCol, "HeroDetailName", new Vector2(0.04f, 0.495f), new Vector2(0.96f, 0.555f));
+            SetChildAnchorsIfPresent(centerCol, "StatHP", new Vector2(0.04f, 0.425f), new Vector2(0.485f, 0.49f));
+            SetChildAnchorsIfPresent(centerCol, "StatATK", new Vector2(0.515f, 0.425f), new Vector2(0.96f, 0.49f));
+            SetChildAnchorsIfPresent(centerCol, "StatDEF", new Vector2(0.04f, 0.355f), new Vector2(0.485f, 0.42f));
+            SetChildAnchorsIfPresent(centerCol, "StatAP", new Vector2(0.515f, 0.355f), new Vector2(0.96f, 0.42f));
+            SetChildAnchorsIfPresent(centerCol, "PassiveBox", new Vector2(0.04f, 0.205f), new Vector2(0.96f, 0.345f));
+
+            if (HeroDetailPassiveDescText != null)
+            {
+                HeroDetailPassiveDescText.resizeTextForBestFit = true;
+                HeroDetailPassiveDescText.resizeTextMinSize = 10;
+                HeroDetailPassiveDescText.resizeTextMaxSize = 13;
+                HeroDetailPassiveDescText.verticalOverflow = VerticalWrapMode.Truncate;
+            }
+
+            GameObject box = new GameObject("BackstoryBox", typeof(RectTransform), typeof(Image));
+            box.transform.SetParent(centerCol, false);
+            RectTransform brt = box.GetComponent<RectTransform>();
+            brt.anchorMin = new Vector2(0.04f, 0.02f);
+            brt.anchorMax = new Vector2(0.96f, 0.195f);
+            brt.offsetMin = Vector2.zero;
+            brt.offsetMax = Vector2.zero;
+            Image bImg = box.GetComponent<Image>();
+            bImg.color = new Color(0.07f, 0.10f, 0.18f, 0.96f);
+            bImg.raycastTarget = false;
+
+            Font f = ResolveMenuFont();
+
+            GameObject hdrGo = new GameObject("BackstoryHeader", typeof(RectTransform), typeof(Text));
+            hdrGo.transform.SetParent(box.transform, false);
+            RectTransform hrt = hdrGo.GetComponent<RectTransform>();
+            hrt.anchorMin = new Vector2(0.04f, 0.72f);
+            hrt.anchorMax = new Vector2(0.96f, 0.96f);
+            hrt.offsetMin = Vector2.zero;
+            hrt.offsetMax = Vector2.zero;
+            Text hdrTxt = hdrGo.GetComponent<Text>();
+            hdrTxt.font = f;
+            hdrTxt.fontSize = 13;
+            hdrTxt.fontStyle = FontStyle.Bold;
+            hdrTxt.color = new Color(0.98f, 0.80f, 0.30f);
+            hdrTxt.alignment = TextAnchor.MiddleLeft;
+            hdrTxt.raycastTarget = false;
+            hdrTxt.text = "TIỂU SỬ:";
+
+            GameObject bodyGo = new GameObject("BackstoryDesc", typeof(RectTransform), typeof(Text));
+            bodyGo.transform.SetParent(box.transform, false);
+            RectTransform drt = bodyGo.GetComponent<RectTransform>();
+            drt.anchorMin = new Vector2(0.04f, 0.05f);
+            drt.anchorMax = new Vector2(0.96f, 0.72f);
+            drt.offsetMin = Vector2.zero;
+            drt.offsetMax = Vector2.zero;
+            heroDetailBackstoryText = bodyGo.GetComponent<Text>();
+            heroDetailBackstoryText.font = f;
+            heroDetailBackstoryText.fontSize = 12;
+            heroDetailBackstoryText.resizeTextForBestFit = true;
+            heroDetailBackstoryText.resizeTextMinSize = 9;
+            heroDetailBackstoryText.resizeTextMaxSize = 12;
+            heroDetailBackstoryText.color = new Color(0.89f, 0.92f, 0.98f);
+            heroDetailBackstoryText.alignment = TextAnchor.UpperLeft;
+            heroDetailBackstoryText.horizontalOverflow = HorizontalWrapMode.Wrap;
+            heroDetailBackstoryText.verticalOverflow = VerticalWrapMode.Truncate;
+            heroDetailBackstoryText.raycastTarget = false;
+        }
+
+        private static void SetChildAnchorsIfPresent(Transform parent, string childName, Vector2 aMin, Vector2 aMax)
+        {
+            if (parent == null) return;
+            Transform child = parent.Find(childName);
+            if (child == null) return;
+            RectTransform rt = child.GetComponent<RectTransform>();
+            if (rt == null) return;
+            rt.anchorMin = aMin;
+            rt.anchorMax = aMax;
+            rt.offsetMin = Vector2.zero;
+            rt.offsetMax = Vector2.zero;
         }
 
         private Font ResolveMenuFont()
@@ -736,8 +996,10 @@ namespace Antigravity.UI
                 if (themeTagText != null)
                 {
                     string shortName = GetShortHeroName(hero.CharacterName);
-                    string titleName = string.IsNullOrEmpty(save.ActiveTitle) ? "Tân Binh Sunsworn" : save.ActiveTitle;
-                    themeTagText.text = $"TƯỚNG SẢNH: {shortName.ToUpperInvariant()}  •  HP {hero.BaseHP} | ATK {hero.BaseATK} | AP +{hero.APContribution}  •  {titleName}";
+                    string titleName = !string.IsNullOrWhiteSpace(save.EquippedTitle)
+                        ? save.EquippedTitle.Trim()
+                        : (string.IsNullOrEmpty(save.ActiveTitle) ? "Tân Binh Sunsworn" : save.ActiveTitle);
+                    themeTagText.text = $"TƯỚNG SẢNH: {shortName.ToUpperInvariant()}  •  HP {hero.BaseHP} | ATK {hero.BaseATK} | AP +{hero.APContribution}  •  [{titleName}]";
                 }
 
                 if (showcaseAuraImg != null)
@@ -937,6 +1199,25 @@ namespace Antigravity.UI
             return true;
         }
 
+        public bool TrySpendDiamonds(int amount)
+        {
+            if (!PlayerCurrencyStore.TrySpendDiamonds(amount))
+            {
+                return false;
+            }
+            PlayerGold = PlayerCurrencyStore.LoadGold();
+            PlayerDiamonds = PlayerCurrencyStore.LoadDiamonds();
+            UpdateCurrencyUI();
+            return true;
+        }
+
+        public void SyncCurrencyFromStore()
+        {
+            PlayerGold = PlayerCurrencyStore.LoadGold();
+            PlayerDiamonds = PlayerCurrencyStore.LoadDiamonds();
+            UpdateCurrencyUI();
+        }
+
         public void AddCurrency(int gold, int diamonds)
         {
             PlayerCurrencyStore.AddCurrency(gold, diamonds);
@@ -1066,9 +1347,11 @@ namespace Antigravity.UI
         {
             PlayerSaveDataDto save = JsonSaveService.Load();
             int totalItems = JsonSaveService.GetTotalInventoryCount(save);
+            int claimableAch = LobbyInventoryUI.CountClaimableAchievements(save);
+            int badgeCount = totalItems + claimableAch;
             if (inventoryButtonLabel != null)
             {
-                inventoryButtonLabel.text = totalItems > 0 ? $"KHO ĐỒ ({totalItems})" : "KHO ĐỒ";
+                inventoryButtonLabel.text = badgeCount > 0 ? $"KHO ĐỒ ({badgeCount})" : "KHO ĐỒ";
             }
             if (LuckyWheel != null)
             {
@@ -1279,6 +1562,13 @@ namespace Antigravity.UI
                 HeroDetailPassiveDescText.text = string.IsNullOrEmpty(hero.PassiveDescription)
                     ? "Không có mô tả."
                     : hero.PassiveDescription;
+            }
+            if (heroDetailBackstoryText != null)
+            {
+                HeroDefinition coreDef = GameCatalog.GetHero(GetHeroKey(hero));
+                heroDetailBackstoryText.text = (coreDef != null && !string.IsNullOrEmpty(coreDef.Backstory))
+                    ? coreDef.Backstory
+                    : "Chiến binh thuộc Đội Vệ Binh Ánh Sáng Aurelia, sát cánh tìm ra sự thật phía sau Lò Thái Dương.";
             }
 
             for (int i = 0; i < HeroSkillSlots.Length; i++)

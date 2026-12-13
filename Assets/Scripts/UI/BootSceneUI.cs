@@ -20,10 +20,12 @@ namespace Antigravity.UI
 
         private static readonly string[] LoreTips = new string[]
         {
-            "Mẹo: Tướng Paladin ở hàng Tiền Tuyến sẽ che chắn toàn bộ sát thương cho tướng hàng sau.",
-            "Mẹo: Thẻ chiêu cuối (Ultimate) tiêu tốn nhiều Action Points nhưng có thể lật ngược cục diện trận đấu.",
-            "Mẹo: Giáp ảo (Aegis Shield) sẽ tự động reset về 0 khi bắt đầu lượt mới, hãy cân nhắc phòng ngự đúng lúc.",
-            "Mẹo: Tiêu diệt toàn bộ đệ tử của Boss Vua Goblin sẽ phá vỡ lớp Siêu Giáp 120 DEF của hắn."
+            "Truyền thuyết: Kinh thành Aurelia đứng vững giữa mùa đông vĩnh cửu nhờ Lò Thái Dương — nhưng ngọn lửa ấy đòi hỏi cái giá bằng chính sinh khí chiến binh.",
+            "Truyền thuyết: Đội Sunsworn mang ấn chú mặt trời tiến vào vùng Tro Tàn, không ngờ tộc Ash-Kin dưới lòng đất mới là người giữ Mảnh Lõi Lửa cuối cùng.",
+            "Truyền thuyết: Đêm Nhật Thực 10 năm trước đã chôn vùi cả khóa hộ vệ Sunsworn đầu tiên; ký ức bị phong ấn ấy vẫn rền vang trong lõi đá Golem Kael-04.",
+            "Chiến thuật: Khi hàng Tiền Tuyến địch hở, bấm Di chuyển để Đột kích sang sân địch 2x3 (+25% sát thương sườn, kích hoạt thẻ [ĐỘT KÍCH] và chặn Boss gọi đệ).",
+            "Chiến thuật: Đẩy/Kéo địch va vào tường hoặc đồng đội gây 60 sát thương chuẩn + Choáng; kết hợp Độc + Thiêu Đốt sẽ kích hoạt Nổ Khí Độc lan kề.",
+            "Chiến thuật: Tiêu diệt toàn bộ đệ tử hộ vệ sẽ phá vỡ lớp Siêu Giáp 150 DEF và Miễn Khống Chế Phase 2 của Boss Vua Goblin."
         };
 
         private void Start()
