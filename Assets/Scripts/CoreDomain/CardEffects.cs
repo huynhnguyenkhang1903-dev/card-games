@@ -215,7 +215,7 @@ namespace Aurelia.Core
             for (int i = 0; i < targets.Count; i++)
             {
                 UnitState t = targets[i];
-                if (t == null || t.IsDead) continue;
+                if (t == null || t.IsDead || t == ctx.Caster) continue;
                 bool isCenter = t.Col == ctx.PrimaryTarget.Col;
                 int hitDmg = isCenter ? raw : (int)Math.Round(raw * secondaryRatio, MidpointRounding.AwayFromZero);
                 ctx.Engine.ApplyDamage(ctx.Caster, t, hitDmg, false, 1.0f, pen);
@@ -236,7 +236,7 @@ namespace Aurelia.Core
             for (int i = 0; i < targets.Count; i++)
             {
                 UnitState t = targets[i];
-                if (t == null || t.IsDead) continue;
+                if (t == null || t.IsDead || t == ctx.Caster) continue;
                 if (CardDamageMath.ShouldTriggerNailReaction(ctx, t))
                 {
                     ctx.Engine.EmitEvent(CombatEventKind.ElementalReaction, ctx.Caster.UnitId, t.UnitId,
@@ -303,7 +303,7 @@ namespace Aurelia.Core
                 List<UnitState> targets = ctx.Engine.Grid.GetBlastTargets(ctx.PrimaryTarget.BoardSide, ctx.PrimaryTarget.Row, ctx.PrimaryTarget.Col);
                 for (int i = 0; i < targets.Count; i++)
                 {
-                    if (!targets[i].IsDead)
+                    if (!targets[i].IsDead && targets[i] != ctx.Caster)
                     {
                         ctx.Engine.ApplyStatus(ctx.Caster, targets[i], ctx.Spec.StatusType, ctx.Spec.Duration, ctx.Spec.Stack, statusVal);
                     }

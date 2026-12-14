@@ -76,7 +76,14 @@ namespace Aurelia.UnityClient.Online
         public bool IsConnectedToCloud => PhotonNetwork.IsConnectedAndReady;
         public bool IsInRoom => PhotonNetwork.InRoom;
         public bool IsMasterClient => PhotonNetwork.IsMasterClient;
+        public int CurrentRoomPlayerCount => PhotonNetwork.InRoom && PhotonNetwork.CurrentRoom != null
+            ? PhotonNetwork.CurrentRoom.PlayerCount
+            : 0;
         public bool IsInActiveMatch { get; private set; }
+        public bool HasPendingOpponentForfeit { get; private set; }
+        public string PendingOpponentForfeitReason { get; private set; } = string.Empty;
+        public bool HasPendingDisconnectMidMatch { get; private set; }
+        public string PendingDisconnectReason { get; private set; } = string.Empty;
         public string CurrentRoomCode => PhotonNetwork.InRoom && PhotonNetwork.CurrentRoom != null
             ? PhotonNetwork.CurrentRoom.Name
             : string.Empty;
@@ -100,6 +107,7 @@ namespace Aurelia.UnityClient.Online
         private PvpRosterSubmitPayload masterRoster;
         private PvpRosterSubmitPayload clientRoster;
         private bool hasBroadcastMatchStart;
+        private bool matchStartedInCurrentRoom;
 
         public static PhotonPvpClient EnsureExists()
         {
@@ -186,8 +194,38 @@ namespace Aurelia.UnityClient.Online
             }
         }
 
+        public void ClearPendingCombatTerminalState()
+        {
+            HasPendingOpponentForfeit = false;
+            PendingOpponentForfeitReason = string.Empty;
+            HasPendingDisconnectMidMatch = false;
+            PendingDisconnectReason = string.Empty;
+        }
+
+        public bool ConsumePendingCombatTerminalState(out bool isOpponentForfeitWin, out string reason)
+        {
+            if (HasPendingOpponentForfeit)
+            {
+                isOpponentForfeitWin = true;
+                reason = PendingOpponentForfeitReason;
+                ClearPendingCombatTerminalState();
+                return true;
+            }
+            if (HasPendingDisconnectMidMatch)
+            {
+                isOpponentForfeitWin = false;
+                reason = PendingDisconnectReason;
+                ClearPendingCombatTerminalState();
+                return true;
+            }
+            isOpponentForfeitWin = false;
+            reason = string.Empty;
+            return false;
+        }
+
         public void CreatePvpRoom(List<string> selectedHeroIds)
         {
+            ClearPendingCombatTerminalState();
             StoreSelectedHeroes(selectedHeroIds);
             pendingRoomCode = GenerateReadableRoomCode(6);
             pendingAction = PendingRoomAction.CreateRoom;
@@ -205,6 +243,7 @@ namespace Aurelia.UnityClient.Online
                 return;
             }
 
+            ClearPendingCombatTerminalState();
             StoreSelectedHeroes(selectedHeroIds);
             pendingRoomCode = normalized;
             pendingAction = PendingRoomAction.JoinByCode;
@@ -215,6 +254,7 @@ namespace Aurelia.UnityClient.Online
 
         public void QuickMatchPvp(List<string> selectedHeroIds)
         {
+            ClearPendingCombatTerminalState();
             StoreSelectedHeroes(selectedHeroIds);
             pendingRoomCode = string.Empty;
             pendingAction = PendingRoomAction.QuickMatch;
@@ -228,7 +268,9 @@ namespace Aurelia.UnityClient.Online
             pendingAction = PendingRoomAction.None;
             pendingRoomCode = string.Empty;
             hasBroadcastMatchStart = false;
+            matchStartedInCurrentRoom = false;
             IsInActiveMatch = false;
+            ClearPendingCombatTerminalState();
             masterRoster = null;
             clientRoster = null;
             MasterAuthEngine = null;
@@ -268,6 +310,7 @@ namespace Aurelia.UnityClient.Online
                     Message = $"{PhotonNetwork.NickName} đã đầu hàng và rời trận PvP."
                 };
                 RaiseReliableJsonEvent(EVT_FORFEIT_OR_SYNC, payload, new RaiseEventOptions { Receivers = ReceiverGroup.Others });
+                PhotonNetwork.SendAllOutgoingCommands();
             }
 
             IsInActiveMatch = false;
@@ -296,7 +339,7 @@ namespace Aurelia.UnityClient.Online
                 Snapshot = snapshot,
                 Events = events != null ? new List<CombatEventDto>(events) : new List<CombatEventDto>()
             };
-            RaiseReliableJsonEvent(EVT_ENGINE_RESULT, payload, new RaiseEventOptions { Receivers = ReceiverGroup.All });
+            RaiseReliableJsonEvent(EVT_ENGINE_RESULT, payload, new RaiseEventOptions { Receivers = ReceiverGroup.Others });
         }
 
         public void SendCommandRejection(int targetActorNumber, string errorMessage)
@@ -373,7 +416,9 @@ namespace Aurelia.UnityClient.Online
         {
             pendingAction = PendingRoomAction.None;
             hasBroadcastMatchStart = false;
+            matchStartedInCurrentRoom = false;
             IsInActiveMatch = false;
+            ClearPendingCombatTerminalState();
             masterRoster = null;
             clientRoster = null;
             MasterAuthEngine = null;
@@ -397,10 +442,7 @@ namespace Aurelia.UnityClient.Online
 
         public override void OnCreateRoomFailed(short returnCode, string message)
         {
-            if (pendingAction == PendingRoomAction.CreateRoom)
-            {
-                pendingAction = PendingRoomAction.None;
-            }
+            pendingAction = PendingRoomAction.None;
             UpdateStatus(BuildConnectedRegionStatus());
             OnWaitingRoomChanged?.Invoke(string.Empty);
             OnError?.Invoke($"Không thể tạo phòng PvP ({returnCode}): {message}");
@@ -416,7 +458,8 @@ namespace Aurelia.UnityClient.Online
 
         public override void OnJoinRandomFailed(short returnCode, string message)
         {
-            // Không tìm thấy phòng công khai chờ sẵn -> tự tạo phòng công khai 2 người chờ đối thủ ghép vào
+            // Fallback an toàn nếu JoinRandomOrCreateRoom báo lỗi tìm phòng
+            pendingAction = PendingRoomAction.None;
             string publicCode = GenerateReadableRoomCode(6);
             pendingRoomCode = publicCode;
             UpdateStatus($"Đang tạo phòng ghép nhanh ({publicCode})...");
@@ -432,7 +475,9 @@ namespace Aurelia.UnityClient.Online
         public override void OnLeftRoom()
         {
             hasBroadcastMatchStart = false;
+            matchStartedInCurrentRoom = false;
             IsInActiveMatch = false;
+            ClearPendingCombatTerminalState();
             masterRoster = null;
             clientRoster = null;
             MasterAuthEngine = null;
@@ -441,6 +486,10 @@ namespace Aurelia.UnityClient.Online
             if (PhotonNetwork.IsConnectedAndReady)
             {
                 UpdateStatus(BuildConnectedRegionStatus());
+            }
+            else
+            {
+                UpdateStatus("Đang quay về máy chủ Photon Cloud...");
             }
         }
 
@@ -467,12 +516,16 @@ namespace Aurelia.UnityClient.Online
 
             if (IsInActiveMatch)
             {
+                string msg = $"{oppName} đã rời trận hoặc mất kết nối! Bạn giành chiến thắng kỹ thuật.";
                 IsInActiveMatch = false;
-                OnOpponentLeftOrForfeited?.Invoke($"{oppName} đã rời trận hoặc mất kết nối! Bạn giành chiến thắng kỹ thuật.");
+                HasPendingOpponentForfeit = true;
+                PendingOpponentForfeitReason = msg;
+                OnOpponentLeftOrForfeited?.Invoke(msg);
                 return;
             }
 
-            if (PhotonNetwork.InRoom && PhotonNetwork.IsMasterClient)
+            // Chỉ mở lại phòng nếu 2 người mới đang ở sảnh chờ (chưa bắt đầu trận nào trong phòng này)
+            if (PhotonNetwork.InRoom && PhotonNetwork.IsMasterClient && !matchStartedInCurrentRoom)
             {
                 clientRoster = null;
                 hasBroadcastMatchStart = false;
@@ -489,6 +542,7 @@ namespace Aurelia.UnityClient.Online
             bool wasInMatch = IsInActiveMatch;
             pendingAction = PendingRoomAction.None;
             hasBroadcastMatchStart = false;
+            matchStartedInCurrentRoom = false;
             IsInActiveMatch = false;
             masterRoster = null;
             clientRoster = null;
@@ -500,7 +554,10 @@ namespace Aurelia.UnityClient.Online
 
             if (wasInMatch)
             {
-                OnDisconnectedMidMatch?.Invoke($"Mất kết nối Photon Cloud ({cause}). Trận PvP đã kết thúc.");
+                string msg = $"Mất kết nối Photon Cloud ({cause}). Trận PvP đã kết thúc.";
+                HasPendingDisconnectMidMatch = true;
+                PendingDisconnectReason = msg;
+                OnDisconnectedMidMatch?.Invoke(msg);
             }
             else if (cause != DisconnectCause.DisconnectByClientLogic)
             {
@@ -567,6 +624,8 @@ namespace Aurelia.UnityClient.Online
         {
             if (!PhotonNetwork.IsMasterClient || hasBroadcastMatchStart || masterRoster == null || clientRoster == null) return;
             hasBroadcastMatchStart = true;
+            matchStartedInCurrentRoom = true;
+            ClearPendingCombatTerminalState();
 
             string roomCode = CurrentRoomCode;
             BattleStartConfigDto cfg = BuildAuthoritativePvpStartConfig(roomCode, masterRoster, clientRoster);
@@ -601,6 +660,8 @@ namespace Aurelia.UnityClient.Online
             string oppTitle = localSide == TeamSide.Player ? payload.ClientTitle : payload.MasterTitle;
 
             IsInActiveMatch = true;
+            matchStartedInCurrentRoom = true;
+            ClearPendingCombatTerminalState();
             LatestSyncedSnapshot = payload.InitialSnapshot;
 
             BattleSessionData.ConfigurePhotonPvpBattle(
@@ -668,10 +729,12 @@ namespace Aurelia.UnityClient.Online
 
             if (payload.IsForfeit && IsInActiveMatch)
             {
-                IsInActiveMatch = false;
                 string msg = !string.IsNullOrWhiteSpace(payload.Message)
                     ? payload.Message
                     : "Đối thủ đã đầu hàng! Bạn giành chiến thắng kỹ thuật.";
+                IsInActiveMatch = false;
+                HasPendingOpponentForfeit = true;
+                PendingOpponentForfeitReason = msg;
                 OnOpponentLeftOrForfeited?.Invoke(msg);
             }
         }
@@ -732,8 +795,24 @@ namespace Aurelia.UnityClient.Online
 
                 case PendingRoomAction.QuickMatch:
                 {
+                    string publicCode = GenerateReadableRoomCode(6);
+                    pendingRoomCode = publicCode;
                     UpdateStatus("Đang tìm trận nhanh trên Photon Cloud...");
-                    PhotonNetwork.JoinRandomRoom();
+                    RoomOptions opts = new RoomOptions
+                    {
+                        MaxPlayers = 2,
+                        IsVisible = true,
+                        IsOpen = true
+                    };
+                    PhotonNetwork.JoinRandomOrCreateRoom(
+                        expectedCustomRoomProperties: null,
+                        expectedMaxPlayers: 2,
+                        matchingType: MatchmakingMode.FillRoom,
+                        typedLobby: null,
+                        sqlLobbyFilter: null,
+                        roomName: publicCode,
+                        roomOptions: opts,
+                        expectedUsers: null);
                     break;
                 }
             }

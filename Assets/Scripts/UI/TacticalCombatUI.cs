@@ -235,6 +235,15 @@ namespace Antigravity.UI
         private float audioMasterVolume = 1.0f;
         private bool isAudioMuted = false;
 
+        private struct PendingMatchStateUpdate
+        {
+            public BattleSnapshotDto Snapshot;
+            public List<CombatEventDto> Events;
+            public string CastCardId;
+        }
+
+        private readonly Queue<PendingMatchStateUpdate> pendingMatchUpdates = new Queue<PendingMatchStateUpdate>();
+
         // Runtime Branch / Puzzle Hint / Tower Relic / Photon PvP overlays
         private GameObject branchOverlayRoot;
         private Button puzzleHintButton;
@@ -244,6 +253,9 @@ namespace Antigravity.UI
         private int towerFloorAtBattleStart = 1;
         private string pvpEndOverrideMessage = string.Empty;
         private bool isSubscribedToPhotonPvp = false;
+        private bool lastAwaitingRemoteState = false;
+        private bool isExitingToLobby = false;
+        private Coroutine pvpExitCoroutine;
 
         private BattleEngine Engine => dispatcher != null ? dispatcher.Engine : null;
         private TeamSide LocalSide => dispatcher != null ? dispatcher.LocalActorSide : TeamSide.Player;
@@ -259,6 +271,10 @@ namespace Antigravity.UI
             lastSubmittedCardId = string.Empty;
             pvpEndOverrideMessage = string.Empty;
             isSubscribedToPhotonPvp = false;
+            lastAwaitingRemoteState = false;
+            isExitingToLobby = false;
+            pvpExitCoroutine = null;
+            pendingMatchUpdates.Clear();
             Time.timeScale = 1f;
         }
 
@@ -335,6 +351,19 @@ namespace Antigravity.UI
 
         private void Update()
         {
+            dispatcher?.Tick(Time.realtimeSinceStartup);
+            bool awaitingNow = dispatcher != null && dispatcher.IsAwaitingRemoteResponse;
+            if (awaitingNow != lastAwaitingRemoteState)
+            {
+                lastAwaitingRemoteState = awaitingNow;
+                if (Engine != null && !isPlayingEventSequence)
+                {
+                    RefreshHeaderHUD();
+                    RefreshCardSlots(HeroCardSlots);
+                    RefreshCardSlots(TacticalCardSlots);
+                }
+            }
+
             if (!isPaused && !isBattleEnding && Time.timeScale > 0f)
             {
                 if (vfxController != null)
@@ -362,6 +391,12 @@ namespace Antigravity.UI
                 StopCoroutine(delayedResultCoroutine);
                 delayedResultCoroutine = null;
             }
+            if (pvpExitCoroutine != null)
+            {
+                StopCoroutine(pvpExitCoroutine);
+                pvpExitCoroutine = null;
+            }
+            pendingMatchUpdates.Clear();
             vfxController?.CleanupAllAnimations();
             if (isSubscribedToPhotonPvp && PhotonPvpClient.Instance != null)
             {
@@ -675,7 +710,7 @@ namespace Antigravity.UI
             }
         }
 
-        private void StopEventPlaybackSafely()
+        private void StopEventPlaybackSafely(bool clearQueue = true)
         {
             if (eventPlaybackCoroutine != null)
             {
@@ -684,6 +719,10 @@ namespace Antigravity.UI
             }
             isPlayingEventSequence = false;
             activeActingEnemyUnitId = string.Empty;
+            if (clearQueue)
+            {
+                pendingMatchUpdates.Clear();
+            }
         }
 
         private void RegisterFallbackCatalogAssets()
@@ -767,6 +806,24 @@ namespace Antigravity.UI
                 if (StageTitleText != null) StageTitleText.text = $"PvP 1v1 ({roomTag}) vs {oppName}";
                 if (EnvironmentText != null) EnvironmentText.text = "Môi trường: Đấu Trường Photon Cloud — Bàn Cờ Tương Tác & Đột Kích";
                 AppendCombatLog($"Trận PvP 1v1 với {oppName} bắt đầu! Phe của bạn: {(LocalSide == TeamSide.Player ? "Chủ phòng (Đi trước)" : "Khách (Đi sau)")}.");
+
+                // Kiểm tra ngay các sự kiện đối thủ thoát / rớt mạng xảy ra trong lúc máy này đang nạp CombatScene
+                if (pvpClient.ConsumePendingCombatTerminalState(out bool isOppForfeitWin, out string pendingReason))
+                {
+                    if (isOppForfeitWin) HandlePvpOpponentForfeitedOrLeft(pendingReason);
+                    else HandlePvpDisconnectedMidMatch(pendingReason);
+                }
+                else if (!isBattleEnding && (Engine == null || !Engine.IsBattleEnded))
+                {
+                    if (!pvpClient.IsInRoom)
+                    {
+                        HandlePvpDisconnectedMidMatch("Mất kết nối tới phòng PvP Photon Cloud. Trận đấu đã kết thúc.");
+                    }
+                    else if (pvpClient.CurrentRoomPlayerCount < 2)
+                    {
+                        HandlePvpOpponentForfeitedOrLeft("Đối thủ đã rời phòng trước khi trận đấu bắt đầu! Bạn giành chiến thắng kỹ thuật.");
+                    }
+                }
                 return;
             }
 
@@ -784,6 +841,7 @@ namespace Antigravity.UI
 
         private void HandlePvpOpponentForfeitedOrLeft(string reason)
         {
+            PhotonPvpClient.Instance?.ClearPendingCombatTerminalState();
             if (isBattleEnding) return;
             pvpEndOverrideMessage = string.IsNullOrWhiteSpace(reason)
                 ? "Đối thủ đã rời trận hoặc đầu hàng! Bạn giành chiến thắng kỹ thuật."
@@ -800,6 +858,7 @@ namespace Antigravity.UI
 
         private void HandlePvpDisconnectedMidMatch(string reason)
         {
+            PhotonPvpClient.Instance?.ClearPendingCombatTerminalState();
             if (isBattleEnding) return;
             pvpEndOverrideMessage = string.IsNullOrWhiteSpace(reason)
                 ? "Mất kết nối tới Photon Cloud. Trận PvP đã kết thúc."
@@ -812,6 +871,41 @@ namespace Antigravity.UI
             }
             AppendCombatLog(pvpEndOverrideMessage);
             HandleBattleEnded(false);
+        }
+
+        private void BeginExitToLobby(bool sendForfeitIfActive)
+        {
+            if (isExitingToLobby) return;
+
+            bool shouldDelayForfeitFlush = BattleSessionData.CurrentGameMode == GameModeKind.OnlinePvp
+                && sendForfeitIfActive
+                && !isBattleEnding
+                && (Engine == null || !Engine.IsBattleEnded)
+                && PhotonPvpClient.Instance != null
+                && PhotonPvpClient.Instance.IsInRoom;
+
+            if (shouldDelayForfeitFlush)
+            {
+                isExitingToLobby = true;
+                PhotonPvpClient.Instance.SendForfeit();
+                if (pvpExitCoroutine != null) StopCoroutine(pvpExitCoroutine);
+                pvpExitCoroutine = StartCoroutine(FinishPvpForfeitExitCoroutine());
+                return;
+            }
+
+            isExitingToLobby = true;
+            LeavePhotonPvpIfNeeded(sendForfeitIfActive: false);
+            BattleSessionData.ResetTowerRun();
+            LoadTargetSceneUnpaused(LobbySceneName);
+        }
+
+        private IEnumerator FinishPvpForfeitExitCoroutine()
+        {
+            yield return new WaitForSecondsRealtime(0.1f);
+            pvpExitCoroutine = null;
+            LeavePhotonPvpIfNeeded(sendForfeitIfActive: false);
+            BattleSessionData.ResetTowerRun();
+            LoadTargetSceneUnpaused(LobbySceneName);
         }
 
         private void LeavePhotonPvpIfNeeded(bool sendForfeitIfActive)
@@ -1043,9 +1137,26 @@ namespace Antigravity.UI
 
             BattleSnapshotDto resolvedSnap = snap ?? (Engine != null ? Engine.ExportSnapshot() : null);
 
+            if (isPlayingEventSequence)
+            {
+                // Xếp hàng tuần tự nếu chuỗi hoạt ảnh đòn trước chưa chạy xong (chống ẩn tướng sớm / cắt hoạt ảnh khi đối thủ bấm EndTurn liền tay)
+                pendingMatchUpdates.Enqueue(new PendingMatchStateUpdate
+                {
+                    Snapshot = resolvedSnap,
+                    Events = events != null ? new List<CombatEventDto>(events) : new List<CombatEventDto>(),
+                    CastCardId = castCardId
+                });
+                return;
+            }
+
+            ProcessMatchStateUpdate(resolvedSnap, events, castCardId);
+        }
+
+        private void ProcessMatchStateUpdate(BattleSnapshotDto resolvedSnap, List<CombatEventDto> events, string castCardId)
+        {
             if (events != null && events.Count > 0 && HasEnemyTurnSequence(events))
             {
-                StopEventPlaybackSafely();
+                StopEventPlaybackSafely(clearQueue: false);
                 // Giữ lại vùng đỏ của lượt trước để hiển thị đúng vụ nổ / phá chiêu trong chuỗi Coroutine
                 currentSnapshot = resolvedSnap;
                 isPlayingEventSequence = true;
@@ -1272,6 +1383,13 @@ namespace Antigravity.UI
             SyncDisplayedTelegraphsFromSnapshot(currentSnapshot);
 
             RefreshAllUI();
+
+            if (!isBattleEnding && pendingMatchUpdates.Count > 0)
+            {
+                PendingMatchStateUpdate next = pendingMatchUpdates.Dequeue();
+                ProcessMatchStateUpdate(next.Snapshot, next.Events, next.CastCardId);
+                yield break;
+            }
 
             if (Engine != null && Engine.IsBattleEnded && !isBattleEnding)
             {
@@ -1729,12 +1847,7 @@ namespace Antigravity.UI
             if (ReturnLobbyButton != null)
             {
                 ReturnLobbyButton.onClick.RemoveAllListeners();
-                ReturnLobbyButton.onClick.AddListener(() =>
-                {
-                    LeavePhotonPvpIfNeeded(sendForfeitIfActive: false);
-                    BattleSessionData.ResetTowerRun();
-                    LoadTargetSceneUnpaused(LobbySceneName);
-                });
+                ReturnLobbyButton.onClick.AddListener(() => BeginExitToLobby(sendForfeitIfActive: false));
             }
             if (PauseButton != null)
             {
@@ -1759,12 +1872,7 @@ namespace Antigravity.UI
             if (PauseReturnLobbyButton != null)
             {
                 PauseReturnLobbyButton.onClick.RemoveAllListeners();
-                PauseReturnLobbyButton.onClick.AddListener(() =>
-                {
-                    LeavePhotonPvpIfNeeded(sendForfeitIfActive: true);
-                    BattleSessionData.ResetTowerRun();
-                    LoadTargetSceneUnpaused(LobbySceneName);
-                });
+                PauseReturnLobbyButton.onClick.AddListener(() => BeginExitToLobby(sendForfeitIfActive: true));
             }
             if (PauseMuteButton != null)
             {
@@ -1800,7 +1908,8 @@ namespace Antigravity.UI
         private bool IsLocalTurnActive()
         {
             TeamSide activeSide = currentSnapshot != null ? currentSnapshot.ActiveSide : (Engine != null ? Engine.ActiveSide : TeamSide.Player);
-            return !isPaused && !isBattleEnding && !isPlayingEventSequence && Engine != null && !Engine.IsBattleEnded && activeSide == LocalSide;
+            bool awaitingRemote = dispatcher != null && dispatcher.IsAwaitingRemoteResponse;
+            return !isPaused && !isBattleEnding && !isExitingToLobby && !isPlayingEventSequence && !awaitingRemote && Engine != null && !Engine.IsBattleEnded && activeSide == LocalSide;
         }
 
         private void OnCardSlotClicked(CombatCardSlot slot)
@@ -1901,6 +2010,12 @@ namespace Antigravity.UI
                 CommandType = CombatCommandType.EndTurn,
                 ActorSide = LocalSide
             });
+            if (!isPlayingEventSequence && dispatcher != null && dispatcher.IsAwaitingRemoteResponse)
+            {
+                RefreshHeaderHUD();
+                RefreshCardSlots(HeroCardSlots);
+                RefreshCardSlots(TacticalCardSlots);
+            }
         }
 
         private void OnGridCellClicked(CombatCellSlot cell)
@@ -1981,7 +2096,7 @@ namespace Antigravity.UI
                     }
                 }
                 ResetPendingInteractionOnly();
-                RefreshAllUI();
+                if (!isPlayingEventSequence) RefreshAllUI();
                 return;
             }
 
@@ -2026,7 +2141,7 @@ namespace Antigravity.UI
                 TargetUnitId = target.UnitId
             });
             ResetPendingInteractionOnly();
-            RefreshAllUI();
+            if (!isPlayingEventSequence) RefreshAllUI();
         }
 
         private void RefreshAllUI()
@@ -2069,10 +2184,12 @@ namespace Antigravity.UI
         {
             TeamSide activeSide = currentSnapshot != null ? currentSnapshot.ActiveSide : Engine.ActiveSide;
             bool isPvp = BattleSessionData.CurrentGameMode == GameModeKind.OnlinePvp;
-            bool isMyTurn = activeSide == LocalSide && !Engine.IsBattleEnded && !isPlayingEventSequence;
+            bool awaitingRemote = dispatcher != null && dispatcher.IsAwaitingRemoteResponse;
+            bool isMyTurn = activeSide == LocalSide && !Engine.IsBattleEnded && !isPlayingEventSequence && !awaitingRemote && !isExitingToLobby;
             if (TurnPhaseText != null)
             {
                 if (Engine.IsBattleEnded && !isPlayingEventSequence) TurnPhaseText.text = $"LƯỢT {Engine.TurnNumber} | TRẬN ĐẤU KẾT THÚC";
+                else if (awaitingRemote) TurnPhaseText.text = $"LƯỢT {Engine.TurnNumber} | ĐANG ĐỒNG BỘ...";
                 else if (isPlayingEventSequence) TurnPhaseText.text = isPvp ? $"LƯỢT {Engine.TurnNumber} | ĐANG CHỜ ĐỐI THỦ..." : $"LƯỢT {Engine.TurnNumber} | PHE ĐỊCH HÀNH ĐỘNG...";
                 else if (isMyTurn) TurnPhaseText.text = isPvp ? $"LƯỢT {Engine.TurnNumber} | LƯỢT CỦA BẠN" : $"LƯỢT {Engine.TurnNumber} | PHE TA HÀNH ĐỘNG";
                 else TurnPhaseText.text = isPvp ? $"LƯỢT {Engine.TurnNumber} | ĐANG CHỜ ĐỐI THỦ..." : $"LƯỢT {Engine.TurnNumber} | CHỜ ĐỐI THỦ...";
@@ -2081,14 +2198,16 @@ namespace Antigravity.UI
             {
                 float buff = LocalSide == TeamSide.Player ? Engine.PlayerTurnDamageBuff : Engine.EnemyTurnDamageBuff;
                 string buffTag = buff > 0f ? $" (+{Mathf.RoundToInt(buff * 100f)}% ATK)" : string.Empty;
-                ApValueText.text = isMyTurn ? $"AP: {Engine.CurrentAP} / {Engine.MaxAP}{buffTag}" : "AP: ĐỐI THỦ";
+                ApValueText.text = (activeSide == LocalSide && !Engine.IsBattleEnded) ? $"AP: {Engine.CurrentAP} / {Engine.MaxAP}{buffTag}" : "AP: ĐỐI THỦ";
             }
             if (EndTurnButton != null) EndTurnButton.interactable = isMyTurn;
             if (EndTurnButtonText != null)
             {
-                EndTurnButtonText.text = isMyTurn
-                    ? "KẾT THÚC LƯỢT"
-                    : (isPvp ? "ĐANG CHỜ ĐỐI THỦ..." : (isPlayingEventSequence ? "PHE ĐỊCH ĐÁNH..." : "CHỜ ĐỐI THỦ..."));
+                EndTurnButtonText.text = awaitingRemote
+                    ? "ĐANG ĐỒNG BỘ..."
+                    : (isMyTurn
+                        ? "KẾT THÚC LƯỢT"
+                        : (isPvp ? "ĐANG CHỜ ĐỐI THỦ..." : (isPlayingEventSequence ? "PHE ĐỊCH ĐÁNH..." : "CHỜ ĐỐI THỦ...")));
             }
             if (TacticalMoveButton != null) TacticalMoveButton.interactable = isMyTurn;
             if (TacticalMoveButtonText != null)
@@ -2741,6 +2860,7 @@ namespace Antigravity.UI
         private bool IsCardCurrentlyPlayable(CombatCardSlot slot, out string reason)
         {
             reason = string.Empty;
+            if (dispatcher != null && dispatcher.IsAwaitingRemoteResponse) { reason = "ĐANG ĐỒNG BỘ..."; return false; }
             if (!IsLocalTurnActive()) { reason = "Chưa tới lượt!"; return false; }
             CardDefinition def = GameCatalog.GetCard(slot.DomainCardId);
             if (def == null) { reason = "Lỗi thẻ"; return false; }
@@ -3534,9 +3654,27 @@ namespace Antigravity.UI
         private void AppendCombatLog(string line)
         {
             if (string.IsNullOrEmpty(line)) return;
-            combatLogLines.Add("• " + line);
+            string formatted = FormatCombatLogForLocalPerspective(line);
+            combatLogLines.Add("• " + formatted);
             while (combatLogLines.Count > 3) combatLogLines.RemoveAt(0);
             if (CombatLogHistoryText != null) CombatLogHistoryText.text = string.Join("\n", combatLogLines);
+        }
+
+        private static string FormatCombatLogForLocalPerspective(string line)
+        {
+            if (string.IsNullOrEmpty(line)) return line;
+            if (BattleSessionData.CurrentGameMode != GameModeKind.OnlinePvp ||
+                BattleSessionData.LocalPvpSide != TeamSide.Enemy)
+            {
+                return line;
+            }
+
+            const string tokenA = "\u0001";
+            string s = line
+                .Replace("PHE TA", tokenA).Replace("PHE ĐỊCH", "PHE TA").Replace(tokenA, "PHE ĐỊCH")
+                .Replace("phe ta", tokenA).Replace("phe địch", "phe ta").Replace(tokenA, "phe địch")
+                .Replace("CHIẾN THẮNG", tokenA).Replace("THẤT BẠI", "CHIẾN THẮNG").Replace(tokenA, "THẤT BẠI");
+            return s;
         }
 
         private static bool IsEscapePressedThisFrame()

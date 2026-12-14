@@ -11,11 +11,13 @@ namespace Aurelia.UnityClient.Combat
         BattleEngine Engine { get; }
         TeamSide LocalActorSide { get; }
         bool IsOnlineMode { get; }
+        bool IsAwaitingRemoteResponse { get; }
 
         event Action<BattleSnapshotDto, List<CombatEventDto>> OnMatchStateUpdated;
         event Action<string> OnCommandRejected;
 
         void SubmitCommand(CombatCommandDto command);
+        void Tick(float realtimeNow);
         void Dispose();
     }
 
@@ -24,6 +26,7 @@ namespace Aurelia.UnityClient.Combat
         public BattleEngine Engine { get; private set; }
         public TeamSide LocalActorSide => TeamSide.Player;
         public bool IsOnlineMode => false;
+        public bool IsAwaitingRemoteResponse => false;
 
         public event Action<BattleSnapshotDto, List<CombatEventDto>> OnMatchStateUpdated;
         public event Action<string> OnCommandRejected;
@@ -73,6 +76,7 @@ namespace Aurelia.UnityClient.Combat
             if (snap.Intents == null) snap.Intents = new List<EnemyIntentDto>();
         }
 
+        public void Tick(float realtimeNow) { }
         public void Dispose() { }
     }
 
@@ -87,12 +91,17 @@ namespace Aurelia.UnityClient.Combat
         public BattleEngine Engine { get; private set; }
         public TeamSide LocalActorSide { get; private set; }
         public bool IsOnlineMode => true;
+        public bool IsAwaitingRemoteResponse => !isAuthoritativeMaster && isAwaitingRemoteResponse;
 
         public event Action<BattleSnapshotDto, List<CombatEventDto>> OnMatchStateUpdated;
         public event Action<string> OnCommandRejected;
 
+        private const float RemoteResponseTimeoutSeconds = 3.0f;
+
         private readonly PhotonPvpClient client;
         private readonly bool isAuthoritativeMaster;
+        private bool isAwaitingRemoteResponse;
+        private float awaitingResponseDeadlineRealtime;
 
         public PhotonPvpDispatcher(
             PhotonPvpClient photonClient,
@@ -122,6 +131,8 @@ namespace Aurelia.UnityClient.Combat
             if (this.client != null)
             {
                 this.client.OnEngineResultReceived += HandleEngineResultReceived;
+                this.client.OnOpponentLeftOrForfeited += HandleRemoteTerminalState;
+                this.client.OnDisconnectedMidMatch += HandleRemoteTerminalState;
                 if (isAuthoritativeMaster)
                 {
                     this.client.OnClientCommandReceived += HandleRemoteClientCommand;
@@ -179,12 +190,37 @@ namespace Aurelia.UnityClient.Combat
                 }
                 BattleSnapshotDto snap = Engine.ExportSnapshot();
                 LocalCombatDispatcher.NormalizeSnapshotCollections(snap);
+                // Gửi sang máy Client qua ReceiverGroup.Others và cập nhật cục bộ ngay lập tức cho MasterClient (khử độ trễ echo)
                 client.BroadcastEngineResult(snap, res.Events);
+                OnMatchStateUpdated?.Invoke(snap, res.Events);
             }
             else
             {
+                if (isAwaitingRemoteResponse)
+                {
+                    OnCommandRejected?.Invoke("Đang đồng bộ lệnh trước với Chủ phòng, vui lòng chờ...");
+                    return;
+                }
+                isAwaitingRemoteResponse = true;
+                awaitingResponseDeadlineRealtime = Time.realtimeSinceStartup + RemoteResponseTimeoutSeconds;
                 client.SendClientCommand(command);
             }
+        }
+
+        public void Tick(float realtimeNow)
+        {
+            if (isAuthoritativeMaster || !isAwaitingRemoteResponse) return;
+            if (realtimeNow >= awaitingResponseDeadlineRealtime)
+            {
+                isAwaitingRemoteResponse = false;
+                client?.RequestSnapshotResync();
+                OnCommandRejected?.Invoke("Mạng chậm — đang tự đồng bộ lại trạng thái bàn cờ...");
+            }
+        }
+
+        private void HandleRemoteTerminalState(string _)
+        {
+            isAwaitingRemoteResponse = false;
         }
 
         private void HandleRemoteClientCommand(int senderActor, CombatCommandDto command)
@@ -214,6 +250,7 @@ namespace Aurelia.UnityClient.Combat
             BattleSnapshotDto snap = Engine.ExportSnapshot();
             LocalCombatDispatcher.NormalizeSnapshotCollections(snap);
             client?.BroadcastEngineResult(snap, res.Events);
+            OnMatchStateUpdated?.Invoke(snap, res.Events);
         }
 
         private void HandleSnapshotResyncRequested(int requesterActor)
@@ -227,6 +264,7 @@ namespace Aurelia.UnityClient.Combat
         private void HandleEngineResultReceived(PvpEngineResultPayload payload)
         {
             if (payload == null) return;
+            isAwaitingRemoteResponse = false;
             if (!payload.Success)
             {
                 OnCommandRejected?.Invoke(string.IsNullOrEmpty(payload.ErrorMessage) ? "Lệnh bị từ chối!" : payload.ErrorMessage);
@@ -384,9 +422,12 @@ namespace Aurelia.UnityClient.Combat
 
         public void Dispose()
         {
+            isAwaitingRemoteResponse = false;
             if (client != null)
             {
                 client.OnEngineResultReceived -= HandleEngineResultReceived;
+                client.OnOpponentLeftOrForfeited -= HandleRemoteTerminalState;
+                client.OnDisconnectedMidMatch -= HandleRemoteTerminalState;
                 client.OnClientCommandReceived -= HandleRemoteClientCommand;
                 client.OnSnapshotResyncRequested -= HandleSnapshotResyncRequested;
             }
