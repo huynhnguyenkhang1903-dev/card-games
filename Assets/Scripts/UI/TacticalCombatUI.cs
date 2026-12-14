@@ -2840,11 +2840,14 @@ namespace Antigravity.UI
                 if (slot.DescriptionText != null) slot.DescriptionText.text = displayDesc;
                 if (slot.ArtworkImage != null)
                 {
-                    Sprite art = slot.Card != null ? slot.Card.CardArtwork : null;
+                    Sprite art = (slot.Card != null && slot.Card.CardArtwork != null)
+                        ? slot.Card.CardArtwork
+                        : AssetLookupBridge.ResolveCardArtwork(def.CardId);
                     slot.ArtworkImage.gameObject.SetActive(art != null);
                     if (art != null)
                     {
                         slot.ArtworkImage.sprite = art;
+                        slot.ArtworkImage.color = Color.white;
                         slot.ArtworkImage.preserveAspect = true;
                     }
                     else

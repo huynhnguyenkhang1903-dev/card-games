@@ -32,6 +32,9 @@ namespace Antigravity.UI
             public Text NameText;
             public Text CostCooldownText;
             public Text DescriptionText;
+            [NonSerialized] public GameObject ArtworkThumbFrame;
+            [NonSerialized] public Image ArtworkThumbImage;
+            [NonSerialized] public bool HasInitializedArtworkLayout;
         }
 
         [Serializable]
@@ -54,6 +57,9 @@ namespace Antigravity.UI
             public Text CardTitleText;
             public Text TargetRangeText;
             public Text DescriptionText;
+            [NonSerialized] public GameObject ArtworkThumbFrame;
+            [NonSerialized] public Image ArtworkThumbImage;
+            [NonSerialized] public bool HasInitializedArtworkLayout;
         }
 
         private class CardCatalogEntry
@@ -213,6 +219,8 @@ namespace Antigravity.UI
             BuildShowcaseHeroSwitcher();
             EnsureSetShowcaseButtonInHeroesModal();
             EnsureHeroBackstoryBoxInHeroesModal();
+            EnsureHeroSkillCardThumbnails();
+            EnsureCardLibraryThumbnails();
 
             SyncShowcaseHeroArtwork();
             RefreshEquippedTitleDisplay();
@@ -852,6 +860,153 @@ namespace Antigravity.UI
             heroDetailBackstoryText.horizontalOverflow = HorizontalWrapMode.Wrap;
             heroDetailBackstoryText.verticalOverflow = VerticalWrapMode.Truncate;
             heroDetailBackstoryText.raycastTarget = false;
+        }
+
+        private void EnsureHeroSkillCardThumbnails()
+        {
+            if (HeroSkillSlots == null) return;
+            for (int i = 0; i < HeroSkillSlots.Length; i++)
+            {
+                EnsureSingleHeroSkillThumbnail(HeroSkillSlots[i]);
+            }
+        }
+
+        private static void EnsureSingleHeroSkillThumbnail(HeroSkillCardSlot slot)
+        {
+            if (slot == null || slot.RootObject == null || slot.HasInitializedArtworkLayout) return;
+            slot.HasInitializedArtworkLayout = true;
+
+            Transform root = slot.RootObject.transform;
+            slot.ArtworkThumbFrame = EnsureArtworkThumbFrame(
+                root,
+                new Vector2(0.036f, 0.10f),
+                new Vector2(0.256f, 0.90f),
+                out Image thumbImg);
+            slot.ArtworkThumbImage = thumbImg;
+
+            SetRectAnchorsAbsolute(slot.TypeAndTargetText, new Vector2(0.275f, 0.78f), new Vector2(0.965f, 0.95f));
+            ConfigureBestFitText(slot.TypeAndTargetText, 9, 13);
+
+            SetRectAnchorsAbsolute(slot.NameText, new Vector2(0.275f, 0.55f), new Vector2(0.675f, 0.77f));
+            ConfigureBestFitText(slot.NameText, 11, 18);
+
+            SetRectAnchorsAbsolute(slot.CostCooldownText, new Vector2(0.680f, 0.55f), new Vector2(0.965f, 0.77f));
+            ConfigureBestFitText(slot.CostCooldownText, 10, 14);
+
+            SetRectAnchorsAbsolute(slot.DescriptionText, new Vector2(0.275f, 0.06f), new Vector2(0.965f, 0.53f));
+            ConfigureBestFitText(slot.DescriptionText, 10, 14);
+        }
+
+        private void EnsureCardLibraryThumbnails()
+        {
+            if (CardLibraryItems == null) return;
+            for (int i = 0; i < CardLibraryItems.Count; i++)
+            {
+                EnsureSingleCardLibraryThumbnail(CardLibraryItems[i]);
+            }
+        }
+
+        private static void EnsureSingleCardLibraryThumbnail(CardLibraryItemSlot item)
+        {
+            if (item == null || item.RootObject == null || item.HasInitializedArtworkLayout) return;
+            item.HasInitializedArtworkLayout = true;
+
+            Transform root = item.RootObject.transform;
+            item.ArtworkThumbFrame = EnsureArtworkThumbFrame(
+                root,
+                new Vector2(0.035f, 0.09f),
+                new Vector2(0.285f, 0.91f),
+                out Image thumbImg);
+            item.ArtworkThumbImage = thumbImg;
+
+            SetRectAnchorsAbsolute(item.OwnerAndTypeText, new Vector2(0.305f, 0.80f), new Vector2(0.665f, 0.95f));
+            ConfigureBestFitText(item.OwnerAndTypeText, 8, 12);
+
+            SetRectAnchorsAbsolute(item.CostCooldownText, new Vector2(0.670f, 0.80f), new Vector2(0.965f, 0.95f));
+            ConfigureBestFitText(item.CostCooldownText, 8, 12);
+
+            SetRectAnchorsAbsolute(item.CardTitleText, new Vector2(0.305f, 0.60f), new Vector2(0.965f, 0.79f));
+            ConfigureBestFitText(item.CardTitleText, 11, 18);
+
+            SetRectAnchorsAbsolute(item.TargetRangeText, new Vector2(0.305f, 0.46f), new Vector2(0.965f, 0.59f));
+            ConfigureBestFitText(item.TargetRangeText, 9, 12);
+
+            SetRectAnchorsAbsolute(item.DescriptionText, new Vector2(0.305f, 0.05f), new Vector2(0.965f, 0.45f));
+            ConfigureBestFitText(item.DescriptionText, 9, 13);
+        }
+
+        private static GameObject EnsureArtworkThumbFrame(Transform parent, Vector2 aMin, Vector2 aMax, out Image thumbImg)
+        {
+            Transform existing = parent.Find("ArtworkThumbFrame");
+            GameObject frameObj;
+            if (existing != null)
+            {
+                frameObj = existing.gameObject;
+                RectTransform frt = frameObj.GetComponent<RectTransform>();
+                if (frt != null)
+                {
+                    frt.anchorMin = aMin;
+                    frt.anchorMax = aMax;
+                    frt.offsetMin = Vector2.zero;
+                    frt.offsetMax = Vector2.zero;
+                }
+                Transform imgTr = existing.Find("ArtworkThumbImage");
+                thumbImg = imgTr != null ? imgTr.GetComponent<Image>() : null;
+                if (thumbImg != null) return frameObj;
+            }
+            else
+            {
+                frameObj = new GameObject("ArtworkThumbFrame", typeof(RectTransform), typeof(Image), typeof(Outline));
+                frameObj.transform.SetParent(parent, false);
+                RectTransform frt = frameObj.GetComponent<RectTransform>();
+                frt.anchorMin = aMin;
+                frt.anchorMax = aMax;
+                frt.offsetMin = Vector2.zero;
+                frt.offsetMax = Vector2.zero;
+
+                Image frameBg = frameObj.GetComponent<Image>();
+                frameBg.color = new Color(0.04f, 0.06f, 0.11f, 0.96f);
+                frameBg.raycastTarget = false;
+
+                Outline border = frameObj.GetComponent<Outline>();
+                border.effectColor = new Color(0.76f, 0.64f, 0.34f, 0.55f);
+                border.effectDistance = new Vector2(1.5f, -1.5f);
+            }
+
+            GameObject imgObj = new GameObject("ArtworkThumbImage", typeof(RectTransform), typeof(Image));
+            imgObj.transform.SetParent(frameObj.transform, false);
+            RectTransform irt = imgObj.GetComponent<RectTransform>();
+            irt.anchorMin = new Vector2(0.05f, 0.05f);
+            irt.anchorMax = new Vector2(0.95f, 0.95f);
+            irt.offsetMin = Vector2.zero;
+            irt.offsetMax = Vector2.zero;
+
+            thumbImg = imgObj.GetComponent<Image>();
+            thumbImg.color = Color.white;
+            thumbImg.preserveAspect = true;
+            thumbImg.raycastTarget = false;
+            return frameObj;
+        }
+
+        private static void SetRectAnchorsAbsolute(Graphic graphic, Vector2 aMin, Vector2 aMax)
+        {
+            if (graphic == null) return;
+            RectTransform rt = graphic.rectTransform;
+            if (rt == null) return;
+            rt.anchorMin = aMin;
+            rt.anchorMax = aMax;
+            rt.offsetMin = Vector2.zero;
+            rt.offsetMax = Vector2.zero;
+        }
+
+        private static void ConfigureBestFitText(Text txt, int minSize, int maxSize)
+        {
+            if (txt == null) return;
+            txt.resizeTextForBestFit = true;
+            txt.resizeTextMinSize = minSize;
+            txt.resizeTextMaxSize = maxSize;
+            txt.horizontalOverflow = HorizontalWrapMode.Wrap;
+            txt.verticalOverflow = VerticalWrapMode.Truncate;
         }
 
         private static void SetChildAnchorsIfPresent(Transform parent, string childName, Vector2 aMin, Vector2 aMax)
@@ -1581,7 +1736,22 @@ namespace Antigravity.UI
                 if (!hasCard) continue;
 
                 CardData card = hero.Cards[i];
+                EnsureSingleHeroSkillThumbnail(skillSlot);
                 Color accent = GetCardTypeAccentColor(card.CardType);
+
+                Sprite art = card.CardArtwork != null
+                    ? card.CardArtwork
+                    : AssetLookupBridge.ResolveCardArtwork(card.CardID);
+                if (skillSlot.ArtworkThumbFrame != null)
+                {
+                    skillSlot.ArtworkThumbFrame.SetActive(art != null);
+                }
+                if (skillSlot.ArtworkThumbImage != null)
+                {
+                    skillSlot.ArtworkThumbImage.sprite = art;
+                    skillSlot.ArtworkThumbImage.color = Color.white;
+                    skillSlot.ArtworkThumbImage.preserveAspect = true;
+                }
 
                 if (skillSlot.TypeAccentBar != null) skillSlot.TypeAccentBar.color = accent;
                 if (skillSlot.TypeAndTargetText != null)
@@ -1689,8 +1859,23 @@ namespace Antigravity.UI
             if (item == null || entry == null || entry.Card == null) return;
 
             if (item.RootObject != null) item.RootObject.SetActive(true);
+            EnsureSingleCardLibraryThumbnail(item);
             CardData card = entry.Card;
             Color accent = GetCardTypeAccentColor(card.CardType);
+
+            Sprite art = card.CardArtwork != null
+                ? card.CardArtwork
+                : AssetLookupBridge.ResolveCardArtwork(card.CardID);
+            if (item.ArtworkThumbFrame != null)
+            {
+                item.ArtworkThumbFrame.SetActive(art != null);
+            }
+            if (item.ArtworkThumbImage != null)
+            {
+                item.ArtworkThumbImage.sprite = art;
+                item.ArtworkThumbImage.color = Color.white;
+                item.ArtworkThumbImage.preserveAspect = true;
+            }
 
             if (item.TypeAccentBar != null) item.TypeAccentBar.color = accent;
             if (item.OwnerAndTypeText != null)

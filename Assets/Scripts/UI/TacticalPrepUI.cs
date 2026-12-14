@@ -61,6 +61,9 @@ namespace Antigravity.UI
             public Text CostCooldownText;
             public Text DescText;
             public Text SelectedBadgeText;
+            [NonSerialized] public GameObject ArtworkThumbFrame;
+            [NonSerialized] public Image ArtworkThumbImage;
+            [NonSerialized] public bool HasInitializedArtworkLayout;
         }
 
         [Header("Data Assets")]
@@ -144,6 +147,7 @@ namespace Antigravity.UI
             InitializeFormationState();
             SyncStageFromSession();
             UpgradePrepGraphics();
+            EnsureTacticalCardThumbnails();
             RefreshAllUI();
         }
 
@@ -1220,16 +1224,128 @@ namespace Antigravity.UI
             }
         }
 
+        private void EnsureTacticalCardThumbnails()
+        {
+            if (TacticalItems == null) return;
+            for (int i = 0; i < TacticalItems.Count; i++)
+            {
+                EnsureSingleTacticalCardThumbnail(TacticalItems[i]);
+            }
+        }
+
+        private static void EnsureSingleTacticalCardThumbnail(TacticalCardItemUI item)
+        {
+            if (item == null || item.HasInitializedArtworkLayout) return;
+            Transform root = item.CardButton != null
+                ? item.CardButton.transform
+                : (item.Background != null ? item.Background.transform : null);
+            if (root == null) return;
+            item.HasInitializedArtworkLayout = true;
+
+            Transform existing = root.Find("ArtworkThumbFrame");
+            GameObject frameObj;
+            Image thumbImg = null;
+            if (existing != null)
+            {
+                frameObj = existing.gameObject;
+                RectTransform frt = frameObj.GetComponent<RectTransform>();
+                if (frt != null)
+                {
+                    frt.anchorMin = new Vector2(0.030f, 0.10f);
+                    frt.anchorMax = new Vector2(0.280f, 0.90f);
+                    frt.offsetMin = Vector2.zero;
+                    frt.offsetMax = Vector2.zero;
+                }
+                Transform imgTr = existing.Find("ArtworkThumbImage");
+                thumbImg = imgTr != null ? imgTr.GetComponent<Image>() : null;
+            }
+            else
+            {
+                frameObj = new GameObject("ArtworkThumbFrame", typeof(RectTransform), typeof(Image), typeof(Outline));
+                frameObj.transform.SetParent(root, false);
+                RectTransform frt = frameObj.GetComponent<RectTransform>();
+                frt.anchorMin = new Vector2(0.030f, 0.10f);
+                frt.anchorMax = new Vector2(0.280f, 0.90f);
+                frt.offsetMin = Vector2.zero;
+                frt.offsetMax = Vector2.zero;
+
+                Image frameBg = frameObj.GetComponent<Image>();
+                frameBg.color = new Color(0.04f, 0.06f, 0.11f, 0.96f);
+                frameBg.raycastTarget = false;
+
+                Outline border = frameObj.GetComponent<Outline>();
+                border.effectColor = new Color(0.76f, 0.64f, 0.34f, 0.55f);
+                border.effectDistance = new Vector2(1.2f, -1.2f);
+            }
+
+            if (thumbImg == null)
+            {
+                GameObject imgObj = new GameObject("ArtworkThumbImage", typeof(RectTransform), typeof(Image));
+                imgObj.transform.SetParent(frameObj.transform, false);
+                RectTransform irt = imgObj.GetComponent<RectTransform>();
+                irt.anchorMin = new Vector2(0.05f, 0.05f);
+                irt.anchorMax = new Vector2(0.95f, 0.95f);
+                irt.offsetMin = Vector2.zero;
+                irt.offsetMax = Vector2.zero;
+
+                thumbImg = imgObj.GetComponent<Image>();
+                thumbImg.color = Color.white;
+                thumbImg.preserveAspect = true;
+                thumbImg.raycastTarget = false;
+            }
+
+            item.ArtworkThumbFrame = frameObj;
+            item.ArtworkThumbImage = thumbImg;
+
+            SetTacticalTextRect(item.NameText, new Vector2(0.305f, 0.65f), new Vector2(0.715f, 0.95f), 9, 14);
+            SetTacticalTextRect(item.SelectedBadgeText, new Vector2(0.720f, 0.65f), new Vector2(0.965f, 0.95f), 8, 12);
+            SetTacticalTextRect(item.CostCooldownText, new Vector2(0.305f, 0.43f), new Vector2(0.965f, 0.64f), 9, 12);
+            SetTacticalTextRect(item.DescText, new Vector2(0.305f, 0.05f), new Vector2(0.965f, 0.42f), 8, 11);
+        }
+
+        private static void SetTacticalTextRect(Text txt, Vector2 aMin, Vector2 aMax, int minSize, int maxSize)
+        {
+            if (txt == null) return;
+            RectTransform rt = txt.rectTransform;
+            if (rt != null)
+            {
+                rt.anchorMin = aMin;
+                rt.anchorMax = aMax;
+                rt.offsetMin = Vector2.zero;
+                rt.offsetMax = Vector2.zero;
+            }
+            txt.resizeTextForBestFit = true;
+            txt.resizeTextMinSize = minSize;
+            txt.resizeTextMaxSize = maxSize;
+            txt.horizontalOverflow = HorizontalWrapMode.Wrap;
+            txt.verticalOverflow = VerticalWrapMode.Truncate;
+        }
+
         private void RefreshTacticalDeckUI()
         {
             for (int i = 0; i < TacticalItems.Count; i++)
             {
                 TacticalCardItemUI item = TacticalItems[i];
                 if (item == null) continue;
+                EnsureSingleTacticalCardThumbnail(item);
 
                 CardData card = i < AvailableTacticalCards.Count ? AvailableTacticalCards[i] : null;
                 bool hasCard = card != null;
                 bool isSelected = hasCard && selectedTacticalCards.Contains(card);
+
+                Sprite art = hasCard
+                    ? (card.CardArtwork != null ? card.CardArtwork : AssetLookupBridge.ResolveCardArtwork(card.CardID))
+                    : null;
+                if (item.ArtworkThumbFrame != null)
+                {
+                    item.ArtworkThumbFrame.SetActive(art != null);
+                }
+                if (item.ArtworkThumbImage != null)
+                {
+                    item.ArtworkThumbImage.sprite = art;
+                    item.ArtworkThumbImage.color = Color.white;
+                    item.ArtworkThumbImage.preserveAspect = true;
+                }
 
                 if (item.Background != null)
                 {

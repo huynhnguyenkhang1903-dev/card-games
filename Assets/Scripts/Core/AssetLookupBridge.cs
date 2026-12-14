@@ -134,6 +134,56 @@ namespace Aurelia.UnityClient
             return null;
         }
 
+        /// <summary>
+        /// Tra cứu Sprite ảnh thẻ bài an toàn ở runtime (không dùng UnityEditor.AssetDatabase).
+        /// Ưu tiên CardData.CardArtwork của chính cardId; dự phòng từ các CardData đã nạp sẵn cho 3 thẻ GoblinKingAlly.
+        /// </summary>
+        public static Sprite ResolveCardArtwork(string cardId)
+        {
+            if (string.IsNullOrEmpty(cardId)) return null;
+
+            if (cardMap.TryGetValue(cardId, out CardData cached) && cached != null && cached.CardArtwork != null)
+            {
+                return cached.CardArtwork;
+            }
+
+            string fallbackCardId = ResolveFallbackArtworkCardId(cardId);
+            if (string.IsNullOrEmpty(fallbackCardId))
+            {
+                CardData direct = GetCardAsset(cardId);
+                return direct != null ? direct.CardArtwork : null;
+            }
+
+            CardData fallbackCard = GetCardAsset(fallbackCardId);
+            if (fallbackCard != null && fallbackCard.CardArtwork != null)
+            {
+                return fallbackCard.CardArtwork;
+            }
+
+            // Dự phòng cuối cùng nếu vào thẳng CombatScene mà MagmaGolem chưa được nạp
+            CardData emergency = GetCardAsset("CARD_TACTICAL_ATTACK_UP")
+                ?? GetCardAsset("CARD_PALADIN_BASIC")
+                ?? GetCardAsset("CARD_TACTICAL_SHIELD");
+            return emergency != null ? emergency.CardArtwork : null;
+        }
+
+        private static string ResolveFallbackArtworkCardId(string cardId)
+        {
+            if (string.Equals(cardId, "CARD_GOBLINKING_BASIC", StringComparison.OrdinalIgnoreCase))
+            {
+                return "CARD_GOLEM_BASIC";
+            }
+            if (string.Equals(cardId, "CARD_GOBLINKING_SKILL", StringComparison.OrdinalIgnoreCase))
+            {
+                return "CARD_TACTICAL_ATTACK_UP";
+            }
+            if (string.Equals(cardId, "CARD_GOBLINKING_ULT", StringComparison.OrdinalIgnoreCase))
+            {
+                return "CARD_GOLEM_ULT";
+            }
+            return null;
+        }
+
         private static void ScanLoadedHeroes()
         {
             CharacterStats[] loaded = Resources.FindObjectsOfTypeAll<CharacterStats>();
