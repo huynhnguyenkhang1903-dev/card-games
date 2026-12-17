@@ -9,6 +9,12 @@ namespace Aurelia.Core
         Enemy = 1
     }
 
+    public enum PvpFaction
+    {
+        Light = 0,
+        Shadow = 1
+    }
+
     public enum DomainCardType
     {
         BasicAttack = 0,

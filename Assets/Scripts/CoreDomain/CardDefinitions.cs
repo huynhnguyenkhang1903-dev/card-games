@@ -378,7 +378,7 @@ namespace Aurelia.Core
                 CardType = DomainCardType.Ultimate,
                 TargetRange = DomainTargetRange.PierceColumn,
                 Cost = 4,
-                Cooldown = 3,
+                Cooldown = 4,
                 DamageMultiplier = 1.2f,
                 Description = "Kéo mục tiêu từ Hàng sau lên Hàng trước rồi kích nổ Blast 120% ATK.",
                 Effects = new List<CardEffectSpec>
@@ -504,13 +504,13 @@ namespace Aurelia.Core
             {
                 HeroId = "Paladin",
                 HeroName = "Hiệp Sĩ Ánh Sáng (Paladin)",
-                BaseHP = 1800,
+                BaseHP = 1350,
                 BaseATK = 20,
-                BaseDEF = 80,
+                BaseDEF = 45,
                 APContribution = 5,
                 PassiveId = "PASSIVE_PALADIN_MORNING_LIGHT",
                 PassiveName = "Ánh Sáng Ban Mai",
-                PassiveDescription = "Đầu lượt, nếu HP > 80% Max HP, tạo 30 Khiên cho đồng minh có HP hiện tại thấp nhất.",
+                PassiveDescription = "Đầu lượt, nếu HP > 80% Max HP, tạo 20 Khiên cho đồng minh có HP hiện tại thấp nhất.",
                 Backstory = "Ser Aurelius là đội trưởng Đội Sunsworn, từng đặt trọn niềm tin vào Giáo Hội Aurelia trước khi phát hiện bí mật đen tối phía sau Lò Thái Dương. Anh giương khiên trấn giữ tiền tuyến để bảo vệ đồng đội khỏi trở thành vật tế cho ngọn lửa giả tạo.",
                 CardIds = new List<string> { "CARD_PALADIN_BASIC", "CARD_PALADIN_SKILL", "CARD_PALADIN_ULT" }
             });
@@ -560,13 +560,13 @@ namespace Aurelia.Core
             {
                 HeroId = "MagmaGolem",
                 HeroName = "Người Đá Nham Thạch (Magma Golem)",
-                BaseHP = 2000,
+                BaseHP = 1450,
                 BaseATK = 35,
-                BaseDEF = 100,
+                BaseDEF = 55,
                 APContribution = 4,
                 PassiveId = "PASSIVE_GOLEM_LAVA_CRUST",
                 PassiveName = "Vỏ Đá Dung Nham",
-                PassiveDescription = "Khi dùng chiêu Đẩy/Kéo hoặc chịu đòn trực tiếp, tự tích +25 Khiên và phản 15% DEF sát thương chuẩn.",
+                PassiveDescription = "Khi dùng chiêu Đẩy/Kéo hoặc chịu đòn trực tiếp, tự tích +15 Khiên và phản 15% DEF sát thương chuẩn.",
                 Backstory = "Kael-04 mang trong lõi đá linh hồn bị phong ấn của Kael — Đội trưởng Sunsworn khóa thứ I bị Solarius ném vào Lò Thái Dương trong Đêm Nhật Thực 10 năm trước. Bước vào địa đạo cổ đại, ký ức của người chiến binh ấy thức tỉnh để đòi lại công lý.",
                 CardIds = new List<string> { "CARD_GOLEM_BASIC", "CARD_GOLEM_SKILL", "CARD_GOLEM_ULT" }
             });

@@ -1901,6 +1901,10 @@ namespace Antigravity.UI
                 {
                     cell.CellButton.onClick.RemoveAllListeners();
                     cell.CellButton.onClick.AddListener(() => OnGridCellClicked(cell));
+                    CombatCellDragHandler dragHandler = cell.CellButton.GetComponent<CombatCellDragHandler>();
+                    if (dragHandler == null) dragHandler = cell.CellButton.gameObject.AddComponent<CombatCellDragHandler>();
+                    dragHandler.OwnerUI = this;
+                    dragHandler.Cell = cell;
                 }
             }
         }
@@ -2018,8 +2022,98 @@ namespace Antigravity.UI
             }
         }
 
+        public bool TryBeginCellDrag(CombatCellSlot sourceCell, out string unitName, out Sprite portraitSprite, out int moveCost)
+        {
+            unitName = string.Empty;
+            portraitSprite = null;
+            moveCost = 1;
+
+            if (!IsLocalTurnActive() || sourceCell == null || Engine == null) return false;
+
+            TeamSide sourceBoard = sourceCell.IsPlayerSide ? LocalSide : OpponentSide;
+            UnitState cellUnit = Engine.Grid.GetUnitAt(sourceBoard, sourceCell.Row, sourceCell.Column);
+            if (cellUnit == null || cellUnit.IsDead || cellUnit.OwnerSide != LocalSide) return false;
+
+            if (cellUnit.Statuses.IsStunned() || Engine.Grid.IsUnitRooted(cellUnit))
+            {
+                SetBannerText($"{cellUnit.UnitName} đang bị Choáng hoặc Trói chân!");
+                return false;
+            }
+
+            bool freeByPassive = cellUnit.PassiveId == "PASSIVE_SNIPER_LIGHT_STEP" && !cellUnit.HasUsedFreeMoveThisTurn;
+            bool freeByRelic = cellUnit.OwnerSide == LocalSide && !cellUnit.HasUsedFreeMoveThisTurn && Engine.HasRelic(TowerAndRelicCatalog.RelicFreeFootwork);
+            moveCost = (freeByPassive || freeByRelic) ? 0 : 1;
+
+            if (Engine.CurrentAP < moveCost)
+            {
+                SetBannerText($"Không đủ AP để di chuyển (cần {moveCost} AP)!");
+                return false;
+            }
+
+            pendingCardSlot = null;
+            validTargetUnitIds.Clear();
+            selectedMoveUnitId = cellUnit.UnitId;
+            currentMode = InteractionMode.SelectingMoveDestination;
+            unitName = cellUnit.UnitName;
+            portraitSprite = sourceCell.PortraitImage != null ? sourceCell.PortraitImage.sprite : null;
+            ProceduralAudioManager.EnsureExists().PlaySfx(GameSfxKind.CardSelect);
+            SetBannerText($"Kéo {cellUnit.UnitName} sang ô trống sân nhà hoặc ô Vàng sân địch để di chuyển ({moveCost} AP).");
+            RefreshAllUI();
+            return true;
+        }
+
+        public void CompleteCellDragDrop(CombatCellSlot targetCell)
+        {
+            if (!IsLocalTurnActive() || targetCell == null || Engine == null || string.IsNullOrEmpty(selectedMoveUnitId))
+            {
+                CancelCellDragDrop();
+                return;
+            }
+
+            TeamSide targetBoard = targetCell.IsPlayerSide ? LocalSide : OpponentSide;
+            UnitState targetUnit = Engine.Grid.GetUnitAt(targetBoard, targetCell.Row, targetCell.Column);
+            if (targetUnit != null && targetUnit.UnitId == selectedMoveUnitId)
+            {
+                CancelCellDragDrop();
+                return;
+            }
+
+            string movedUnitId = selectedMoveUnitId;
+            dispatcher.SubmitCommand(new CombatCommandDto
+            {
+                CommandType = CombatCommandType.MoveOrInvade,
+                ActorSide = LocalSide,
+                CasterUnitId = movedUnitId,
+                TargetBoardSide = targetBoard,
+                TargetRow = targetCell.Row,
+                TargetCol = targetCell.Column
+            });
+
+            if (IsLocalTurnActive())
+            {
+                UnitState movedUnit = Engine.Grid.FindUnitById(movedUnitId);
+                if (movedUnit != null && !movedUnit.IsDead && movedUnit.OwnerSide == LocalSide)
+                {
+                    selectedHeroUnitId = movedUnitId;
+                }
+            }
+            ResetPendingInteractionOnly();
+            if (!isPlayingEventSequence) RefreshAllUI();
+        }
+
+        public void CancelCellDragDrop()
+        {
+            if (currentMode == InteractionMode.SelectingMoveDestination)
+            {
+                CancelPendingSelection(false);
+                SetBannerText("Đã hủy di chuyển. Chạm Tướng hoặc kéo thả để thao tác.");
+                RefreshAllUI();
+            }
+        }
+
         private void OnGridCellClicked(CombatCellSlot cell)
         {
+            if (Time.unscaledTime - CombatCellDragHandler.LastDragEndTime < 0.12f) return;
             if (!IsLocalTurnActive() || cell == null || Engine == null) return;
 
             TeamSide clickedBoard = cell.IsPlayerSide ? LocalSide : OpponentSide;

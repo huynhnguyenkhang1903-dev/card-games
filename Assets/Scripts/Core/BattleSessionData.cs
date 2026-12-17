@@ -45,6 +45,8 @@ public static class BattleSessionData
     public static string CurrentPuzzleId = string.Empty;
     public static PuzzleDefinitionDto ActivePuzzle = null;
     public static TeamSide LocalPvpSide = TeamSide.Player;
+    public static PvpFaction LocalPvpFaction = PvpFaction.Light;
+    public static bool IsLightAndShadowMatch = false;
     public static string PvpRoomCode = string.Empty;
     public static string PvpOpponentName = string.Empty;
     public static string PvpOpponentTitle = string.Empty;
@@ -280,7 +282,9 @@ public static class BattleSessionData
         string opponentName,
         string opponentTitle,
         BattleStartConfigDto startConfig,
-        BattleSnapshotDto initialSnapshot)
+        BattleSnapshotDto initialSnapshot,
+        PvpFaction localFaction = PvpFaction.Light,
+        bool isLightAndShadow = false)
     {
         ResetTowerRun();
         CurrentGameMode = GameModeKind.OnlinePvp;
@@ -288,20 +292,30 @@ public static class BattleSessionData
         CurrentPuzzleId = string.Empty;
         ActivePuzzle = null;
         LocalPvpSide = localSide;
+        LocalPvpFaction = localFaction;
+        IsLightAndShadowMatch = isLightAndShadow;
         PvpRoomCode = roomCode ?? string.Empty;
         PvpOpponentName = string.IsNullOrWhiteSpace(opponentName) ? "Đối thủ PvP" : opponentName.Trim();
         PvpOpponentTitle = opponentTitle ?? string.Empty;
         PvpStartConfig = startConfig;
         PvpInitialSnapshot = initialSnapshot;
         StageIndex = 0;
-        StageName = $"PvP 1v1 (Phòng {PvpRoomCode})";
-        EnvironmentEffectName = "Đấu Trường Photon Cloud";
-        EnvironmentEffectDescription = "Đấu trường 1v1 thời gian thực: Đột kích sân địch, Va chạm, Địa hình & Thẻ biến hình!";
+        StageName = isLightAndShadow
+            ? $"Light & Shadow (Phòng {PvpRoomCode})"
+            : $"PvP 1v1 (Phòng {PvpRoomCode})";
+        EnvironmentEffectName = isLightAndShadow
+            ? (localFaction == PvpFaction.Light ? "Phe Ánh Sáng" : "Phe Bóng Tối")
+            : "Đấu Trường Photon Cloud";
+        EnvironmentEffectDescription = isLightAndShadow
+            ? "Chế độ Light & Shadow: Kết quả phe được quyết định ngẫu nhiên bằng tung đồng xu."
+            : "Đấu trường 1v1 thời gian thực: Đột kích sân địch, Va chạm, Địa hình & Thẻ biến hình!";
     }
 
     public static void ClearPhotonPvpSession()
     {
         LocalPvpSide = TeamSide.Player;
+        LocalPvpFaction = PvpFaction.Light;
+        IsLightAndShadowMatch = false;
         PvpRoomCode = string.Empty;
         PvpOpponentName = string.Empty;
         PvpOpponentTitle = string.Empty;

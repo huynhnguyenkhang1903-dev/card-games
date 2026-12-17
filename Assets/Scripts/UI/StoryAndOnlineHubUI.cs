@@ -21,6 +21,8 @@ namespace Antigravity.UI
         private TacticalMainMenuUI ownerMenu;
         private Font uiFont;
         private GameObject modeHubBar;
+        private GameObject playModeHubModal;
+        private Text hubTowerButtonLabel;
 
         private GameObject campaignModal;
         private RectTransform campaignListRoot;
@@ -33,7 +35,10 @@ namespace Antigravity.UI
         private RectTransform puzzleListRoot;
         private Text puzzleStatusText;
 
+        private GameObject pvpModeSelectModal;
         private GameObject onlineModal;
+        private Text onlineModalTitleText;
+        private bool selectedLightAndShadowMode;
         private InputField playerNameInput;
         private InputField roomCodeInput;
         private Text photonStatusText;
@@ -103,25 +108,30 @@ namespace Antigravity.UI
 
         public bool HasOpenSubModal()
         {
-            return (campaignModal != null && campaignModal.activeSelf)
+            return (playModeHubModal != null && playModeHubModal.activeSelf)
+                || (campaignModal != null && campaignModal.activeSelf)
                 || (towerModal != null && towerModal.activeSelf)
                 || (puzzleModal != null && puzzleModal.activeSelf)
+                || (pvpModeSelectModal != null && pvpModeSelectModal.activeSelf)
                 || (onlineModal != null && onlineModal.activeSelf);
         }
 
         public void SetModeBarVisible(bool visible)
         {
-            if (modeHubBar != null && modeHubBar.activeSelf != visible)
+            // Các chế độ đã được gom vào mục CHƠI NGAY (PlayModeHubModal), không hiện thanh rời trên sảnh chính
+            if (modeHubBar != null && modeHubBar.activeSelf)
             {
-                modeHubBar.SetActive(visible);
+                modeHubBar.SetActive(false);
             }
         }
 
         public void CloseSubModals()
         {
+            if (playModeHubModal != null) playModeHubModal.SetActive(false);
             if (campaignModal != null) campaignModal.SetActive(false);
             if (towerModal != null) towerModal.SetActive(false);
             if (puzzleModal != null) puzzleModal.SetActive(false);
+            if (pvpModeSelectModal != null) pvpModeSelectModal.SetActive(false);
             if (onlineModal != null) onlineModal.SetActive(false);
         }
 
@@ -140,69 +150,177 @@ namespace Antigravity.UI
             if (existing != null)
             {
                 modeHubBar = existing.gameObject;
-                return;
+                modeHubBar.SetActive(false);
             }
+        }
 
-            GameObject bar = new GameObject("AureliaModeHubBar", typeof(RectTransform));
-            bar.transform.SetParent(safeRoot, false);
-            modeHubBar = bar;
+        public void OpenPlayModeHubModal()
+        {
+            ownerMenu?.CloseAllModals();
+            EnsurePlayModeHubModal();
+            RefreshPlayModeHubLabels();
+            playModeHubModal.SetActive(true);
+            playModeHubModal.transform.SetAsLastSibling();
+            ownerMenu?.RefreshModeBarVisibility();
+            ProceduralAudioManager.EnsureExists().PlaySfx(GameSfxKind.UiClick);
+        }
 
-            // Đảm bảo thanh chế độ luôn nằm ngay sau QuickFeaturesBar, PHÍA SAU toàn bộ các Modal popup
-            Transform quickBar = safeRoot.Find("QuickFeaturesBar");
-            if (quickBar != null)
+        private void RefreshPlayModeHubLabels()
+        {
+            PlayerSaveDataDto save = JsonSaveService.Load();
+            int bestFloor = save != null ? save.BestTowerFloorCleared : 0;
+            if (hubTowerButtonLabel != null)
             {
-                bar.transform.SetSiblingIndex(quickBar.GetSiblingIndex() + 1);
+                hubTowerButtonLabel.text = $"LEO THÁP ({bestFloor}/5)";
             }
-            else
-            {
-                bar.transform.SetAsFirstSibling();
-            }
+        }
 
-            RectTransform rt = bar.GetComponent<RectTransform>();
-            rt.anchorMin = new Vector2(0.50f, 0.79f);
-            rt.anchorMax = new Vector2(0.98f, 0.87f);
-            rt.offsetMin = Vector2.zero;
-            rt.offsetMax = Vector2.zero;
+        private void EnsurePlayModeHubModal()
+        {
+            if (playModeHubModal != null) return;
+            playModeHubModal = CreateModalShell("PlayModeHubModal", "CHỌN CHẾ ĐỘ CHƠI", out RectTransform body, () => playModeHubModal.SetActive(false));
 
-            HorizontalLayoutGroup hlg = bar.AddComponent<HorizontalLayoutGroup>();
-            hlg.spacing = 6f;
-            hlg.childControlWidth = true;
-            hlg.childControlHeight = true;
-            hlg.childForceExpandWidth = true;
-            hlg.childForceExpandHeight = true;
+            Text subtitle = CreateText("PlayModeSubtitle", body, 17, new Color(0.82f, 0.90f, 1.0f), new Vector2(0.03f, 0.89f), new Vector2(0.97f, 0.97f));
+            subtitle.alignment = TextAnchor.MiddleCenter;
+            subtitle.text = "Chọn một chế độ để bắt đầu:";
+
+            // Hàng 1: LUYỆN TẬP | PHÓ BẢN | LEO THÁP
+            CreateModeHubCard(
+                body,
+                "PracticeModeCard",
+                "LUYỆN TẬP",
+                "Đấu thử đội hình",
+                "Sắp xếp đội hình tự do và thử nghiệm combo kỹ năng trong trận đấu chuẩn.",
+                "VÀO LUYỆN TẬP",
+                new Color(0.10f, 0.22f, 0.26f, 0.96f),
+                new Color(0.45f, 0.92f, 0.84f),
+                DarkFantasyFrameStyle.ArcaneBlueButton,
+                new Vector2(0.03f, 0.48f),
+                new Vector2(0.33f, 0.86f),
+                () =>
+                {
+                    if (playModeHubModal != null) playModeHubModal.SetActive(false);
+                    ProceduralAudioManager.EnsureExists().PlaySfx(GameSfxKind.UiClick);
+                    ownerMenu?.StartPracticeMode();
+                },
+                out _);
+
+            CreateModeHubCard(
+                body,
+                "CampaignModeCard",
+                "PHÓ BẢN",
+                "Cốt truyện 3 Chương",
+                "Theo chân Đội Sunsworn chinh phục các ải cốt truyện và mở khóa liên minh.",
+                "CHỌN PHÓ BẢN",
+                new Color(0.09f, 0.16f, 0.28f, 0.96f),
+                new Color(0.55f, 0.82f, 1.0f),
+                DarkFantasyFrameStyle.ArcaneBlueButton,
+                new Vector2(0.35f, 0.48f),
+                new Vector2(0.65f, 0.86f),
+                OpenCampaignModal,
+                out _);
 
             PlayerSaveDataDto save = JsonSaveService.Load();
             int bestFloor = save != null ? save.BestTowerFloorCleared : 0;
+            CreateModeHubCard(
+                body,
+                "TowerModeCard",
+                $"LEO THÁP ({bestFloor}/5)",
+                "5 Tầng • 12 Di Vật",
+                "Vượt 5 tầng liên tiếp, chọn Di Vật phá luật sau mỗi tầng để chinh phục Đỉnh Tháp.",
+                "VÀO LEO THÁP",
+                new Color(0.24f, 0.10f, 0.14f, 0.96f),
+                new Color(1.0f, 0.62f, 0.52f),
+                DarkFantasyFrameStyle.CrimsonButton,
+                new Vector2(0.67f, 0.48f),
+                new Vector2(0.97f, 0.86f),
+                OpenTowerModal,
+                out hubTowerButtonLabel);
 
-            Button btnStory = CreateBtn("BtnCampaign", bar.transform, "PHÓ BẢN", new Color(0.16f, 0.42f, 0.72f, 0.96f), DarkFantasyFrameStyle.ArcaneBlueButton);
-            ConfigureModeBarButtonText(btnStory);
-            btnStory.onClick.AddListener(OpenCampaignModal);
+            // Hàng 2 (căn giữa): CỜ THẾ | ĐẤU PvP
+            CreateModeHubCard(
+                body,
+                "PuzzleModeCard",
+                "CỜ THẾ",
+                "Giải đố 1 Lượt",
+                "Thế cờ tất định không RNG — tính toán chuẩn vị trí và AP để kết liễu trong 1 lượt.",
+                "CHƠI CỜ THẾ",
+                new Color(0.22f, 0.17f, 0.08f, 0.96f),
+                new Color(1.0f, 0.84f, 0.36f),
+                DarkFantasyFrameStyle.GoldActionButton,
+                new Vector2(0.16f, 0.05f),
+                new Vector2(0.48f, 0.43f),
+                OpenPuzzleModal,
+                out _);
 
-            Button btnTower = CreateBtn("BtnTower", bar.transform, $"LEO THÁP ({bestFloor}/5)", new Color(0.68f, 0.18f, 0.28f, 0.96f), DarkFantasyFrameStyle.CrimsonButton);
-            towerButtonLabel = ConfigureModeBarButtonText(btnTower);
-            btnTower.onClick.AddListener(OpenTowerModal);
-
-            Button btnPuzzle = CreateBtn("BtnPuzzle", bar.transform, "CỜ THẾ", new Color(0.68f, 0.44f, 0.14f, 0.96f), DarkFantasyFrameStyle.GoldActionButton);
-            ConfigureModeBarButtonText(btnPuzzle);
-            btnPuzzle.onClick.AddListener(OpenPuzzleModal);
-
-            Button btnOnline = CreateBtn("BtnOnline", bar.transform, "ĐẤU PvP", new Color(0.18f, 0.56f, 0.38f, 0.96f), DarkFantasyFrameStyle.EmeraldButton);
-            ConfigureModeBarButtonText(btnOnline);
-            btnOnline.onClick.AddListener(OpenOnlineModal);
+            CreateModeHubCard(
+                body,
+                "PvpModeCard",
+                "ĐẤU PvP",
+                "Đấu thường • Light & Shadow",
+                "Đấu 1v1 thời gian thực qua Photon Cloud — chọn Đấu thường hoặc tung đồng xu Light & Shadow.",
+                "VÀO ĐẤU PvP",
+                new Color(0.08f, 0.21f, 0.16f, 0.96f),
+                new Color(0.46f, 0.95f, 0.66f),
+                DarkFantasyFrameStyle.EmeraldButton,
+                new Vector2(0.52f, 0.05f),
+                new Vector2(0.84f, 0.43f),
+                OpenOnlineModal,
+                out _);
         }
 
-        private static Text ConfigureModeBarButtonText(Button btn)
+        private void CreateModeHubCard(
+            Transform parent,
+            string name,
+            string title,
+            string tag,
+            string description,
+            string buttonLabel,
+            Color cardTint,
+            Color titleColor,
+            DarkFantasyFrameStyle buttonStyle,
+            Vector2 aMin,
+            Vector2 aMax,
+            Action onClick,
+            out Text titleTextOut)
         {
-            if (btn == null) return null;
-            Text t = btn.GetComponentInChildren<Text>();
-            if (t != null)
-            {
-                t.fontSize = 15;
-                t.resizeTextForBestFit = true;
-                t.resizeTextMinSize = 10;
-                t.resizeTextMaxSize = 15;
-            }
-            return t;
+            GameObject card = new GameObject(name, typeof(RectTransform), typeof(Image));
+            card.transform.SetParent(parent, false);
+            RectTransform rt = card.GetComponent<RectTransform>();
+            rt.anchorMin = aMin;
+            rt.anchorMax = aMax;
+            rt.offsetMin = Vector2.zero;
+            rt.offsetMax = Vector2.zero;
+            AureliaGraphicsUpgrader.ApplyBeveledFrame(card.GetComponent<Image>(), DarkFantasyFrameStyle.ObsidianPanel, true);
+            card.GetComponent<Image>().color = cardTint;
+
+            Text titleTxt = CreateText("Title", card.transform, 21, titleColor, new Vector2(0.06f, 0.72f), new Vector2(0.94f, 0.94f));
+            titleTxt.alignment = TextAnchor.MiddleCenter;
+            titleTxt.fontStyle = FontStyle.Bold;
+            titleTxt.resizeTextForBestFit = true;
+            titleTxt.resizeTextMinSize = 14;
+            titleTxt.resizeTextMaxSize = 21;
+            titleTxt.text = title;
+            titleTextOut = titleTxt;
+
+            Text tagTxt = CreateText("Tag", card.transform, 14, new Color(1.0f, 0.88f, 0.42f), new Vector2(0.06f, 0.58f), new Vector2(0.94f, 0.72f));
+            tagTxt.alignment = TextAnchor.MiddleCenter;
+            tagTxt.fontStyle = FontStyle.Bold;
+            tagTxt.resizeTextForBestFit = true;
+            tagTxt.resizeTextMinSize = 10;
+            tagTxt.resizeTextMaxSize = 14;
+            tagTxt.text = tag;
+
+            Text descTxt = CreateText("Desc", card.transform, 14, new Color(0.88f, 0.92f, 0.98f), new Vector2(0.07f, 0.28f), new Vector2(0.93f, 0.56f));
+            descTxt.alignment = TextAnchor.UpperCenter;
+            descTxt.resizeTextForBestFit = true;
+            descTxt.resizeTextMinSize = 10;
+            descTxt.resizeTextMaxSize = 14;
+            descTxt.text = description;
+
+            Button btn = CreateBtn("BtnOpen", card.transform, buttonLabel, cardTint,
+                new Vector2(0.10f, 0.06f), new Vector2(0.90f, 0.24f), buttonStyle);
+            btn.onClick.AddListener(() => onClick?.Invoke());
         }
 
         public void OpenTowerModal()
@@ -318,6 +436,27 @@ namespace Antigravity.UI
         public void OpenOnlineModal()
         {
             ownerMenu?.CloseAllModals();
+            PhotonPvpClient client = PhotonPvpClient.EnsureExists();
+            BindPhotonEvents();
+            if (client.IsInRoom)
+            {
+                OpenPvpLobbyModal(client.IsLightAndShadowSelected);
+                return;
+            }
+            EnsurePvpModeSelectModal();
+            pvpModeSelectModal.SetActive(true);
+            pvpModeSelectModal.transform.SetAsLastSibling();
+            ownerMenu?.RefreshModeBarVisibility();
+            ProceduralAudioManager.EnsureExists().PlaySfx(GameSfxKind.UiClick);
+        }
+
+        private void OpenPvpLobbyModal(bool isLightAndShadow)
+        {
+            selectedLightAndShadowMode = isLightAndShadow;
+            if (pvpModeSelectModal != null)
+            {
+                pvpModeSelectModal.SetActive(false);
+            }
             EnsureOnlineModal();
             RefreshPvpLobbyModal();
             onlineModal.SetActive(true);
@@ -332,6 +471,25 @@ namespace Antigravity.UI
                 PlayerSaveDataDto save = JsonSaveService.Load();
                 client.ConnectToPhoton(save != null ? save.Username : "Chiến Binh");
             }
+        }
+
+        private void OnSwitchPvpModeClicked()
+        {
+            PhotonPvpClient client = PhotonPvpClient.Instance;
+            if (client != null && client.IsInRoom)
+            {
+                SetOnlineLog("Hãy bấm RỜI PHÒNG trước khi chuyển sang chế độ PvP khác.");
+                return;
+            }
+            if (onlineModal != null)
+            {
+                onlineModal.SetActive(false);
+            }
+            EnsurePvpModeSelectModal();
+            pvpModeSelectModal.SetActive(true);
+            pvpModeSelectModal.transform.SetAsLastSibling();
+            ownerMenu?.RefreshModeBarVisibility();
+            ProceduralAudioManager.EnsureExists().PlaySfx(GameSfxKind.UiClick);
         }
 
         private void EnsureCampaignModal()
@@ -450,10 +608,110 @@ namespace Antigravity.UI
             SceneManager.LoadScene("CombatScene");
         }
 
+        private void EnsurePvpModeSelectModal()
+        {
+            if (pvpModeSelectModal != null) return;
+            pvpModeSelectModal = CreateModalShell("PvpModeSelectModal", "CHỌN CHẾ ĐỘ ĐẤU PVP", out RectTransform body, () => pvpModeSelectModal.SetActive(false));
+
+            Text subtitle = CreateText("PvpModeSubtitle", body, 17, new Color(0.82f, 0.90f, 1.0f), new Vector2(0.03f, 0.87f), new Vector2(0.97f, 0.97f));
+            subtitle.alignment = TextAnchor.MiddleCenter;
+            subtitle.text = "Chọn kiểu trận đấu 1v1 trực tuyến qua Photon Cloud:";
+
+            // Thẻ 1: Đấu thường
+            GameObject stdCard = new GameObject("StandardPvpCard", typeof(RectTransform), typeof(Image));
+            stdCard.transform.SetParent(body, false);
+            RectTransform stdRt = stdCard.GetComponent<RectTransform>();
+            stdRt.anchorMin = new Vector2(0.04f, 0.14f);
+            stdRt.anchorMax = new Vector2(0.48f, 0.83f);
+            stdRt.offsetMin = Vector2.zero;
+            stdRt.offsetMax = Vector2.zero;
+            AureliaGraphicsUpgrader.ApplyBeveledFrame(stdCard.GetComponent<Image>(), DarkFantasyFrameStyle.ObsidianPanel, true);
+            stdCard.GetComponent<Image>().color = new Color(0.08f, 0.17f, 0.24f, 0.96f);
+
+            Text stdTitle = CreateText("StdTitle", stdCard.transform, 24, new Color(0.48f, 0.92f, 0.68f), new Vector2(0.06f, 0.72f), new Vector2(0.94f, 0.92f));
+            stdTitle.alignment = TextAnchor.MiddleCenter;
+            stdTitle.fontStyle = FontStyle.Bold;
+            stdTitle.text = "ĐẤU THƯỜNG";
+
+            Text stdTag = CreateText("StdTag", stdCard.transform, 15, new Color(1.0f, 0.86f, 0.36f), new Vector2(0.06f, 0.60f), new Vector2(0.94f, 0.72f));
+            stdTag.alignment = TextAnchor.MiddleCenter;
+            stdTag.fontStyle = FontStyle.Bold;
+            stdTag.text = "PvP 1v1 • Đội hình 4 tướng";
+
+            Text stdDesc = CreateText("StdDesc", stdCard.transform, 16, new Color(0.86f, 0.92f, 0.98f), new Vector2(0.08f, 0.26f), new Vector2(0.92f, 0.58f));
+            stdDesc.alignment = TextAnchor.UpperCenter;
+            stdDesc.resizeTextForBestFit = true;
+            stdDesc.resizeTextMinSize = 12;
+            stdDesc.resizeTextMaxSize = 16;
+            stdDesc.text =
+                "Hai người chơi đưa đội hình 4 tướng của mình ra sân đối kháng trực tiếp.\n\n" +
+                "• Vào thẳng trận đấu (không tung đồng xu)\n" +
+                "• Đầy đủ Đột kích, Va chạm & Địa hình";
+
+            Button stdBtn = CreateBtn("BtnSelectStandardPvp", stdCard.transform, "CHỌN ĐẤU THƯỜNG", new Color(0.16f, 0.56f, 0.36f),
+                new Vector2(0.10f, 0.06f), new Vector2(0.90f, 0.22f), DarkFantasyFrameStyle.EmeraldButton);
+            stdBtn.onClick.AddListener(() => OpenPvpLobbyModal(false));
+
+            // Thẻ 2: Light and Shadow
+            GameObject lsCard = new GameObject("LightAndShadowCard", typeof(RectTransform), typeof(Image));
+            lsCard.transform.SetParent(body, false);
+            RectTransform lsRt = lsCard.GetComponent<RectTransform>();
+            lsRt.anchorMin = new Vector2(0.52f, 0.14f);
+            lsRt.anchorMax = new Vector2(0.96f, 0.83f);
+            lsRt.offsetMin = Vector2.zero;
+            lsRt.offsetMax = Vector2.zero;
+            AureliaGraphicsUpgrader.ApplyBeveledFrame(lsCard.GetComponent<Image>(), DarkFantasyFrameStyle.ObsidianPanel, true);
+            lsCard.GetComponent<Image>().color = new Color(0.17f, 0.11f, 0.25f, 0.96f);
+
+            Text lsTitle = CreateText("LsTitle", lsCard.transform, 24, new Color(1.0f, 0.82f, 0.36f), new Vector2(0.06f, 0.72f), new Vector2(0.94f, 0.92f));
+            lsTitle.alignment = TextAnchor.MiddleCenter;
+            lsTitle.fontStyle = FontStyle.Bold;
+            lsTitle.text = "LIGHT & SHADOW";
+
+            Text lsTag = CreateText("LsTag", lsCard.transform, 15, new Color(0.84f, 0.64f, 1.0f), new Vector2(0.06f, 0.60f), new Vector2(0.94f, 0.72f));
+            lsTag.alignment = TextAnchor.MiddleCenter;
+            lsTag.fontStyle = FontStyle.Bold;
+            lsTag.text = "Tung đồng xu • Ánh Sáng vs Bóng Tối";
+
+            Text lsDesc = CreateText("LsDesc", lsCard.transform, 16, new Color(0.90f, 0.88f, 0.98f), new Vector2(0.08f, 0.26f), new Vector2(0.92f, 0.58f));
+            lsDesc.alignment = TextAnchor.UpperCenter;
+            lsDesc.resizeTextForBestFit = true;
+            lsDesc.resizeTextMinSize = 12;
+            lsDesc.resizeTextMaxSize = 16;
+            lsDesc.text =
+                "Hệ thống tung đồng xu ngẫu nhiên trước trận để quyết định phe của bạn:\n\n" +
+                "• Phe Ánh Sáng: Dùng đội hình nhân vật\n" +
+                "• Phe Bóng Tối: Dùng quái vật (kỹ năng sẽ bổ sung sau)";
+
+            Button lsBtn = CreateBtn("BtnSelectLightAndShadow", lsCard.transform, "CHỌN LIGHT & SHADOW", new Color(0.56f, 0.26f, 0.72f),
+                new Vector2(0.10f, 0.06f), new Vector2(0.90f, 0.22f), DarkFantasyFrameStyle.GoldActionButton);
+            lsBtn.onClick.AddListener(() => OpenPvpLobbyModal(true));
+
+            Text note = CreateText("PvpModeNote", body, 14, new Color(0.70f, 0.78f, 0.90f), new Vector2(0.04f, 0.03f), new Vector2(0.96f, 0.11f));
+            note.alignment = TextAnchor.MiddleCenter;
+            note.text = "Lưu ý: Hai chế độ ghép phòng riêng biệt trên Photon Cloud để đảm bảo công bằng.";
+        }
+
         private void EnsureOnlineModal()
         {
             if (onlineModal != null) return;
             onlineModal = CreateModalShell("OnlineHubModal", "ĐẤU TRƯỜNG PVP (PHOTON CLOUD)", out RectTransform body, () => onlineModal.SetActive(false));
+            Transform titleTr = onlineModal.transform.Find("Window/Title");
+            if (titleTr != null)
+            {
+                onlineModalTitleText = titleTr.GetComponent<Text>();
+            }
+            Transform winTr = onlineModal.transform.Find("Window");
+            if (winTr != null)
+            {
+                Button switchModeBtn = CreateBtn("BtnSwitchPvpMode", winTr, "ĐỔI CHẾ ĐỘ", new Color(0.24f, 0.34f, 0.52f),
+                    new Vector2(0.71f, 0.89f), new Vector2(0.84f, 0.97f), DarkFantasyFrameStyle.ArcaneBlueButton);
+                switchModeBtn.onClick.AddListener(OnSwitchPvpModeClicked);
+                if (onlineModalTitleText != null)
+                {
+                    onlineModalTitleText.rectTransform.anchorMax = new Vector2(0.69f, 0.98f);
+                }
+            }
 
             PlayerSaveDataDto save = JsonSaveService.Load();
 
@@ -545,15 +803,35 @@ namespace Antigravity.UI
             onlineOutputText.resizeTextForBestFit = true;
             onlineOutputText.resizeTextMinSize = 11;
             onlineOutputText.resizeTextMaxSize = 15;
-            onlineOutputText.text =
-                "ĐẤU TRƯỜNG PVP 1V1 QUA PHOTON CLOUD (KHÔNG CẦN CÀI SERVER):\n" +
+            onlineOutputText.text = BuildOnlineDefaultInstructions();
+        }
+
+        private string BuildOnlineDefaultInstructions()
+        {
+            if (selectedLightAndShadowMode)
+            {
+                return
+                    "CHẾ ĐỘ LIGHT AND SHADOW (PVP 1V1):\n" +
+                    "1. Nhập Tên người chơi của bạn (tự lưu vào hồ sơ).\n" +
+                    "2. Bấm TẠO PHÒNG để nhận mã 6 ký tự gửi bạn bè, nhập mã bấm VÀO PHÒNG, hoặc bấm TÌM TRẬN NHANH.\n" +
+                    "3. Khi đủ 2 người, hệ thống sẽ TUNG ĐỒNG XU quyết định phe Ánh Sáng (tướng) hay phe Bóng Tối (quái vật — kỹ năng đang phát triển).";
+            }
+            return
+                "CHẾ ĐỘ ĐẤU THƯỜNG (PVP 1V1 QUA PHOTON CLOUD):\n" +
                 "1. Nhập Tên người chơi của bạn (tự lưu vào hồ sơ).\n" +
-                "2. Bấm TẠO PHÒNG PVP để nhận mã 6 ký tự gửi bạn bè, nhập mã bấm VÀO PHÒNG, hoặc bấm TÌM TRẬN NHANH.\n" +
-                "3. Hai máy tự đồng bộ đội hình 4 tướng và vào thẳng CombatScene với đầy đủ Đột kích sân địch, Va chạm, Địa hình & Thẻ biến hình!";
+                "2. Bấm TẠO PHÒNG để nhận mã 6 ký tự gửi bạn bè, nhập mã bấm VÀO PHÒNG, hoặc bấm TÌM TRẬN NHANH.\n" +
+                "3. Hai máy tự đồng bộ đội hình 4 tướng và vào thẳng CombatScene (không tung đồng xu chọn phe).";
         }
 
         private void RefreshPvpLobbyModal()
         {
+            if (onlineModalTitleText != null)
+            {
+                onlineModalTitleText.text = selectedLightAndShadowMode
+                    ? "PVP: LIGHT AND SHADOW (TUNG ĐỒNG XU)"
+                    : "PVP: ĐẤU THƯỜNG 1V1 (PHOTON CLOUD)";
+            }
+
             PlayerSaveDataDto save = JsonSaveService.Load();
             if (playerNameInput != null && save != null && string.IsNullOrWhiteSpace(playerNameInput.text))
             {
@@ -575,10 +853,16 @@ namespace Antigravity.UI
                     HeroDefinition def = GameCatalog.GetHero(squadIds[i]);
                     names.Add(def != null ? def.HeroName : squadIds[i]);
                 }
-                squadPreviewText.text = $"Đội hình 4 tướng xuất trận PvP: {string.Join("  |  ", names)}";
+                squadPreviewText.text = selectedLightAndShadowMode
+                    ? $"Đội hình dự phòng (nếu trúng Phe Ánh Sáng): {string.Join("  |  ", names)}"
+                    : $"Đội hình 4 tướng xuất trận PvP: {string.Join("  |  ", names)}";
             }
 
             PhotonPvpClient client = PhotonPvpClient.Instance;
+            if (client == null || !client.IsInRoom)
+            {
+                SetOnlineLog(BuildOnlineDefaultInstructions());
+            }
             string status = client != null ? client.ConnectionStatusText : "Chưa kết nối";
             UpdatePhotonStatusVisual(status);
             UpdateWaitingRoomControls(client != null && client.IsInRoom ? client.CurrentRoomCode : string.Empty);
@@ -660,8 +944,9 @@ namespace Antigravity.UI
             SavePlayerNameFromInput();
             ProceduralAudioManager.EnsureExists().PlaySfx(GameSfxKind.UiClick);
             List<string> squad = ResolveLocalPvpSquadHeroIds();
-            SetOnlineLog("Đang tạo phòng PvP riêng trên Photon Cloud...");
-            PhotonPvpClient.EnsureExists().CreatePvpRoom(squad);
+            string modeLabel = selectedLightAndShadowMode ? "Light & Shadow" : "Đấu thường";
+            SetOnlineLog($"Đang tạo phòng {modeLabel} trên Photon Cloud...");
+            PhotonPvpClient.EnsureExists().CreatePvpRoom(squad, selectedLightAndShadowMode);
         }
 
         private void OnJoinPvpRoomClicked()
@@ -676,7 +961,7 @@ namespace Antigravity.UI
             ProceduralAudioManager.EnsureExists().PlaySfx(GameSfxKind.UiClick);
             List<string> squad = ResolveLocalPvpSquadHeroIds();
             SetOnlineLog($"Đang vào phòng PvP [{code}] trên Photon Cloud...");
-            PhotonPvpClient.EnsureExists().JoinPvpRoomByCode(code, squad);
+            PhotonPvpClient.EnsureExists().JoinPvpRoomByCode(code, squad, selectedLightAndShadowMode);
         }
 
         private void OnQuickMatchClicked()
@@ -684,8 +969,9 @@ namespace Antigravity.UI
             SavePlayerNameFromInput();
             ProceduralAudioManager.EnsureExists().PlaySfx(GameSfxKind.UiClick);
             List<string> squad = ResolveLocalPvpSquadHeroIds();
-            SetOnlineLog("Đang tìm đối thủ công khai trên Photon Cloud (tự tạo phòng chờ nếu chưa có ai)...");
-            PhotonPvpClient.EnsureExists().QuickMatchPvp(squad);
+            string modeLabel = selectedLightAndShadowMode ? "Light & Shadow" : "Đấu thường";
+            SetOnlineLog($"Đang tìm đối thủ {modeLabel} trên Photon Cloud (tự tạo phòng chờ nếu chưa có ai)...");
+            PhotonPvpClient.EnsureExists().QuickMatchPvp(squad, selectedLightAndShadowMode);
         }
 
         private void OnLeaveRoomClicked()
@@ -725,7 +1011,9 @@ namespace Antigravity.UI
         private void HandleMatchReadyToStart(PvpStartMatchPayload payload)
         {
             if (payload == null) return;
-            SetOnlineLog($"Ghép trận thành công (Phòng {payload.RoomCode})! Đang tải đấu trường PvP 1v1...");
+            SetOnlineLog(payload.IsLightAndShadow
+                ? $"Ghép trận thành công (Phòng {payload.RoomCode})! Đang tung đồng xu chọn phe Light & Shadow..."
+                : $"Ghép trận thành công (Phòng {payload.RoomCode})! Đang tải đấu trường PvP 1v1...");
         }
 
         private void UpdatePhotonStatusVisual(string status)

@@ -1569,6 +1569,16 @@ namespace Antigravity.UI
 
         public void OnPlayNowClicked()
         {
+            if (storyOnlineHub != null)
+            {
+                storyOnlineHub.OpenPlayModeHubModal();
+                return;
+            }
+            StartPracticeMode();
+        }
+
+        public void StartPracticeMode()
+        {
             BattleSessionData.ResetToDefault();
             if (Application.CanStreamedLevelBeLoaded(PrepSceneName))
             {

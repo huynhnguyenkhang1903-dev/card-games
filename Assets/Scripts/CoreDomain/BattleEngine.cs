@@ -732,7 +732,7 @@ namespace Aurelia.Core
                     }
                     if (lowest != null)
                     {
-                        AddShield(u, lowest, 30);
+                        AddShield(u, lowest, 20);
                     }
                 }
                 else if (u.PassiveId == "PASSIVE_GOBLIN_ROYAL_VOW" && (u.Row == 0 || u.IsInvading))
@@ -945,10 +945,10 @@ namespace Aurelia.Core
                         target.BoardSide, target.Row, target.Col, hpLoss, $"-{hpLoss}");
                 }
 
-                // Magma Golem Passive: on taking direct attack, gain +25 Shield and reflect 15% DEF true dmg if same board
+                // Magma Golem Passive: on taking direct attack, gain +15 Shield and reflect 15% DEF true dmg if same board
                 if (!target.IsDead && attacker != null && !attacker.IsDead && target.PassiveId == "PASSIVE_GOLEM_LAVA_CRUST")
                 {
-                    AddShield(target, target, 25);
+                    AddShield(target, target, 15);
                     if (attacker.BoardSide == target.BoardSide)
                     {
                         int reflect = Math.Max(1, (int)Math.Round(target.CurrentDEF * 0.15f, MidpointRounding.AwayFromZero));
@@ -1343,7 +1343,7 @@ namespace Aurelia.Core
         {
             if (caster != null && !caster.IsDead && caster.PassiveId == "PASSIVE_GOLEM_LAVA_CRUST")
             {
-                AddShield(caster, caster, 25);
+                AddShield(caster, caster, 15);
             }
         }
 

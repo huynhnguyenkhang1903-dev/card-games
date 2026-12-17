@@ -16,7 +16,33 @@ namespace Aurelia.UnityClient.Online
         public string EquippedTitle = string.Empty;
         public int ActorNumber;
         public List<string> HeroIds = new List<string>();
+        public List<int> HeroRows = new List<int>();
+        public List<int> HeroCols = new List<int>();
         public List<string> TacticalCardIds = new List<string>();
+    }
+
+    [Serializable]
+    public class PvpPrepPhasePayload
+    {
+        public bool IsStart;
+        public bool IsCancel;
+        public bool IsStatusUpdate;
+        public int DurationSeconds = 30;
+        public string RoomCode = string.Empty;
+        public string MasterPlayerName = string.Empty;
+        public string ClientPlayerName = string.Empty;
+        public bool MasterReady;
+        public bool ClientReady;
+        public string Message = string.Empty;
+    }
+
+    [Serializable]
+    public class PvpPrepReadyPayload
+    {
+        public int ActorNumber;
+        public List<string> HeroIds = new List<string>();
+        public List<int> HeroRows = new List<int>();
+        public List<int> HeroCols = new List<int>();
     }
 
     [Serializable]
@@ -27,6 +53,9 @@ namespace Aurelia.UnityClient.Online
         public string MasterTitle = string.Empty;
         public string ClientPlayerName = string.Empty;
         public string ClientTitle = string.Empty;
+        public bool IsLightAndShadow;
+        public int MasterFaction;
+        public int ClientFaction;
         public BattleStartConfigDto StartConfig;
         public BattleSnapshotDto InitialSnapshot;
     }
@@ -60,8 +89,15 @@ namespace Aurelia.UnityClient.Online
         public const byte EVT_CLIENT_COMMAND = 3;
         public const byte EVT_ENGINE_RESULT = 4;
         public const byte EVT_FORFEIT_OR_SYNC = 5;
+        public const byte EVT_PREP_PHASE = 6;
+        public const byte EVT_PREP_READY = 7;
+
+        public const int PrepPhaseDurationSeconds = 30;
 
         private const string RoomCodeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+        private const string RoomPropModeKey = "pvp_mode";
+        private const string ModeStandardValue = "std";
+        private const string ModeLightShadowValue = "ls";
 
         private enum PendingRoomAction
         {
@@ -80,6 +116,7 @@ namespace Aurelia.UnityClient.Online
             ? PhotonNetwork.CurrentRoom.PlayerCount
             : 0;
         public bool IsInActiveMatch { get; private set; }
+        public bool IsInPrepPhase { get; private set; }
         public bool HasPendingOpponentForfeit { get; private set; }
         public string PendingOpponentForfeitReason { get; private set; } = string.Empty;
         public bool HasPendingDisconnectMidMatch { get; private set; }
@@ -87,6 +124,7 @@ namespace Aurelia.UnityClient.Online
         public string CurrentRoomCode => PhotonNetwork.InRoom && PhotonNetwork.CurrentRoom != null
             ? PhotonNetwork.CurrentRoom.Name
             : string.Empty;
+        public bool IsLightAndShadowSelected { get; private set; }
         public string ConnectionStatusText { get; private set; } = "Chưa kết nối";
         public BattleEngine MasterAuthEngine { get; private set; }
         public BattleSnapshotDto LatestSyncedSnapshot { get; private set; }
@@ -100,14 +138,19 @@ namespace Aurelia.UnityClient.Online
         public event Action<int> OnSnapshotResyncRequested;
         public event Action<string> OnOpponentLeftOrForfeited;
         public event Action<string> OnDisconnectedMidMatch;
+        public event Action<string> OnPrepPhaseCanceled;
 
         private PendingRoomAction pendingAction = PendingRoomAction.None;
         private string pendingRoomCode = string.Empty;
+        private bool pendingIsLightAndShadow;
         private readonly List<string> pendingSelectedHeroIds = new List<string>();
         private PvpRosterSubmitPayload masterRoster;
         private PvpRosterSubmitPayload clientRoster;
         private bool hasBroadcastMatchStart;
         private bool matchStartedInCurrentRoom;
+        private bool masterPrepReady;
+        private bool clientPrepReady;
+        private float prepEndTime;
 
         public static PhotonPvpClient EnsureExists()
         {
@@ -154,6 +197,21 @@ namespace Aurelia.UnityClient.Online
             if (Instance == this)
             {
                 Instance = null;
+            }
+        }
+
+        private void Update()
+        {
+            if (IsInPrepPhase && PhotonNetwork.IsMasterClient && !hasBroadcastMatchStart && prepEndTime > 0f &&
+                Time.realtimeSinceStartup >= prepEndTime)
+            {
+                if (!masterPrepReady && masterRoster != null)
+                {
+                    PvpFormationPrepOverlay.GetCurrentPlacement(out List<string> ids, out List<int> rows, out List<int> cols);
+                    ApplyPlacementToRoster(masterRoster, ids, rows, cols);
+                    masterPrepReady = true;
+                }
+                StartAuthoritativeMatchFromRosters();
             }
         }
 
@@ -223,10 +281,12 @@ namespace Aurelia.UnityClient.Online
             return false;
         }
 
-        public void CreatePvpRoom(List<string> selectedHeroIds)
+        public void CreatePvpRoom(List<string> selectedHeroIds, bool isLightAndShadow = false)
         {
             ClearPendingCombatTerminalState();
             StoreSelectedHeroes(selectedHeroIds);
+            IsLightAndShadowSelected = isLightAndShadow;
+            pendingIsLightAndShadow = isLightAndShadow;
             pendingRoomCode = GenerateReadableRoomCode(6);
             pendingAction = PendingRoomAction.CreateRoom;
 
@@ -234,7 +294,7 @@ namespace Aurelia.UnityClient.Online
             ExecutePendingRoomActionIfAny();
         }
 
-        public void JoinPvpRoomByCode(string code, List<string> selectedHeroIds)
+        public void JoinPvpRoomByCode(string code, List<string> selectedHeroIds, bool isLightAndShadow = false)
         {
             string normalized = NormalizeRoomCode(code);
             if (string.IsNullOrEmpty(normalized))
@@ -245,6 +305,8 @@ namespace Aurelia.UnityClient.Online
 
             ClearPendingCombatTerminalState();
             StoreSelectedHeroes(selectedHeroIds);
+            IsLightAndShadowSelected = isLightAndShadow;
+            pendingIsLightAndShadow = isLightAndShadow;
             pendingRoomCode = normalized;
             pendingAction = PendingRoomAction.JoinByCode;
 
@@ -252,10 +314,12 @@ namespace Aurelia.UnityClient.Online
             ExecutePendingRoomActionIfAny();
         }
 
-        public void QuickMatchPvp(List<string> selectedHeroIds)
+        public void QuickMatchPvp(List<string> selectedHeroIds, bool isLightAndShadow = false)
         {
             ClearPendingCombatTerminalState();
             StoreSelectedHeroes(selectedHeroIds);
+            IsLightAndShadowSelected = isLightAndShadow;
+            pendingIsLightAndShadow = isLightAndShadow;
             pendingRoomCode = string.Empty;
             pendingAction = PendingRoomAction.QuickMatch;
 
@@ -270,6 +334,7 @@ namespace Aurelia.UnityClient.Online
             hasBroadcastMatchStart = false;
             matchStartedInCurrentRoom = false;
             IsInActiveMatch = false;
+            ClearPrepPhaseState();
             ClearPendingCombatTerminalState();
             masterRoster = null;
             clientRoster = null;
@@ -424,6 +489,14 @@ namespace Aurelia.UnityClient.Online
             MasterAuthEngine = null;
             LatestSyncedSnapshot = null;
 
+            if (PhotonNetwork.CurrentRoom != null && PhotonNetwork.CurrentRoom.CustomProperties != null &&
+                PhotonNetwork.CurrentRoom.CustomProperties.TryGetValue(RoomPropModeKey, out object roomModeObj))
+            {
+                bool roomIsLs = string.Equals(roomModeObj as string, ModeLightShadowValue, StringComparison.Ordinal);
+                IsLightAndShadowSelected = roomIsLs;
+                pendingIsLightAndShadow = roomIsLs;
+            }
+
             string code = CurrentRoomCode;
             OnWaitingRoomChanged?.Invoke(code);
 
@@ -462,12 +535,16 @@ namespace Aurelia.UnityClient.Online
             pendingAction = PendingRoomAction.None;
             string publicCode = GenerateReadableRoomCode(6);
             pendingRoomCode = publicCode;
-            UpdateStatus($"Đang tạo phòng ghép nhanh ({publicCode})...");
+            string modeLabel = pendingIsLightAndShadow ? "Light & Shadow" : "Đấu thường";
+            string modeValue = pendingIsLightAndShadow ? ModeLightShadowValue : ModeStandardValue;
+            UpdateStatus($"Đang tạo phòng {modeLabel} ({publicCode})...");
             RoomOptions opts = new RoomOptions
             {
                 MaxPlayers = 2,
                 IsVisible = true,
-                IsOpen = true
+                IsOpen = true,
+                CustomRoomProperties = new Hashtable { { RoomPropModeKey, modeValue } },
+                CustomRoomPropertiesForLobby = new[] { RoomPropModeKey }
             };
             PhotonNetwork.CreateRoom(publicCode, opts);
         }
@@ -514,6 +591,16 @@ namespace Aurelia.UnityClient.Online
                 ? otherPlayer.NickName
                 : "Đối thủ";
 
+            if (IsInPrepPhase)
+            {
+                string cancelMsg = $"{oppName} đã rời trận trong lúc chuẩn bị đội hình. Trận đấu đã bị hủy.";
+                ClearPrepPhaseState();
+                OnPrepPhaseCanceled?.Invoke(cancelMsg);
+                OnError?.Invoke(cancelMsg);
+                LeavePvpRoom();
+                return;
+            }
+
             if (IsInActiveMatch)
             {
                 string msg = $"{oppName} đã rời trận hoặc mất kết nối! Bạn giành chiến thắng kỹ thuật.";
@@ -540,10 +627,12 @@ namespace Aurelia.UnityClient.Online
         public override void OnDisconnected(DisconnectCause cause)
         {
             bool wasInMatch = IsInActiveMatch;
+            bool wasInPrep = IsInPrepPhase;
             pendingAction = PendingRoomAction.None;
             hasBroadcastMatchStart = false;
             matchStartedInCurrentRoom = false;
             IsInActiveMatch = false;
+            ClearPrepPhaseState();
             masterRoster = null;
             clientRoster = null;
             MasterAuthEngine = null;
@@ -552,7 +641,13 @@ namespace Aurelia.UnityClient.Online
 
             UpdateStatus("Chưa kết nối");
 
-            if (wasInMatch)
+            if (wasInPrep)
+            {
+                string msg = $"Mất kết nối Photon Cloud ({cause}) trong lúc chuẩn bị đội hình. Trận đấu đã bị hủy.";
+                OnPrepPhaseCanceled?.Invoke(msg);
+                OnError?.Invoke(msg);
+            }
+            else if (wasInMatch)
             {
                 string msg = $"Mất kết nối Photon Cloud ({cause}). Trận PvP đã kết thúc.";
                 HasPendingDisconnectMidMatch = true;
@@ -569,7 +664,7 @@ namespace Aurelia.UnityClient.Online
         {
             if (photonEvent == null) return;
             byte code = photonEvent.Code;
-            if (code < EVT_SUBMIT_ROSTER || code > EVT_FORFEIT_OR_SYNC) return;
+            if (code < EVT_SUBMIT_ROSTER || code > EVT_PREP_READY) return;
 
             string json = photonEvent.CustomData as string;
             if (string.IsNullOrEmpty(json)) return;
@@ -597,12 +692,31 @@ namespace Aurelia.UnityClient.Online
                     case EVT_FORFEIT_OR_SYNC:
                         HandleForfeitOrSyncEvent(json, photonEvent.Sender);
                         break;
+
+                    case EVT_PREP_PHASE:
+                        HandlePrepPhaseEvent(json);
+                        break;
+
+                    case EVT_PREP_READY:
+                        HandlePrepReadyEvent(json, photonEvent.Sender);
+                        break;
                 }
             }
             catch (Exception ex)
             {
                 Debug.LogWarning($"[PhotonPvpClient] Lỗi xử lý sự kiện {code}: {ex.Message}");
             }
+        }
+
+        private bool IsCurrentRoomLightAndShadow()
+        {
+            bool isLs = IsLightAndShadowSelected;
+            if (PhotonNetwork.CurrentRoom != null && PhotonNetwork.CurrentRoom.CustomProperties != null &&
+                PhotonNetwork.CurrentRoom.CustomProperties.TryGetValue(RoomPropModeKey, out object roomModeObj))
+            {
+                isLs = string.Equals(roomModeObj as string, ModeLightShadowValue, StringComparison.Ordinal);
+            }
+            return isLs;
         }
 
         private void HandleRosterSubmittedEvent(string json, int senderActor)
@@ -617,7 +731,174 @@ namespace Aurelia.UnityClient.Online
                 masterRoster = BuildLocalRosterPayload();
             }
             clientRoster = submitted;
-            StartAuthoritativeMatchFromRosters();
+
+            if (IsCurrentRoomLightAndShadow())
+            {
+                StartAuthoritativeMatchFromRosters();
+            }
+            else
+            {
+                StartPrepPhaseOnMaster();
+            }
+        }
+
+        private void StartPrepPhaseOnMaster()
+        {
+            if (!PhotonNetwork.IsMasterClient || IsInPrepPhase || hasBroadcastMatchStart || masterRoster == null || clientRoster == null) return;
+            IsInPrepPhase = true;
+            masterPrepReady = false;
+            clientPrepReady = false;
+            prepEndTime = Time.realtimeSinceStartup + PrepPhaseDurationSeconds;
+
+            PvpPrepPhasePayload payload = new PvpPrepPhasePayload
+            {
+                IsStart = true,
+                DurationSeconds = PrepPhaseDurationSeconds,
+                RoomCode = CurrentRoomCode,
+                MasterPlayerName = masterRoster.PlayerName,
+                ClientPlayerName = clientRoster.PlayerName,
+                MasterReady = false,
+                ClientReady = false
+            };
+            RaiseReliableJsonEvent(EVT_PREP_PHASE, payload, new RaiseEventOptions { Receivers = ReceiverGroup.All });
+        }
+
+        public void SubmitPrepReady(List<string> heroIds, List<int> rows, List<int> cols)
+        {
+            if (!IsInPrepPhase || !PhotonNetwork.InRoom) return;
+
+            if (PhotonNetwork.IsMasterClient)
+            {
+                if (masterPrepReady) return;
+                if (masterRoster == null) masterRoster = BuildLocalRosterPayload();
+                ApplyPlacementToRoster(masterRoster, heroIds, rows, cols);
+                masterPrepReady = true;
+                BroadcastPrepStatusUpdate();
+                if (clientPrepReady)
+                {
+                    StartAuthoritativeMatchFromRosters();
+                }
+            }
+            else
+            {
+                PvpPrepReadyPayload payload = new PvpPrepReadyPayload
+                {
+                    ActorNumber = PhotonNetwork.LocalPlayer != null ? PhotonNetwork.LocalPlayer.ActorNumber : 0,
+                    HeroIds = heroIds != null ? new List<string>(heroIds) : new List<string>(),
+                    HeroRows = rows != null ? new List<int>(rows) : new List<int>(),
+                    HeroCols = cols != null ? new List<int>(cols) : new List<int>()
+                };
+                RaiseReliableJsonEvent(EVT_PREP_READY, payload, new RaiseEventOptions { Receivers = ReceiverGroup.MasterClient });
+            }
+        }
+
+        public void CancelPrepAndLeave()
+        {
+            if (PhotonNetwork.InRoom && IsInPrepPhase)
+            {
+                PvpPrepPhasePayload cancelPayload = new PvpPrepPhasePayload
+                {
+                    IsCancel = true,
+                    Message = $"{PhotonNetwork.NickName} đã rời trận trong lúc chuẩn bị đội hình. Trận đấu đã bị hủy."
+                };
+                RaiseReliableJsonEvent(EVT_PREP_PHASE, cancelPayload, new RaiseEventOptions { Receivers = ReceiverGroup.Others });
+                PhotonNetwork.SendAllOutgoingCommands();
+            }
+
+            ClearPrepPhaseState();
+            LeavePvpRoom();
+        }
+
+        private void ClearPrepPhaseState()
+        {
+            IsInPrepPhase = false;
+            masterPrepReady = false;
+            clientPrepReady = false;
+            prepEndTime = 0f;
+            PvpFormationPrepOverlay.Close();
+        }
+
+        private void BroadcastPrepStatusUpdate()
+        {
+            if (!PhotonNetwork.IsMasterClient || !IsInPrepPhase) return;
+            PvpPrepPhasePayload payload = new PvpPrepPhasePayload
+            {
+                IsStatusUpdate = true,
+                DurationSeconds = Mathf.Max(0, Mathf.CeilToInt(prepEndTime - Time.realtimeSinceStartup)),
+                MasterReady = masterPrepReady,
+                ClientReady = clientPrepReady
+            };
+            RaiseReliableJsonEvent(EVT_PREP_PHASE, payload, new RaiseEventOptions { Receivers = ReceiverGroup.All });
+        }
+
+        private static void ApplyPlacementToRoster(PvpRosterSubmitPayload roster, List<string> heroIds, List<int> rows, List<int> cols)
+        {
+            if (roster == null || heroIds == null || heroIds.Count == 0) return;
+            roster.HeroIds = new List<string>(heroIds);
+            roster.HeroRows = rows != null ? new List<int>(rows) : new List<int>();
+            roster.HeroCols = cols != null ? new List<int>(cols) : new List<int>();
+        }
+
+        private void HandlePrepPhaseEvent(string json)
+        {
+            PvpPrepPhasePayload payload = JsonUtility.FromJson<PvpPrepPhasePayload>(json);
+            if (payload == null) return;
+
+            if (payload.IsCancel)
+            {
+                string msg = !string.IsNullOrWhiteSpace(payload.Message)
+                    ? payload.Message
+                    : "Đối thủ đã rời trận trong lúc chuẩn bị đội hình. Trận đấu đã bị hủy.";
+                ClearPrepPhaseState();
+                OnPrepPhaseCanceled?.Invoke(msg);
+                OnError?.Invoke(msg);
+                LeavePvpRoom();
+                return;
+            }
+
+            if (payload.IsStart)
+            {
+                IsInPrepPhase = true;
+                masterPrepReady = payload.MasterReady;
+                clientPrepReady = payload.ClientReady;
+                prepEndTime = Time.realtimeSinceStartup + payload.DurationSeconds;
+
+                bool isMaster = PhotonNetwork.IsMasterClient;
+                string oppName = isMaster ? payload.ClientPlayerName : payload.MasterPlayerName;
+                bool oppReady = isMaster ? payload.ClientReady : payload.MasterReady;
+                PvpRosterSubmitPayload localRoster = BuildLocalRosterPayload();
+                PvpFormationPrepOverlay.Show(localRoster.HeroIds, oppName, payload.DurationSeconds, oppReady);
+                UpdateStatus($"Đang chuẩn bị đội hình ({payload.DurationSeconds}s)...");
+                return;
+            }
+
+            if (payload.IsStatusUpdate && IsInPrepPhase)
+            {
+                masterPrepReady = payload.MasterReady;
+                clientPrepReady = payload.ClientReady;
+                bool oppReady = PhotonNetwork.IsMasterClient ? payload.ClientReady : payload.MasterReady;
+                PvpFormationPrepOverlay.UpdateStatus(oppReady, payload.DurationSeconds);
+            }
+        }
+
+        private void HandlePrepReadyEvent(string json, int senderActor)
+        {
+            if (!PhotonNetwork.IsMasterClient || !IsInPrepPhase || hasBroadcastMatchStart || clientPrepReady) return;
+            PvpPrepReadyPayload payload = JsonUtility.FromJson<PvpPrepReadyPayload>(json);
+            if (payload == null) return;
+
+            if (clientRoster != null)
+            {
+                clientRoster.ActorNumber = senderActor;
+                ApplyPlacementToRoster(clientRoster, payload.HeroIds, payload.HeroRows, payload.HeroCols);
+            }
+            clientPrepReady = true;
+            BroadcastPrepStatusUpdate();
+
+            if (masterPrepReady)
+            {
+                StartAuthoritativeMatchFromRosters();
+            }
         }
 
         private void StartAuthoritativeMatchFromRosters()
@@ -625,6 +906,7 @@ namespace Aurelia.UnityClient.Online
             if (!PhotonNetwork.IsMasterClient || hasBroadcastMatchStart || masterRoster == null || clientRoster == null) return;
             hasBroadcastMatchStart = true;
             matchStartedInCurrentRoom = true;
+            ClearPrepPhaseState();
             ClearPendingCombatTerminalState();
 
             string roomCode = CurrentRoomCode;
@@ -636,6 +918,19 @@ namespace Aurelia.UnityClient.Online
             BattleSnapshotDto initialSnap = engine.ExportSnapshot();
             LatestSyncedSnapshot = initialSnap;
 
+            bool isLightAndShadow = IsCurrentRoomLightAndShadow();
+
+            PvpFaction masterFaction = PvpFaction.Light;
+            PvpFaction clientFaction = PvpFaction.Light;
+            if (isLightAndShadow)
+            {
+                // Chỉ tung đồng xu tất định trên MasterClient khi ở chế độ Light & Shadow
+                DeterministicRng coinRng = new DeterministicRng(cfg.MatchSeed ^ 0x5A17);
+                bool masterIsLight = (coinRng.NextUInt() & 1u) == 0u;
+                masterFaction = masterIsLight ? PvpFaction.Light : PvpFaction.Shadow;
+                clientFaction = masterIsLight ? PvpFaction.Shadow : PvpFaction.Light;
+            }
+
             PvpStartMatchPayload startPayload = new PvpStartMatchPayload
             {
                 RoomCode = roomCode,
@@ -643,6 +938,9 @@ namespace Aurelia.UnityClient.Online
                 MasterTitle = masterRoster.EquippedTitle,
                 ClientPlayerName = clientRoster.PlayerName,
                 ClientTitle = clientRoster.EquippedTitle,
+                IsLightAndShadow = isLightAndShadow,
+                MasterFaction = (int)masterFaction,
+                ClientFaction = (int)clientFaction,
                 StartConfig = cfg,
                 InitialSnapshot = initialSnap
             };
@@ -655,9 +953,15 @@ namespace Aurelia.UnityClient.Online
             PvpStartMatchPayload payload = JsonUtility.FromJson<PvpStartMatchPayload>(json);
             if (payload == null || payload.InitialSnapshot == null) return;
 
+            ClearPrepPhaseState();
+
             TeamSide localSide = PhotonNetwork.IsMasterClient ? TeamSide.Player : TeamSide.Enemy;
+            string localName = localSide == TeamSide.Player ? payload.MasterPlayerName : payload.ClientPlayerName;
             string oppName = localSide == TeamSide.Player ? payload.ClientPlayerName : payload.MasterPlayerName;
             string oppTitle = localSide == TeamSide.Player ? payload.ClientTitle : payload.MasterTitle;
+            PvpFaction localFaction = localSide == TeamSide.Player
+                ? (PvpFaction)payload.MasterFaction
+                : (PvpFaction)payload.ClientFaction;
 
             IsInActiveMatch = true;
             matchStartedInCurrentRoom = true;
@@ -670,13 +974,28 @@ namespace Aurelia.UnityClient.Online
                 oppName,
                 oppTitle,
                 payload.StartConfig,
-                payload.InitialSnapshot);
+                payload.InitialSnapshot,
+                localFaction,
+                payload.IsLightAndShadow);
 
             OnMatchReadyToStart?.Invoke(payload);
 
             if (!string.Equals(SceneManager.GetActiveScene().name, "CombatScene", StringComparison.OrdinalIgnoreCase))
             {
-                SceneManager.LoadScene("CombatScene");
+                if (payload.IsLightAndShadow)
+                {
+                    CoinFlipOverlay.Show(localFaction, localName, oppName, () =>
+                    {
+                        if (!string.Equals(SceneManager.GetActiveScene().name, "CombatScene", StringComparison.OrdinalIgnoreCase))
+                        {
+                            SceneManager.LoadScene("CombatScene");
+                        }
+                    });
+                }
+                else
+                {
+                    SceneManager.LoadScene("CombatScene");
+                }
             }
         }
 
@@ -775,12 +1094,16 @@ namespace Aurelia.UnityClient.Online
                 {
                     string code = string.IsNullOrEmpty(pendingRoomCode) ? GenerateReadableRoomCode(6) : pendingRoomCode;
                     pendingRoomCode = code;
-                    UpdateStatus($"Đang tạo phòng PvP ({code})...");
+                    string modeValue = pendingIsLightAndShadow ? ModeLightShadowValue : ModeStandardValue;
+                    string modeLabel = pendingIsLightAndShadow ? "Light & Shadow" : "Đấu thường";
+                    UpdateStatus($"Đang tạo phòng {modeLabel} ({code})...");
                     RoomOptions opts = new RoomOptions
                     {
                         MaxPlayers = 2,
                         IsVisible = false,
-                        IsOpen = true
+                        IsOpen = true,
+                        CustomRoomProperties = new Hashtable { { RoomPropModeKey, modeValue } },
+                        CustomRoomPropertiesForLobby = new[] { RoomPropModeKey }
                     };
                     PhotonNetwork.CreateRoom(code, opts);
                     break;
@@ -797,15 +1120,20 @@ namespace Aurelia.UnityClient.Online
                 {
                     string publicCode = GenerateReadableRoomCode(6);
                     pendingRoomCode = publicCode;
-                    UpdateStatus("Đang tìm trận nhanh trên Photon Cloud...");
+                    string modeValue = pendingIsLightAndShadow ? ModeLightShadowValue : ModeStandardValue;
+                    string modeLabel = pendingIsLightAndShadow ? "Light & Shadow" : "Đấu thường";
+                    UpdateStatus($"Đang tìm trận {modeLabel} trên Photon Cloud...");
+                    Hashtable expectedProps = new Hashtable { { RoomPropModeKey, modeValue } };
                     RoomOptions opts = new RoomOptions
                     {
                         MaxPlayers = 2,
                         IsVisible = true,
-                        IsOpen = true
+                        IsOpen = true,
+                        CustomRoomProperties = new Hashtable { { RoomPropModeKey, modeValue } },
+                        CustomRoomPropertiesForLobby = new[] { RoomPropModeKey }
                     };
                     PhotonNetwork.JoinRandomOrCreateRoom(
-                        expectedCustomRoomProperties: null,
+                        expectedCustomRoomProperties: expectedProps,
                         expectedMaxPlayers: 2,
                         matchingType: MatchmakingMode.FillRoom,
                         typedLobby: null,
@@ -965,8 +1293,8 @@ namespace Aurelia.UnityClient.Online
                 Rules = BattleRulesConfig.CreateEnhanced()
             };
 
-            AddSquadToPvpConfig(cfg, TeamSide.Player, "P", p1Roster.HeroIds);
-            AddSquadToPvpConfig(cfg, TeamSide.Enemy, "E", p2Roster.HeroIds);
+            AddSquadToPvpConfig(cfg, TeamSide.Player, "P", p1Roster.HeroIds, p1Roster.HeroRows, p1Roster.HeroCols);
+            AddSquadToPvpConfig(cfg, TeamSide.Enemy, "E", p2Roster.HeroIds, p2Roster.HeroRows, p2Roster.HeroCols);
 
             if (p1Roster.TacticalCardIds != null) cfg.PlayerTacticalCardIds.AddRange(p1Roster.TacticalCardIds);
             if (p2Roster.TacticalCardIds != null) cfg.EnemyTacticalCardIds.AddRange(p2Roster.TacticalCardIds);
@@ -976,8 +1304,42 @@ namespace Aurelia.UnityClient.Online
             return cfg;
         }
 
-        private static void AddSquadToPvpConfig(BattleStartConfigDto cfg, TeamSide ownerSide, string prefix, List<string> heroIds)
+        private static void AddSquadToPvpConfig(
+            BattleStartConfigDto cfg,
+            TeamSide ownerSide,
+            string prefix,
+            List<string> heroIds,
+            List<int> heroRows = null,
+            List<int> heroCols = null)
         {
+            GameCatalog.EnsureInitialized();
+            bool[,] occupied = new bool[GridBoardState.Rows, GridBoardState.Cols];
+            int unitIdx = 0;
+
+            // Nếu người chơi đã sắp xếp tọa độ cụ thể trong giai đoạn chuẩn bị 30s
+            if (heroIds != null && heroRows != null && heroCols != null &&
+                heroIds.Count > 0 && heroIds.Count == heroRows.Count && heroIds.Count == heroCols.Count)
+            {
+                List<string> placedIds = new List<string>(4);
+                for (int i = 0; i < heroIds.Count && placedIds.Count < 4; i++)
+                {
+                    string id = heroIds[i];
+                    if (string.IsNullOrWhiteSpace(id) || GameCatalog.GetHero(id) == null || placedIds.Contains(id)) continue;
+                    int r = Mathf.Clamp(heroRows[i], 0, GridBoardState.Rows - 1);
+                    int c = Mathf.Clamp(heroCols[i], 0, GridBoardState.Cols - 1);
+                    if (!occupied[r, c])
+                    {
+                        occupied[r, c] = true;
+                        placedIds.Add(id);
+                        cfg.Units.Add(StoryCatalog.CreateHeroSlot($"{prefix}_{id}_{unitIdx++}", id, ownerSide, ownerSide, r, c));
+                    }
+                }
+                if (placedIds.Count > 0)
+                {
+                    return;
+                }
+            }
+
             List<string> safeHeroes = SanitizeHeroIdList(heroIds, null);
             List<string> frontlinePreferred = new List<string>();
             List<string> backlinePreferred = new List<string>();
@@ -997,9 +1359,7 @@ namespace Aurelia.UnityClient.Online
 
             int[,] frontCoords = { { 0, 1 }, { 0, 0 }, { 0, 2 } };
             int[,] backCoords = { { 1, 1 }, { 1, 2 }, { 1, 0 } };
-            bool[,] occupied = new bool[GridBoardState.Rows, GridBoardState.Cols];
 
-            int unitIdx = 0;
             for (int i = 0; i < frontlinePreferred.Count; i++)
             {
                 if (TryAllocateSlot(occupied, frontCoords, out int r, out int c) ||

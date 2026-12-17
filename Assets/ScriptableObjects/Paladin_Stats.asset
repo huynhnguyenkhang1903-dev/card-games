@@ -17,13 +17,13 @@ MonoBehaviour:
   Portrait: {fileID: 21300000, guid: 1f8933d34f5ce6c4a84fbaf7b79193a4, type: 3}
   FullBody: {fileID: 21300000, guid: 5f1d6d286ac95c54792354cab61e700f, type: 3}
   CharacterPrefab: {fileID: 1051837595909025783, guid: 197ed985b62c0e24fbdc316d84b3e369, type: 3}
-  BaseHP: 1800
+  BaseHP: 1350
   BaseATK: 20
-  BaseDEF: 80
+  BaseDEF: 45
   APContribution: 5
   PassiveID: PASSIVE_PALADIN_MORNING_LIGHT
   PassiveName: "\xC1nh S\xE1ng Ban Mai"
-  PassiveDescription: "\u1EDE \u0111\u1EA7u l\u01B0\u1EE3t, n\u1EBFu HP > 80% Max HP, t\u1EF1 \u0111\u1ED9ng t\u1EA1o 30 Shield cho \u0111\u1ED3ng minh c\xF3 HP hi\u1EC7n t\u1EA1i th\u1EA5p nh\u1EA5t."
+  PassiveDescription: "\u1EDE \u0111\u1EA7u l\u01B0\u1EE3t, n\u1EBFu HP > 80% Max HP, t\u1EF1 \u0111\u1ED9ng t\u1EA1o 20 Shield cho \u0111\u1ED3ng minh c\xF3 HP hi\u1EC7n t\u1EA1i th\u1EA5p nh\u1EA5t."
   Cards:
   - {fileID: 11400000, guid: c96ca0b18c6b1f9408336932d20d4211, type: 2}
   - {fileID: 11400000, guid: 689d1919c2dde3e4982abbba0fad47ca, type: 2}

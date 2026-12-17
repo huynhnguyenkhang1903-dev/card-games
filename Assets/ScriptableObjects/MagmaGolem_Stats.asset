@@ -17,9 +17,9 @@ MonoBehaviour:
   Portrait: {fileID: 21300000, guid: c024f4b0bf0da3c4eafccddce28be36e, type: 3}
   FullBody: {fileID: 21300000, guid: af64bfc659ce6924ca43ac4b56caccc9, type: 3}
   CharacterPrefab: {fileID: 2334557595103976684, guid: b94dfa8391abc5f438f3846d15c810dc, type: 3}
-  BaseHP: 2000
+  BaseHP: 1450
   BaseATK: 35
-  BaseDEF: 100
+  BaseDEF: 55
   APContribution: 4
   PassiveID: PASSIVE_GOLEM_LAVA_CRUST
   PassiveName: "V\u1ECF \u0110\xE1 Dung Nham"

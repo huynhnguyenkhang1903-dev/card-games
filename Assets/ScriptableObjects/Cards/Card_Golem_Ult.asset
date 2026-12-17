@@ -18,7 +18,7 @@ MonoBehaviour:
   TargetRange: 1
   CardArtwork: {fileID: 21300000, guid: a50dd50e30517e84ab58f131efa06df8, type: 3}
   CardCost: 4
-  Cooldown: 3
+  Cooldown: 4
   CurrentCooldown: 0
   DamageMultiplier: 1.2
   FlatDamage: 0
