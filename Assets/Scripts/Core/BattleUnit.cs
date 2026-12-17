@@ -1,7 +1,9 @@
+using System;
 using UnityEngine;
 
 public class BattleUnit : MonoBehaviour, IDamageable
 {
+    public event Func<BattleUnit, bool> OnBeforeUnitDeath;
     [Header("Unit Identity")]
     public string UnitName;
     public CharacterStats CharacterData;
@@ -117,22 +119,60 @@ public class BattleUnit : MonoBehaviour, IDamageable
 
         if (CurrentHP <= 0)
         {
+            if (TryInterceptDeath() && !IsDead)
+            {
+                return;
+            }
             Die();
         }
+    }
+
+    public bool TryInterceptDeath()
+    {
+        if (OnBeforeUnitDeath == null) return false;
+
+        foreach (Delegate handler in OnBeforeUnitDeath.GetInvocationList())
+        {
+            if (handler is Func<BattleUnit, bool> func && func.Invoke(this))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     public void AddShield(int amount)
     {
         if (amount <= 0 || IsDead) return;
         CurrentShield += amount;
+        DamagePipeline.NotifyStatusText(this, $"+{amount} KHIÊN");
         Debug.Log($"[BattleUnit] '{UnitName}' nhận {amount} khiên. Tổng khiên: {CurrentShield}.");
     }
 
     public void Heal(int amount)
     {
+        Heal(amount, false);
+    }
+
+    public void Heal(int amount, bool convertOverflowToShield)
+    {
         if (amount <= 0 || IsDead) return;
-        CurrentHP = Mathf.Min(MaxHP, CurrentHP + amount);
-        Debug.Log($"[BattleUnit] '{UnitName}' hồi {amount} máu. HP hiện tại: {CurrentHP}/{MaxHP}.");
+        int missingHP = Mathf.Max(0, MaxHP - CurrentHP);
+        int actualHeal = Mathf.Min(amount, missingHP);
+        int overflow = amount - actualHeal;
+
+        if (actualHeal > 0)
+        {
+            CurrentHP += actualHeal;
+            DamagePipeline.NotifyHeal(this, actualHeal);
+        }
+
+        if (convertOverflowToShield && overflow > 0)
+        {
+            AddShield(overflow);
+        }
+
+        Debug.Log($"[BattleUnit] '{UnitName}' hồi {actualHeal} máu (Khiên tràn: {(convertOverflowToShield ? overflow : 0)}). HP hiện tại: {CurrentHP}/{MaxHP}, Shield: {CurrentShield}.");
     }
 
     public void Die()

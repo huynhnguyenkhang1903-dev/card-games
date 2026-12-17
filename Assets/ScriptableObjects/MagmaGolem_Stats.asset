@@ -1,0 +1,30 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f24248f7654e7b143890e1e2d8f6837f, type: 3}
+  m_Name: MagmaGolem_Stats
+  m_EditorClassIdentifier: Assembly-CSharp::CharacterStats
+  CharacterID: MagmaGolem
+  CharacterName: "Ng\u01B0\u1EDDi \u0110\xE1 Nham Th\u1EA1ch (Magma Golem)"
+  Portrait: {fileID: 21300000, guid: c024f4b0bf0da3c4eafccddce28be36e, type: 3}
+  FullBody: {fileID: 21300000, guid: af64bfc659ce6924ca43ac4b56caccc9, type: 3}
+  CharacterPrefab: {fileID: 2334557595103976684, guid: b94dfa8391abc5f438f3846d15c810dc, type: 3}
+  BaseHP: 1450
+  BaseATK: 35
+  BaseDEF: 55
+  APContribution: 4
+  PassiveID: PASSIVE_GOLEM_LAVA_CRUST
+  PassiveName: "V\u1ECF \u0110\xE1 Dung Nham"
+  PassiveDescription: "Kh\u1ED1ng ch\u1EBF \u0111\u1ED9i h\xECnh \u0111\u1ECBch b\u1EB1ng \u0110\u1EA9y l\xF9i, K\xE9o l\xEAn v\xE0 Tr\xF3i ch\xE2n k\xE8m Khi\xEAn c\u1EE9ng c\xE1p."
+  Cards:
+  - {fileID: 11400000, guid: 402b639487e3858438b7041009a362e3, type: 2}
+  - {fileID: 11400000, guid: b7c4ffe71734a8d478bc04c46b0d478c, type: 2}
+  - {fileID: 11400000, guid: 18eada305fe4d4b4fb5dc578771915ea, type: 2}

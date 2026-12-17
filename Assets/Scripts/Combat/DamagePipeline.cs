@@ -4,8 +4,18 @@ using UnityEngine;
 public static class DamagePipeline
 {
     public static event Action<BattleUnit, int, DamageType> OnDamageCalculated;
+    public static event Action<BattleUnit, string, FloatingTextKind> OnFloatingTextRequested;
     public static event Action<BattleUnit> OnUnitDeath;
     public static event Action<BattleUnit> OnCardGrayOutRequired;
+
+    public enum FloatingTextKind
+    {
+        HPLoss,
+        ShieldLoss,
+        Heal,
+        TrueDamage,
+        StatusInfo
+    }
 
     public enum DamageType
     {
@@ -15,60 +25,121 @@ public static class DamagePipeline
     }
 
     /// <summary>
-    /// US-023: Code thuật toán trừ DEF để tính Actual Damage từ Raw Damage.
-    /// Actual Damage = Mathf.Max(1, RawDamage - DEF)
-    /// Có tính đến Vulnerability (US-031).
+    /// US-004: Tính Raw Damage = (CardBaseDamage + ATK) * (1 + Buff% - Debuff%).
     /// </summary>
-    public static int CalculateActualDamage(int rawDamage, int targetDef, float vulnerabilityMultiplier = 1.0f)
+    public static int CalculateRawDamage(int cardBaseDamage, int attackerATK, float buffPercent = 0f, float debuffPercent = 0f)
     {
-        int effectiveDamage = Mathf.Max(1, rawDamage - targetDef);
-        int finalDamage = Mathf.RoundToInt(effectiveDamage * vulnerabilityMultiplier);
-        return Mathf.Max(1, finalDamage);
+        float multiplier = Mathf.Max(0f, 1f + buffPercent - debuffPercent);
+        return Mathf.RoundToInt((cardBaseDamage + attackerATK) * multiplier);
     }
 
     /// <summary>
-    /// US-024: Viết logic sát thương trừ vào Shield trước, Overkill mới trừ vào HP.
+    /// US-028 & US-056: Trừ DEF trực tiếp (có hỗ trợ Xuyên giáp) -> ActualDamage = max(1, Raw - max(0, TargetDEF - ArmorPen)).
     /// </summary>
-    public static void ApplyDamage(BattleUnit target, int rawDamage, bool isTrueDamage = false, float vulnerabilityMultiplier = 1.0f)
+    public static int CalculateActualDamage(int rawDamage, int targetDEF, int armorPenetration = 0)
+    {
+        int effectiveDEF = Mathf.Max(0, targetDEF - armorPenetration);
+        return Mathf.Max(1, rawDamage - effectiveDEF);
+    }
+
+    /// <summary>
+    /// US-029 & US-042: Tính ActualDamage -> Trừ Shield trước -> Overkill mới nhân Vulnerability và trừ Base HP.
+    /// </summary>
+    public static void ApplyDamage(BattleUnit target, int rawDamage, bool isTrueDamage = false, float vulnerabilityMultiplier = 1.0f, int armorPenetration = 0)
     {
         if (target == null || target.IsDead) return;
 
-        int finalDamage = isTrueDamage ? rawDamage : CalculateActualDamage(rawDamage, target.CurrentDEF, vulnerabilityMultiplier);
-        int remainingDamage = finalDamage;
+        int loggedActual = rawDamage;
+        int loggedHPLoss = 0;
 
-        if (!isTrueDamage && target.CurrentShield > 0)
+        if (isTrueDamage)
         {
-            int absorbed = Mathf.Min(target.CurrentShield, remainingDamage);
-            target.CurrentShield -= absorbed;
-            remainingDamage -= absorbed;
-            OnDamageCalculated?.Invoke(target, absorbed, DamageType.Physical);
+            int trueLoss = Mathf.Max(1, rawDamage);
+            target.CurrentHP -= trueLoss;
+            loggedActual = trueLoss;
+            loggedHPLoss = trueLoss;
+            OnDamageCalculated?.Invoke(target, trueLoss, DamageType.TrueDamage);
+            OnFloatingTextRequested?.Invoke(target, $"-{trueLoss}", FloatingTextKind.TrueDamage);
+        }
+        else
+        {
+            int actualDamage = CalculateActualDamage(rawDamage, target.CurrentDEF, armorPenetration);
+            loggedActual = actualDamage;
+
+            int shieldAbsorbed = 0;
+            if (target.CurrentShield > 0)
+            {
+                shieldAbsorbed = Mathf.Min(target.CurrentShield, actualDamage);
+                target.CurrentShield -= shieldAbsorbed;
+                if (shieldAbsorbed > 0)
+                {
+                    OnDamageCalculated?.Invoke(target, shieldAbsorbed, DamageType.Physical);
+                    OnFloatingTextRequested?.Invoke(target, $"-{shieldAbsorbed}", FloatingTextKind.ShieldLoss);
+                }
+            }
+
+            int overkill = actualDamage - shieldAbsorbed;
+            if (overkill > 0)
+            {
+                StatusEffectController statusCtrl = target.GetComponent<StatusEffectController>();
+                float statusVuln = statusCtrl != null ? statusCtrl.GetVulnerabilityMultiplier() : 1.0f;
+                float effectiveVuln = Mathf.Max(vulnerabilityMultiplier, statusVuln);
+
+                int finalHPLoss = Mathf.RoundToInt(overkill * effectiveVuln);
+                target.CurrentHP -= finalHPLoss;
+                loggedHPLoss = finalHPLoss;
+                OnDamageCalculated?.Invoke(target, finalHPLoss, DamageType.Physical);
+                OnFloatingTextRequested?.Invoke(target, $"-{finalHPLoss}", FloatingTextKind.HPLoss);
+            }
         }
 
-        if (remainingDamage > 0)
-        {
-            target.CurrentHP -= remainingDamage;
-            OnDamageCalculated?.Invoke(target, remainingDamage, isTrueDamage ? DamageType.TrueDamage : DamageType.Physical);
-        }
+        Debug.Log($"[DamagePipeline] Target: {target.UnitName} | Raw: {rawDamage} | Actual: {loggedActual} | HPLoss: {loggedHPLoss} | HP: {target.CurrentHP}/{target.MaxHP} | Shield: {target.CurrentShield}");
 
-        Debug.Log($"[DamagePipeline] Target: {target.UnitName} | Raw: {rawDamage} | Final: {finalDamage} | HP: {target.CurrentHP}/{target.MaxHP} | Shield: {target.CurrentShield}");
-
-        // US-025 & US-026: Kiểm tra tử trận
+        // US-030, US-031 & US-062: Kiểm tra chặn tử trận (Boss chuyển Phase 2) trước khi tử trận thật
         if (target.IsDead)
         {
+            if (target.TryInterceptDeath() && !target.IsDead)
+            {
+                Debug.Log($"[DamagePipeline] '{target.UnitName}' kích hoạt chuyển Phase, chặn tử trận!");
+                return;
+            }
             HandleUnitDeath(target);
         }
     }
 
+    public static void NotifyHeal(BattleUnit target, int amount)
+    {
+        if (target != null && amount > 0)
+        {
+            OnFloatingTextRequested?.Invoke(target, $"+{amount}", FloatingTextKind.Heal);
+        }
+    }
+
+    public static void NotifyMiss(BattleUnit target)
+    {
+        if (target != null)
+        {
+            OnFloatingTextRequested?.Invoke(target, "TRƯỢT!", FloatingTextKind.StatusInfo);
+        }
+    }
+
+    public static void NotifyStatusText(BattleUnit target, string text)
+    {
+        if (target != null && !string.IsNullOrEmpty(text))
+        {
+            OnFloatingTextRequested?.Invoke(target, text, FloatingTextKind.StatusInfo);
+        }
+    }
+
     /// <summary>
-    /// US-025: Cài đặt sự kiện Tử trận (Xóa model nhân vật, giải phóng ô lưới).
-    /// US-026: Cài đặt cơ chế khóa xám 3 thẻ bài khi chủ nhân tử trận.
+    /// US-030 & US-031: Sự kiện Tử trận (giải phóng ô lưới và khóa xám 3 thẻ bài của tướng).
     /// </summary>
     public static void HandleUnitDeath(BattleUnit unit)
     {
         if (unit == null) return;
 
         Debug.Log($"[DamagePipeline] Unit {unit.UnitName} tử trận! Giải phóng ô ({unit.Row}, {unit.Column}).");
-        
+
         // Bắn event để GridManager xóa unit khỏi ô
         OnUnitDeath?.Invoke(unit);
 
@@ -79,7 +150,7 @@ public static class DamagePipeline
     }
 
     /// <summary>
-    /// US-027: Tự động reset lớp Shield (Giáp ảo) về 0 khi kích hoạt pha End Turn.
+    /// US-032: Tự động reset lớp Shield (Giáp ảo) về 0 khi kích hoạt pha End Turn.
     /// </summary>
     public static void ResetTurnShield(BattleUnit unit)
     {
