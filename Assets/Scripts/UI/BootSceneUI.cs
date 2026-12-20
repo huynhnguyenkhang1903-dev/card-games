@@ -58,8 +58,49 @@ namespace Antigravity.UI
                     Image fillImg = LoadingProgressBar.fillRect.GetComponent<Image>();
                     if (fillImg != null)
                     {
-                        AureliaGraphicsUpgrader.ApplyGoldSheenMaterial(fillImg, 0.30f);
+                        // Đổi từ #00D9FF neon gắt sang lam dịu #7CC4FA
+                        fillImg.color = AureliaGraphicsUpgrader.ColorTextAccentBlue;
+                        AureliaGraphicsUpgrader.ApplyGoldSheenMaterial(fillImg, 0.24f);
                     }
+                }
+            }
+
+            // Chỉnh dịu các Text trên BootScene (#00E6FF -> #7CC4FA, VersionText #66738C -> #9FB0C7)
+            // + Áp dụng thang chữ Tier 4 (14-15pt) cho LoreTipText và VersionText cho dễ đọc trên điện thoại
+            if (ProgressPercentText != null)
+            {
+                ProgressPercentText.color = AureliaGraphicsUpgrader.ColorTextAccentBlue;
+                AureliaGraphicsUpgrader.ApplyTypographyTier(ProgressPercentText, TypographyTier.Tier2_SubHeaderMetric, true);
+            }
+            if (LoadingStatusText != null)
+            {
+                LoadingStatusText.color = AureliaGraphicsUpgrader.ColorTextSecondary;
+                AureliaGraphicsUpgrader.ApplyTypographyTier(LoadingStatusText, TypographyTier.Tier4_BodyAndLog, false);
+            }
+            if (LoreTipText != null)
+            {
+                LoreTipText.color = AureliaGraphicsUpgrader.ColorTextPrimary;
+                AureliaGraphicsUpgrader.ApplyTypographyRange(LoreTipText, 14, 15, FontStyle.Normal, true, 1.0f);
+            }
+
+            Text[] allTexts = GetComponentsInChildren<Text>(true);
+            for (int i = 0; i < allTexts.Length; i++)
+            {
+                Text txt = allTexts[i];
+                if (txt == null) continue;
+                if (string.Equals(txt.name, "VersionText", System.StringComparison.OrdinalIgnoreCase))
+                {
+                    txt.color = new Color(0.624f, 0.690f, 0.780f, 1.0f); // #9FB0C7
+                    AureliaGraphicsUpgrader.ApplyTypographyRange(txt, 14, 15, FontStyle.Normal, false);
+                }
+                else if (string.Equals(txt.name, "MainTitle", System.StringComparison.OrdinalIgnoreCase))
+                {
+                    txt.color = AureliaGraphicsUpgrader.ColorTextAccentGold;
+                }
+                else if (string.Equals(txt.name, "SubTitle", System.StringComparison.OrdinalIgnoreCase))
+                {
+                    txt.color = AureliaGraphicsUpgrader.ColorTextSecondary;
+                    AureliaGraphicsUpgrader.ApplyTypographyTier(txt, TypographyTier.Tier4_BodyAndLog, false);
                 }
             }
         }

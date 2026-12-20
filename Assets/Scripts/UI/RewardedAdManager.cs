@@ -99,25 +99,35 @@ namespace Antigravity.UI
 
             if (WatchAdLobbyButtonText != null)
             {
-                WatchAdLobbyButtonText.resizeTextForBestFit = true;
-                WatchAdLobbyButtonText.resizeTextMinSize = 11;
-                WatchAdLobbyButtonText.resizeTextMaxSize = 15;
+                AureliaGraphicsUpgrader.ApplyTypographyRange(WatchAdLobbyButtonText, 13, 16, FontStyle.Bold, false);
             }
 
             if (SkipButton != null)
             {
+                AureliaGraphicsUpgrader.ApplyButtonTheme(SkipButton, ButtonTone.Danger);
                 SkipButton.onClick.RemoveAllListeners();
                 SkipButton.onClick.AddListener(CancelAd);
             }
 
             if (ClaimRewardButton != null)
             {
+                AureliaGraphicsUpgrader.ApplyButtonTheme(ClaimRewardButton, ButtonTone.Positive);
                 claimButtonLabel = ClaimRewardButton.GetComponentInChildren<Text>(true);
                 ClaimRewardButton.onClick.RemoveAllListeners();
                 ClaimRewardButton.onClick.AddListener(CompleteAndClaim);
             }
 
-            if (AdModalRoot != null) AdModalRoot.SetActive(false);
+            if (AdModalRoot != null)
+            {
+                Image dim = AdModalRoot.GetComponent<Image>();
+                if (dim != null) dim.color = AureliaGraphicsUpgrader.ColorBackdropModal;
+                Transform dialog = AdModalRoot.transform.Find("AdDialog");
+                if (dialog != null) AureliaGraphicsUpgrader.ApplyBeveledFrame(dialog.GetComponent<Image>(), DarkFantasyFrameStyle.ObsidianPanel);
+                if (AdTitleText != null) AdTitleText.color = AureliaGraphicsUpgrader.ColorTextAccentBlue;
+                if (AdTimerText != null) AdTimerText.color = AureliaGraphicsUpgrader.ColorTextAccentGold;
+                if (AdSponsorText != null) AdSponsorText.color = AureliaGraphicsUpgrader.ColorTextPrimary;
+                AdModalRoot.SetActive(false);
+            }
             RefreshLobbyButtonVisual(true);
         }
 
@@ -362,6 +372,7 @@ namespace Antigravity.UI
             lastDisplayedCurrencyReady = ready;
 
             WatchAdLobbyButton.interactable = ready;
+            AureliaGraphicsUpgrader.ApplyButtonTheme(WatchAdLobbyButton, ready ? ButtonTone.Positive : ButtonTone.Disabled);
 
             if (WatchAdLobbyButtonText != null)
             {

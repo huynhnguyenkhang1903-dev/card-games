@@ -34,6 +34,7 @@ namespace Antigravity.UI
             public Text DescriptionText;
             [NonSerialized] public GameObject ArtworkThumbFrame;
             [NonSerialized] public Image ArtworkThumbImage;
+            [NonSerialized] public Button ClickButton;
             [NonSerialized] public bool HasInitializedArtworkLayout;
         }
 
@@ -59,6 +60,7 @@ namespace Antigravity.UI
             public Text DescriptionText;
             [NonSerialized] public GameObject ArtworkThumbFrame;
             [NonSerialized] public Image ArtworkThumbImage;
+            [NonSerialized] public Button ClickButton;
             [NonSerialized] public bool HasInitializedArtworkLayout;
         }
 
@@ -66,7 +68,14 @@ namespace Antigravity.UI
         {
             public string OwnerKey;
             public string OwnerDisplayName;
-            public CardData Card;
+            public string CardId;
+            public string CardName;
+            public CardType CardType;
+            public TargetRange TargetRange;
+            public int Cost;
+            public int Cooldown;
+            public string Description;
+            public Sprite Artwork;
         }
 
         private const string PrefMasterVolumeKey = "Antigravity_MasterVolume";
@@ -78,6 +87,7 @@ namespace Antigravity.UI
         public const string FilterAssassin = "ASSASSIN";
         public const string FilterMage = "MAGE";
         public const string FilterGolem = "GOLEM";
+        public const string FilterGoblinKing = "GOBLINKING";
         public const string FilterTactical = "TACTICAL";
 
         [Header("Real Game Data (No Hardcoding)")]
@@ -175,6 +185,8 @@ namespace Antigravity.UI
         private int selectedHeroIndex = 0;
         private string currentCardFilter = FilterAll;
         private readonly List<CardCatalogEntry> cachedCatalog = new List<CardCatalogEntry>();
+        private readonly Dictionary<CardLibraryItemSlot, CardCatalogEntry> librarySlotEntries = new Dictionary<CardLibraryItemSlot, CardCatalogEntry>();
+        private readonly Dictionary<HeroSkillCardSlot, CardCatalogEntry> heroSkillSlotEntries = new Dictionary<HeroSkillCardSlot, CardCatalogEntry>();
         private readonly List<CharacterStats> allHeroTemplates = new List<CharacterStats>();
         private readonly List<ShowcaseHeroPill> showcasePills = new List<ShowcaseHeroPill>();
         private StoryAndOnlineHubUI storyOnlineHub;
@@ -189,11 +201,26 @@ namespace Antigravity.UI
         private GameObject equippedTitleBadgeRoot;
         private Text equippedTitleBadgeText;
         private Text heroDetailBackstoryText;
+        private Text cardLibraryZoomHintText;
+        private GameObject cardDetailZoomModal;
+        private Image zoomArtworkImage;
+        private Outline zoomArtworkOutline;
+        private Text zoomTagText;
+        private Text zoomTitleText;
+        private Text zoomCostPillText;
+        private Text zoomCdPillText;
+        private Text zoomRangePillText;
+        private RectTransform zoomDescBoxRt;
+        private RectTransform zoomDescHeaderRt;
+        private RectTransform zoomDescBodyRt;
+        private Text zoomDescText;
+        private GameObject zoomStanceBox;
+        private Text zoomStanceText;
 
-        private static readonly Color ColorTabActive = new Color(0.95f, 0.68f, 0.18f, 1f);
-        private static readonly Color ColorTabInactive = new Color(0.11f, 0.16f, 0.25f, 0.96f);
-        private static readonly Color ColorRosterSelected = new Color(0.16f, 0.27f, 0.42f, 1f);
-        private static readonly Color ColorRosterNormal = new Color(0.08f, 0.12f, 0.19f, 0.95f);
+        private static readonly Color ColorTabActive = new Color(0.831f, 0.635f, 0.298f, 1f);        // #D4A24C
+        private static readonly Color ColorTabInactive = new Color(0.141f, 0.196f, 0.278f, 0.96f);   // #243247
+        private static readonly Color ColorRosterSelected = new Color(0.180f, 0.263f, 0.376f, 1f);
+        private static readonly Color ColorRosterNormal = new Color(0.106f, 0.141f, 0.204f, 0.96f);  // #1B2434
 
         private void Start()
         {
@@ -219,13 +246,16 @@ namespace Antigravity.UI
             BuildShowcaseHeroSwitcher();
             EnsureSetShowcaseButtonInHeroesModal();
             EnsureHeroBackstoryBoxInHeroesModal();
+            BuildCardCatalog();
+            EnsureCardLibrarySlotCapacity(cachedCatalog.Count);
             EnsureHeroSkillCardThumbnails();
             EnsureCardLibraryThumbnails();
+            EnsureCardLibraryHeaderHint();
+            EnsureCardDetailZoomModalBuilt();
 
             SyncShowcaseHeroArtwork();
             RefreshEquippedTitleDisplay();
             SyncInitialHeroDetailArtwork();
-            BuildCardCatalog();
             RefreshMainActionCounts();
             OnInventoryUpdated();
             BindListeners();
@@ -329,6 +359,8 @@ namespace Antigravity.UI
             RebuildShowcaseHeroPills();
             SyncShowcaseHeroArtwork();
             BuildCardCatalog();
+            EnsureCardLibrarySlotCapacity(cachedCatalog.Count);
+            EnsureCardLibraryThumbnails();
             RefreshMainActionCounts();
         }
 
@@ -377,37 +409,69 @@ namespace Antigravity.UI
             StyleLobbyPanel(safeRoot.Find("ActionPanel"), DarkFantasyFrameStyle.ObsidianPanel, false);
             StyleLobbyPanel(safeRoot.Find("TopHeaderBar"), DarkFantasyFrameStyle.ObsidianPanel, false);
 
-            if (PlayNowButton != null)
+            // Chuẩn hóa 4 tông nút dịu mắt toàn Sảnh (tương phản >= 4.5:1, không loạn màu)
+            AureliaGraphicsUpgrader.ApplyButtonTheme(PlayNowButton, ButtonTone.Primary, true);
+            AureliaGraphicsUpgrader.ApplyButtonTheme(HeroesButton, ButtonTone.Secondary);
+            AureliaGraphicsUpgrader.ApplyButtonTheme(CardLibraryButton, ButtonTone.Secondary);
+            AureliaGraphicsUpgrader.ApplyButtonTheme(GuideButton, ButtonTone.Secondary);
+            AureliaGraphicsUpgrader.ApplyButtonTheme(AudioSettingsButton, ButtonTone.Secondary);
+            AureliaGraphicsUpgrader.ApplyButtonTheme(QuitGameButton, ButtonTone.Danger);
+            AureliaGraphicsUpgrader.ApplyButtonTheme(OpenWheelButton, ButtonTone.Primary);
+            AureliaGraphicsUpgrader.ApplyButtonTheme(WatchAdButton, ButtonTone.Positive);
+
+            // Đồng bộ nút trong các Modal gắn sẵn trên Scene
+            AureliaGraphicsUpgrader.ApplyButtonTheme(GuideCloseButton, ButtonTone.Secondary);
+            AureliaGraphicsUpgrader.ApplyButtonTheme(MuteToggleButton, ButtonTone.Secondary);
+            AureliaGraphicsUpgrader.ApplyButtonTheme(AudioCloseButton, ButtonTone.Primary);
+            AureliaGraphicsUpgrader.ApplyButtonTheme(HeroesCloseButton, ButtonTone.Danger);
+            AureliaGraphicsUpgrader.ApplyButtonTheme(CardLibraryCloseButton, ButtonTone.Danger);
+            AureliaGraphicsUpgrader.ApplyButtonTheme(SellHeroButton, ButtonTone.Danger);
+
+            // Chỉnh dịu hệ màu chữ trên Sảnh chính & TopHeaderBar (bỏ neon gắt #40E6FF)
+            if (GameTitleText != null) GameTitleText.color = AureliaGraphicsUpgrader.ColorTextAccentGold;
+            if (GameSubtitleText != null) GameSubtitleText.color = AureliaGraphicsUpgrader.ColorTextPrimary;
+            if (StorySummaryText != null) StorySummaryText.color = AureliaGraphicsUpgrader.ColorTextSecondary;
+            if (GoldText != null) GoldText.color = AureliaGraphicsUpgrader.ColorTextAccentGold;
+            if (DiamondText != null) DiamondText.color = AureliaGraphicsUpgrader.ColorTextAccentBlue;
+
+            ApplyChildTextColorIfPresent(safeRoot.Find("TopHeaderBar"), "LobbyTitle", AureliaGraphicsUpgrader.ColorTextAccentGold);
+            ApplyChildTextColorIfPresent(safeRoot.Find("ShowcasePanel"), "ThemeTag", AureliaGraphicsUpgrader.ColorTextAccentBlue);
+            ApplyChildTextColorIfPresent(safeRoot.Find("ActionPanel"), "MenuHeader", AureliaGraphicsUpgrader.ColorTextPrimary);
+            ApplyChildTextColorIfPresent(safeRoot.Find("ActionPanel"), "MenuSub", AureliaGraphicsUpgrader.ColorTextSecondary);
+            if (AudioModal != null)
             {
-                AureliaGraphicsUpgrader.ApplyBeveledFrame(PlayNowButton.GetComponent<Image>(), DarkFantasyFrameStyle.GoldActionButton, false, true);
+                ApplyChildTextColorIfPresent(AudioModal.transform.Find("Card"), "Title", AureliaGraphicsUpgrader.ColorTextAccentBlue);
             }
-            if (HeroesButton != null)
+            if (GuideModal != null)
             {
-                AureliaGraphicsUpgrader.ApplyBeveledFrame(HeroesButton.GetComponent<Image>(), DarkFantasyFrameStyle.ArcaneBlueButton, false);
+                ApplyChildTextColorIfPresent(GuideModal.transform.Find("Card"), "Title", AureliaGraphicsUpgrader.ColorTextAccentGold);
             }
-            if (CardLibraryButton != null)
+            if (HeroesModal != null)
             {
-                AureliaGraphicsUpgrader.ApplyBeveledFrame(CardLibraryButton.GetComponent<Image>(), DarkFantasyFrameStyle.TacticalCardFrame, false);
+                ApplyChildTextColorIfPresent(HeroesModal.transform.Find("Card"), "Title", AureliaGraphicsUpgrader.ColorTextAccentGold);
             }
-            if (GuideButton != null)
+            if (CardLibraryTitleText != null)
             {
-                AureliaGraphicsUpgrader.ApplyBeveledFrame(GuideButton.GetComponent<Image>(), DarkFantasyFrameStyle.ObsidianPanel, false);
+                CardLibraryTitleText.color = AureliaGraphicsUpgrader.ColorTextAccentGold;
             }
-            if (AudioSettingsButton != null)
+
+            if (HeroDetailFallbackInitialText != null)
             {
-                AureliaGraphicsUpgrader.ApplyBeveledFrame(AudioSettingsButton.GetComponent<Image>(), DarkFantasyFrameStyle.ObsidianPanel, false);
+                AureliaGraphicsUpgrader.ApplyTypographyRange(HeroDetailFallbackInitialText, 32, 44, FontStyle.Bold, false);
             }
-            if (QuitGameButton != null)
+            if (SellHeroFeedbackText != null)
             {
-                AureliaGraphicsUpgrader.ApplyBeveledFrame(QuitGameButton.GetComponent<Image>(), DarkFantasyFrameStyle.CrimsonButton, false);
+                AureliaGraphicsUpgrader.ApplyTypographyRange(SellHeroFeedbackText, 13, 15, FontStyle.Normal, false);
             }
-            if (OpenWheelButton != null)
+            if (HeroRosterItems != null)
             {
-                AureliaGraphicsUpgrader.ApplyBeveledFrame(OpenWheelButton.GetComponent<Image>(), DarkFantasyFrameStyle.GoldActionButton, false);
-            }
-            if (WatchAdButton != null)
-            {
-                AureliaGraphicsUpgrader.ApplyBeveledFrame(WatchAdButton.GetComponent<Image>(), DarkFantasyFrameStyle.EmeraldButton, false);
+                for (int i = 0; i < HeroRosterItems.Count; i++)
+                {
+                    HeroRosterItemSlot rSlot = HeroRosterItems[i];
+                    if (rSlot == null) continue;
+                    AureliaGraphicsUpgrader.ApplyTypographyRange(rSlot.NameText, 14, 17, FontStyle.Bold, false);
+                    AureliaGraphicsUpgrader.ApplyTypographyRange(rSlot.StatsMiniText, 13, 15, FontStyle.Normal, false);
+                }
             }
 
             StyleModalCard(GuideModal, "Card");
@@ -457,12 +521,23 @@ namespace Antigravity.UI
         private static void StyleModalCard(GameObject modal, string cardChildName)
         {
             if (modal == null) return;
+            Image backdrop = modal.GetComponent<Image>();
+            if (backdrop != null) backdrop.color = AureliaGraphicsUpgrader.ColorBackdropModal;
             Transform card = modal.transform.Find(cardChildName);
             if (card != null)
             {
                 Image img = card.GetComponent<Image>();
                 if (img != null) AureliaGraphicsUpgrader.ApplyBeveledFrame(img, DarkFantasyFrameStyle.ObsidianPanel, false);
             }
+        }
+
+        private static void ApplyChildTextColorIfPresent(Transform parent, string childName, Color color)
+        {
+            if (parent == null) return;
+            Transform child = parent.Find(childName);
+            if (child == null) return;
+            Text txt = child.GetComponent<Text>();
+            if (txt != null) txt.color = color;
         }
 
         private void EnsureFeatureModalReferences()
@@ -517,9 +592,7 @@ namespace Antigravity.UI
                 if (wheelLbl != null)
                 {
                     wheelLbl.text = "VÒNG QUAY";
-                    wheelLbl.resizeTextForBestFit = true;
-                    wheelLbl.resizeTextMinSize = 11;
-                    wheelLbl.resizeTextMaxSize = 16;
+                    AureliaGraphicsUpgrader.ApplyTypographyRange(wheelLbl, 13, 16, FontStyle.Bold, false);
                 }
             }
 
@@ -538,9 +611,7 @@ namespace Antigravity.UI
                 Text adLbl = WatchAdButton.GetComponentInChildren<Text>(true);
                 if (adLbl != null)
                 {
-                    adLbl.resizeTextForBestFit = true;
-                    adLbl.resizeTextMinSize = 11;
-                    adLbl.resizeTextMaxSize = 15;
+                    AureliaGraphicsUpgrader.ApplyTypographyRange(adLbl, 13, 16, FontStyle.Bold, false);
                 }
             }
 
@@ -569,17 +640,14 @@ namespace Antigravity.UI
 
             Text lbl = lblGo.GetComponent<Text>();
             lbl.font = f;
-            lbl.fontSize = 16;
-            lbl.resizeTextForBestFit = true;
-            lbl.resizeTextMinSize = 11;
-            lbl.resizeTextMaxSize = 16;
-            lbl.fontStyle = FontStyle.Bold;
             lbl.color = new Color(0.95f, 0.96f, 1f);
+            AureliaGraphicsUpgrader.ApplyTypographyRange(lbl, 13, 16, FontStyle.Bold, false);
             lbl.alignment = TextAnchor.MiddleCenter;
             lbl.raycastTarget = false;
 
             inventoryButton = go.GetComponent<Button>();
             inventoryButtonLabel = lbl;
+            AureliaGraphicsUpgrader.ApplyButtonTheme(inventoryButton, ButtonTone.Secondary);
             inventoryButton.onClick.AddListener(() => inventoryUI?.OpenInventory());
         }
 
@@ -633,12 +701,8 @@ namespace Antigravity.UI
 
             Text t = txtGo.GetComponent<Text>();
             t.font = ResolveMenuFont();
-            t.fontSize = 15;
-            t.resizeTextForBestFit = true;
-            t.resizeTextMinSize = 11;
-            t.resizeTextMaxSize = 15;
-            t.fontStyle = FontStyle.Bold;
             t.color = new Color(1.0f, 0.86f, 0.32f);
+            AureliaGraphicsUpgrader.ApplyTypographyRange(t, 13, 16, FontStyle.Bold, false);
             t.alignment = TextAnchor.MiddleCenter;
             t.raycastTarget = false;
 
@@ -775,8 +839,9 @@ namespace Antigravity.UI
             Font f = ResolveMenuFont();
 
             setShowcaseModalBtn = CreateShowcaseMiniButton("SetShowcaseHeroBtn", card, "ĐẶT TƯỚNG SẢNH", f,
-                new Vector2(0.35f, 0.91f), new Vector2(0.50f, 0.98f), DarkFantasyFrameStyle.ArcaneBlueButton, 13);
+                new Vector2(0.35f, 0.91f), new Vector2(0.50f, 0.98f), DarkFantasyFrameStyle.SecondaryButton, 13);
             setShowcaseModalBtnLabel = setShowcaseModalBtn.GetComponentInChildren<Text>();
+            AureliaGraphicsUpgrader.ApplyButtonTheme(setShowcaseModalBtn, ButtonTone.Secondary);
             setShowcaseModalBtn.onClick.AddListener(() =>
             {
                 if (OwnedHeroes != null && selectedHeroIndex >= 0 && selectedHeroIndex < OwnedHeroes.Count && OwnedHeroes[selectedHeroIndex] != null)
@@ -807,10 +872,7 @@ namespace Antigravity.UI
 
             if (HeroDetailPassiveDescText != null)
             {
-                HeroDetailPassiveDescText.resizeTextForBestFit = true;
-                HeroDetailPassiveDescText.resizeTextMinSize = 10;
-                HeroDetailPassiveDescText.resizeTextMaxSize = 13;
-                HeroDetailPassiveDescText.verticalOverflow = VerticalWrapMode.Truncate;
+                AureliaGraphicsUpgrader.ApplyTypographyRange(HeroDetailPassiveDescText, 13, 15, FontStyle.Normal, false);
             }
 
             GameObject box = new GameObject("BackstoryBox", typeof(RectTransform), typeof(Image));
@@ -829,15 +891,14 @@ namespace Antigravity.UI
             GameObject hdrGo = new GameObject("BackstoryHeader", typeof(RectTransform), typeof(Text));
             hdrGo.transform.SetParent(box.transform, false);
             RectTransform hrt = hdrGo.GetComponent<RectTransform>();
-            hrt.anchorMin = new Vector2(0.04f, 0.72f);
-            hrt.anchorMax = new Vector2(0.96f, 0.96f);
+            hrt.anchorMin = new Vector2(0.04f, 0.74f);
+            hrt.anchorMax = new Vector2(0.96f, 0.97f);
             hrt.offsetMin = Vector2.zero;
             hrt.offsetMax = Vector2.zero;
             Text hdrTxt = hdrGo.GetComponent<Text>();
             hdrTxt.font = f;
-            hdrTxt.fontSize = 13;
-            hdrTxt.fontStyle = FontStyle.Bold;
             hdrTxt.color = new Color(0.98f, 0.80f, 0.30f);
+            AureliaGraphicsUpgrader.ApplyTypographyRange(hdrTxt, 13, 15, FontStyle.Bold, false);
             hdrTxt.alignment = TextAnchor.MiddleLeft;
             hdrTxt.raycastTarget = false;
             hdrTxt.text = "TIỂU SỬ:";
@@ -845,20 +906,15 @@ namespace Antigravity.UI
             GameObject bodyGo = new GameObject("BackstoryDesc", typeof(RectTransform), typeof(Text));
             bodyGo.transform.SetParent(box.transform, false);
             RectTransform drt = bodyGo.GetComponent<RectTransform>();
-            drt.anchorMin = new Vector2(0.04f, 0.05f);
-            drt.anchorMax = new Vector2(0.96f, 0.72f);
+            drt.anchorMin = new Vector2(0.04f, 0.04f);
+            drt.anchorMax = new Vector2(0.96f, 0.74f);
             drt.offsetMin = Vector2.zero;
             drt.offsetMax = Vector2.zero;
             heroDetailBackstoryText = bodyGo.GetComponent<Text>();
             heroDetailBackstoryText.font = f;
-            heroDetailBackstoryText.fontSize = 12;
-            heroDetailBackstoryText.resizeTextForBestFit = true;
-            heroDetailBackstoryText.resizeTextMinSize = 9;
-            heroDetailBackstoryText.resizeTextMaxSize = 12;
             heroDetailBackstoryText.color = new Color(0.89f, 0.92f, 0.98f);
+            AureliaGraphicsUpgrader.ApplyTypographyRange(heroDetailBackstoryText, 13, 15, FontStyle.Normal, false);
             heroDetailBackstoryText.alignment = TextAnchor.UpperLeft;
-            heroDetailBackstoryText.horizontalOverflow = HorizontalWrapMode.Wrap;
-            heroDetailBackstoryText.verticalOverflow = VerticalWrapMode.Truncate;
             heroDetailBackstoryText.raycastTarget = false;
         }
 
@@ -871,7 +927,7 @@ namespace Antigravity.UI
             }
         }
 
-        private static void EnsureSingleHeroSkillThumbnail(HeroSkillCardSlot slot)
+        private void EnsureSingleHeroSkillThumbnail(HeroSkillCardSlot slot)
         {
             if (slot == null || slot.RootObject == null || slot.HasInitializedArtworkLayout) return;
             slot.HasInitializedArtworkLayout = true;
@@ -885,16 +941,154 @@ namespace Antigravity.UI
             slot.ArtworkThumbImage = thumbImg;
 
             SetRectAnchorsAbsolute(slot.TypeAndTargetText, new Vector2(0.275f, 0.78f), new Vector2(0.965f, 0.95f));
-            ConfigureBestFitText(slot.TypeAndTargetText, 9, 13);
+            ConfigureBestFitText(slot.TypeAndTargetText, 13, 15);
+            DisableTextRaycast(slot.TypeAndTargetText);
 
             SetRectAnchorsAbsolute(slot.NameText, new Vector2(0.275f, 0.55f), new Vector2(0.675f, 0.77f));
-            ConfigureBestFitText(slot.NameText, 11, 18);
+            ConfigureBestFitText(slot.NameText, 15, 20);
+            if (slot.NameText != null)
+            {
+                slot.NameText.fontStyle = FontStyle.Bold;
+                slot.NameText.color = Color.white;
+            }
+            DisableTextRaycast(slot.NameText);
 
             SetRectAnchorsAbsolute(slot.CostCooldownText, new Vector2(0.680f, 0.55f), new Vector2(0.965f, 0.77f));
-            ConfigureBestFitText(slot.CostCooldownText, 10, 14);
+            ConfigureBestFitText(slot.CostCooldownText, 13, 15);
+            DisableTextRaycast(slot.CostCooldownText);
 
             SetRectAnchorsAbsolute(slot.DescriptionText, new Vector2(0.275f, 0.06f), new Vector2(0.965f, 0.53f));
-            ConfigureBestFitText(slot.DescriptionText, 10, 14);
+            ConfigureBestFitText(slot.DescriptionText, 13, 15);
+            if (slot.DescriptionText != null) slot.DescriptionText.color = new Color(0.91f, 0.95f, 1.0f, 1f);
+            DisableTextRaycast(slot.DescriptionText);
+
+            if (slot.TypeAccentBar != null) slot.TypeAccentBar.raycastTarget = false;
+
+            Image rootImg = slot.RootObject.GetComponent<Image>();
+            if (rootImg != null) rootImg.raycastTarget = true;
+
+            Button clickBtn = slot.RootObject.GetComponent<Button>() ?? slot.RootObject.AddComponent<Button>();
+            if (rootImg != null) clickBtn.targetGraphic = rootImg;
+            ConfigureInteractiveCardButtonColors(clickBtn);
+            clickBtn.onClick.RemoveAllListeners();
+            HeroSkillCardSlot capturedSlot = slot;
+            clickBtn.onClick.AddListener(() =>
+            {
+                if (capturedSlot != null && heroSkillSlotEntries.TryGetValue(capturedSlot, out CardCatalogEntry entry) && entry != null)
+                {
+                    OpenCardDetailZoom(entry);
+                }
+            });
+            slot.ClickButton = clickBtn;
+        }
+
+        private void EnsureCardLibrarySlotCapacity(int requiredCount)
+        {
+            if (requiredCount <= 0 || CardLibraryItems == null || CardLibraryItems.Count == 0) return;
+
+            CardLibraryItemSlot templateSlot = null;
+            for (int i = CardLibraryItems.Count - 1; i >= 0; i--)
+            {
+                if (CardLibraryItems[i] != null && CardLibraryItems[i].RootObject != null)
+                {
+                    templateSlot = CardLibraryItems[i];
+                    break;
+                }
+            }
+            if (templateSlot == null) return;
+
+            Transform parentTr = CardLibraryContentRoot != null
+                ? (Transform)CardLibraryContentRoot
+                : templateSlot.RootObject.transform.parent;
+            if (parentTr == null) return;
+
+            while (CardLibraryItems.Count < requiredCount)
+            {
+                int slotNumber = CardLibraryItems.Count + 1;
+                string cloneName = $"LibraryCardItem_{slotNumber}";
+                Transform existingClone = parentTr.Find(cloneName);
+                GameObject itemObj;
+                if (existingClone != null)
+                {
+                    itemObj = existingClone.gameObject;
+                }
+                else
+                {
+                    itemObj = Instantiate(templateSlot.RootObject, parentTr, false);
+                    itemObj.name = cloneName;
+                }
+                itemObj.SetActive(false);
+
+                CardLibraryItemSlot newSlot = new CardLibraryItemSlot
+                {
+                    RootObject = itemObj,
+                    BackgroundImage = itemObj.GetComponent<Image>(),
+                    TypeAccentBar = FindChildComponent<Image>(itemObj.transform, "AccentBar"),
+                    OwnerAndTypeText = FindChildComponent<Text>(itemObj.transform, "OwnerAndType"),
+                    CostCooldownText = FindChildComponent<Text>(itemObj.transform, "CostCooldown"),
+                    CardTitleText = FindChildComponent<Text>(itemObj.transform, "CardTitle"),
+                    TargetRangeText = FindChildComponent<Text>(itemObj.transform, "TargetRange"),
+                    DescriptionText = FindChildComponent<Text>(itemObj.transform, "Description"),
+                    HasInitializedArtworkLayout = false
+                };
+                CardLibraryItems.Add(newSlot);
+            }
+        }
+
+        private static T FindChildComponent<T>(Transform parent, string childName) where T : Component
+        {
+            if (parent == null) return null;
+            Transform child = parent.Find(childName);
+            return child != null ? child.GetComponent<T>() : null;
+        }
+
+        private void EnsureCardLibraryHeaderHint()
+        {
+            if (CardLibraryTitleText == null) return;
+
+            Transform cardParent = CardLibraryTitleText.transform.parent;
+            SetRectAnchorsAbsolute(CardLibraryTitleText, new Vector2(0.025f, 0.91f), new Vector2(0.465f, 0.985f));
+            ConfigureBestFitText(CardLibraryTitleText, 16, 26);
+            CardLibraryTitleText.raycastTarget = false;
+
+            if (cardParent == null) return;
+            if (cardLibraryZoomHintText == null)
+            {
+                Transform existingHint = cardParent.Find("CardLibraryZoomHint");
+                GameObject hintGo;
+                if (existingHint != null)
+                {
+                    hintGo = existingHint.gameObject;
+                    cardLibraryZoomHintText = hintGo.GetComponent<Text>();
+                }
+                else
+                {
+                    hintGo = new GameObject("CardLibraryZoomHint", typeof(RectTransform), typeof(Text));
+                    hintGo.transform.SetParent(cardParent, false);
+                    cardLibraryZoomHintText = hintGo.GetComponent<Text>();
+                }
+                RectTransform hrt = hintGo.GetComponent<RectTransform>();
+                hrt.anchorMin = new Vector2(0.470f, 0.912f);
+                hrt.anchorMax = new Vector2(0.875f, 0.982f);
+                hrt.offsetMin = Vector2.zero;
+                hrt.offsetMax = Vector2.zero;
+            }
+
+            if (cardLibraryZoomHintText != null)
+            {
+                cardLibraryZoomHintText.font = ResolveMenuFont();
+                cardLibraryZoomHintText.fontSize = 17;
+                cardLibraryZoomHintText.fontStyle = FontStyle.Normal;
+                cardLibraryZoomHintText.alignment = TextAnchor.MiddleRight;
+                cardLibraryZoomHintText.color = new Color(0.66f, 0.85f, 1.0f, 0.96f);
+                cardLibraryZoomHintText.resizeTextForBestFit = true;
+                cardLibraryZoomHintText.resizeTextMinSize = 12;
+                cardLibraryZoomHintText.resizeTextMaxSize = 18;
+                cardLibraryZoomHintText.horizontalOverflow = HorizontalWrapMode.Wrap;
+                cardLibraryZoomHintText.verticalOverflow = VerticalWrapMode.Truncate;
+                cardLibraryZoomHintText.raycastTarget = false;
+                cardLibraryZoomHintText.text = "Chạm vào lá bài để phóng to xem chi tiết";
+            }
         }
 
         private void EnsureCardLibraryThumbnails()
@@ -906,7 +1100,7 @@ namespace Antigravity.UI
             }
         }
 
-        private static void EnsureSingleCardLibraryThumbnail(CardLibraryItemSlot item)
+        private void EnsureSingleCardLibraryThumbnail(CardLibraryItemSlot item)
         {
             if (item == null || item.RootObject == null || item.HasInitializedArtworkLayout) return;
             item.HasInitializedArtworkLayout = true;
@@ -919,20 +1113,513 @@ namespace Antigravity.UI
                 out Image thumbImg);
             item.ArtworkThumbImage = thumbImg;
 
-            SetRectAnchorsAbsolute(item.OwnerAndTypeText, new Vector2(0.305f, 0.80f), new Vector2(0.665f, 0.95f));
-            ConfigureBestFitText(item.OwnerAndTypeText, 8, 12);
+            SetRectAnchorsAbsolute(item.OwnerAndTypeText, new Vector2(0.302f, 0.79f), new Vector2(0.655f, 0.96f));
+            ConfigureBestFitText(item.OwnerAndTypeText, 13, 15);
+            DisableTextRaycast(item.OwnerAndTypeText);
 
-            SetRectAnchorsAbsolute(item.CostCooldownText, new Vector2(0.670f, 0.80f), new Vector2(0.965f, 0.95f));
-            ConfigureBestFitText(item.CostCooldownText, 8, 12);
+            SetRectAnchorsAbsolute(item.CostCooldownText, new Vector2(0.660f, 0.79f), new Vector2(0.970f, 0.96f));
+            ConfigureBestFitText(item.CostCooldownText, 13, 15);
+            if (item.CostCooldownText != null) item.CostCooldownText.color = new Color(1.0f, 0.88f, 0.40f, 1f);
+            DisableTextRaycast(item.CostCooldownText);
 
-            SetRectAnchorsAbsolute(item.CardTitleText, new Vector2(0.305f, 0.60f), new Vector2(0.965f, 0.79f));
-            ConfigureBestFitText(item.CardTitleText, 11, 18);
+            SetRectAnchorsAbsolute(item.CardTitleText, new Vector2(0.302f, 0.58f), new Vector2(0.970f, 0.79f));
+            ConfigureBestFitText(item.CardTitleText, 15, 20);
+            if (item.CardTitleText != null)
+            {
+                item.CardTitleText.fontStyle = FontStyle.Bold;
+                item.CardTitleText.color = Color.white;
+            }
+            DisableTextRaycast(item.CardTitleText);
 
-            SetRectAnchorsAbsolute(item.TargetRangeText, new Vector2(0.305f, 0.46f), new Vector2(0.965f, 0.59f));
-            ConfigureBestFitText(item.TargetRangeText, 9, 12);
+            SetRectAnchorsAbsolute(item.TargetRangeText, new Vector2(0.302f, 0.44f), new Vector2(0.970f, 0.58f));
+            ConfigureBestFitText(item.TargetRangeText, 13, 15);
+            if (item.TargetRangeText != null) item.TargetRangeText.color = new Color(0.62f, 0.88f, 1.0f, 1f);
+            DisableTextRaycast(item.TargetRangeText);
 
-            SetRectAnchorsAbsolute(item.DescriptionText, new Vector2(0.305f, 0.05f), new Vector2(0.965f, 0.45f));
-            ConfigureBestFitText(item.DescriptionText, 9, 13);
+            SetRectAnchorsAbsolute(item.DescriptionText, new Vector2(0.302f, 0.04f), new Vector2(0.970f, 0.44f));
+            ConfigureBestFitText(item.DescriptionText, 13, 15);
+            if (item.DescriptionText != null) item.DescriptionText.color = new Color(0.91f, 0.95f, 1.0f, 1f);
+            DisableTextRaycast(item.DescriptionText);
+
+            if (item.TypeAccentBar != null) item.TypeAccentBar.raycastTarget = false;
+
+            Image rootBg = item.BackgroundImage != null ? item.BackgroundImage : item.RootObject.GetComponent<Image>();
+            if (rootBg != null) rootBg.raycastTarget = true;
+
+            Button clickBtn = item.RootObject.GetComponent<Button>() ?? item.RootObject.AddComponent<Button>();
+            if (rootBg != null) clickBtn.targetGraphic = rootBg;
+            ConfigureInteractiveCardButtonColors(clickBtn);
+            clickBtn.onClick.RemoveAllListeners();
+            CardLibraryItemSlot capturedItem = item;
+            clickBtn.onClick.AddListener(() =>
+            {
+                if (capturedItem != null && librarySlotEntries.TryGetValue(capturedItem, out CardCatalogEntry entry) && entry != null)
+                {
+                    OpenCardDetailZoom(entry);
+                }
+            });
+            item.ClickButton = clickBtn;
+        }
+
+        private static void DisableTextRaycast(Text txt)
+        {
+            if (txt != null) txt.raycastTarget = false;
+        }
+
+        private static void ConfigureInteractiveCardButtonColors(Button btn)
+        {
+            if (btn == null) return;
+            ColorBlock cb = btn.colors;
+            cb.normalColor = Color.white;
+            cb.highlightedColor = new Color(1.12f, 1.14f, 1.20f, 1f);
+            cb.pressedColor = new Color(0.84f, 0.90f, 0.98f, 1f);
+            cb.selectedColor = Color.white;
+            btn.colors = cb;
+        }
+
+        private void EnsureCardDetailZoomModalBuilt()
+        {
+            if (cardDetailZoomModal != null) return;
+
+            Transform safeRoot = ResolveSafeContainer();
+            if (safeRoot == null) return;
+
+            Transform existing = safeRoot.Find("CardDetailZoomModal");
+            if (existing != null)
+            {
+                Destroy(existing.gameObject);
+            }
+
+            Font uiFont = ResolveMenuFont();
+
+            // 1. Root container + Nền mờ toàn màn hình là sibling phía sau khung Zoom
+            //    (bấm ra vùng trống bên ngoài đóng Popup ngay; bấm vào bên trong khung Zoom không bị đóng nhầm)
+            GameObject modalGo = new GameObject("CardDetailZoomModal", typeof(RectTransform));
+            modalGo.transform.SetParent(safeRoot, false);
+            RectTransform modalRt = modalGo.GetComponent<RectTransform>();
+            modalRt.anchorMin = Vector2.zero;
+            modalRt.anchorMax = Vector2.one;
+            modalRt.offsetMin = Vector2.zero;
+            modalRt.offsetMax = Vector2.zero;
+
+            GameObject backdropGo = new GameObject("BackdropCloseButton", typeof(RectTransform), typeof(Image), typeof(Button));
+            backdropGo.transform.SetParent(modalGo.transform, false);
+            RectTransform backdropRt = backdropGo.GetComponent<RectTransform>();
+            backdropRt.anchorMin = Vector2.zero;
+            backdropRt.anchorMax = Vector2.one;
+            backdropRt.offsetMin = Vector2.zero;
+            backdropRt.offsetMax = Vector2.zero;
+
+            Image backdropImg = backdropGo.GetComponent<Image>();
+            backdropImg.color = AureliaGraphicsUpgrader.ColorBackdropModal;
+            backdropImg.raycastTarget = true;
+
+            Button backdropBtn = backdropGo.GetComponent<Button>();
+            backdropBtn.transition = Selectable.Transition.None;
+            backdropBtn.onClick.AddListener(CloseCardDetailZoom);
+
+            // 2. Khung thẻ phóng to giữa màn hình (anchor 0.14..0.86, 0.10..0.90)
+            GameObject panelGo = new GameObject("ZoomCardPanel", typeof(RectTransform), typeof(Image), typeof(Outline));
+            panelGo.transform.SetParent(modalGo.transform, false);
+            RectTransform panelRt = panelGo.GetComponent<RectTransform>();
+            panelRt.anchorMin = new Vector2(0.14f, 0.10f);
+            panelRt.anchorMax = new Vector2(0.86f, 0.90f);
+            panelRt.offsetMin = Vector2.zero;
+            panelRt.offsetMax = Vector2.zero;
+
+            Image panelImg = panelGo.GetComponent<Image>();
+            panelImg.color = new Color(0.047f, 0.071f, 0.125f, 0.99f); // #0C1220, alpha 0.99
+            panelImg.raycastTarget = true;
+            AureliaGraphicsUpgrader.ApplyBeveledFrame(panelImg, DarkFantasyFrameStyle.ObsidianPanel, true);
+
+            Outline panelOutline = panelGo.GetComponent<Outline>();
+            panelOutline.effectColor = new Color(0.90f, 0.74f, 0.34f, 0.72f);
+            panelOutline.effectDistance = new Vector2(2.2f, -2.2f);
+
+            // 3. Cột Trái (x: 0.03..0.41, y: 0.06..0.92): Khung Artwork phóng lớn có viền màu loại thẻ
+            GameObject artFrameGo = new GameObject("ZoomArtworkFrame", typeof(RectTransform), typeof(Image), typeof(Outline));
+            artFrameGo.transform.SetParent(panelGo.transform, false);
+            RectTransform artFrameRt = artFrameGo.GetComponent<RectTransform>();
+            artFrameRt.anchorMin = new Vector2(0.03f, 0.06f);
+            artFrameRt.anchorMax = new Vector2(0.41f, 0.92f);
+            artFrameRt.offsetMin = Vector2.zero;
+            artFrameRt.offsetMax = Vector2.zero;
+
+            Image artFrameImg = artFrameGo.GetComponent<Image>();
+            artFrameImg.color = new Color(0.025f, 0.039f, 0.075f, 0.98f);
+            artFrameImg.raycastTarget = false;
+
+            zoomArtworkOutline = artFrameGo.GetComponent<Outline>();
+            zoomArtworkOutline.effectColor = new Color(0.36f, 0.68f, 1.0f, 0.95f);
+            zoomArtworkOutline.effectDistance = new Vector2(3f, -3f);
+
+            GameObject artImgGo = new GameObject("ZoomArtworkImage", typeof(RectTransform), typeof(Image));
+            artImgGo.transform.SetParent(artFrameGo.transform, false);
+            RectTransform artImgRt = artImgGo.GetComponent<RectTransform>();
+            artImgRt.anchorMin = new Vector2(0.04f, 0.04f);
+            artImgRt.anchorMax = new Vector2(0.96f, 0.96f);
+            artImgRt.offsetMin = Vector2.zero;
+            artImgRt.offsetMax = Vector2.zero;
+
+            zoomArtworkImage = artImgGo.GetComponent<Image>();
+            zoomArtworkImage.preserveAspect = true;
+            zoomArtworkImage.color = Color.white;
+            zoomArtworkImage.raycastTarget = false;
+
+            // 4. Cột Phải (x: 0.44..0.95): Tag, Tên lá bài, 3 Pill thông số, Mô tả, Biến hình vị trí
+            zoomTagText = CreateZoomText(
+                "ZoomTagText", panelGo.transform, uiFont,
+                new Vector2(0.44f, 0.86f), new Vector2(0.90f, 0.94f),
+                18, 16, 20, FontStyle.Bold, TextAnchor.MiddleLeft,
+                new Color(0.55f, 0.84f, 1.0f, 1f));
+
+            zoomTitleText = CreateZoomText(
+                "ZoomTitleText", panelGo.transform, uiFont,
+                new Vector2(0.44f, 0.725f), new Vector2(0.90f, 0.855f),
+                30, 24, 34, FontStyle.Bold, TextAnchor.MiddleLeft,
+                Color.white);
+            Outline titleOutline = zoomTitleText.gameObject.AddComponent<Outline>();
+            titleOutline.effectColor = new Color(0f, 0f, 0f, 0.96f);
+            titleOutline.effectDistance = new Vector2(2f, -2f);
+
+            // Hàng 3 Pill thông số (Cost AP, Hồi chiêu, Tầm đánh)
+            zoomCostPillText = CreateZoomStatPill(
+                "ZoomCostPill", panelGo.transform, uiFont,
+                new Vector2(0.440f, 0.61f), new Vector2(0.590f, 0.71f),
+                new Color(1.0f, 0.878f, 0.40f, 1f));
+
+            zoomCdPillText = CreateZoomStatPill(
+                "ZoomCdPill", panelGo.transform, uiFont,
+                new Vector2(0.602f, 0.61f), new Vector2(0.758f, 0.71f),
+                new Color(1.0f, 0.878f, 0.40f, 1f));
+
+            zoomRangePillText = CreateZoomStatPill(
+                "ZoomRangePill", panelGo.transform, uiFont,
+                new Vector2(0.770f, 0.61f), new Vector2(0.950f, 0.71f),
+                new Color(0.478f, 0.910f, 1.0f, 1f));
+
+            // Khung Mô tả chi tiết đầy đủ (#070B14)
+            GameObject descBoxGo = new GameObject("ZoomDescBox", typeof(RectTransform), typeof(Image), typeof(Outline));
+            descBoxGo.transform.SetParent(panelGo.transform, false);
+            zoomDescBoxRt = descBoxGo.GetComponent<RectTransform>();
+            zoomDescBoxRt.anchorMin = new Vector2(0.44f, 0.34f);
+            zoomDescBoxRt.anchorMax = new Vector2(0.95f, 0.585f);
+            zoomDescBoxRt.offsetMin = Vector2.zero;
+            zoomDescBoxRt.offsetMax = Vector2.zero;
+
+            Image descBg = descBoxGo.GetComponent<Image>();
+            descBg.color = new Color(0.027f, 0.043f, 0.078f, 1f); // #070B14
+            descBg.raycastTarget = false;
+
+            Outline descOutline = descBoxGo.GetComponent<Outline>();
+            descOutline.effectColor = new Color(0.24f, 0.36f, 0.56f, 0.65f);
+            descOutline.effectDistance = new Vector2(1.4f, -1.4f);
+
+            Text descHeader = CreateZoomText(
+                "ZoomDescHeader", descBoxGo.transform, uiFont,
+                new Vector2(0.04f, 0.80f), new Vector2(0.96f, 0.95f),
+                16, 14, 17, FontStyle.Bold, TextAnchor.MiddleLeft,
+                new Color(0.478f, 0.910f, 1.0f, 1f));
+            descHeader.text = "MÔ TẢ KỸ NĂNG";
+            zoomDescHeaderRt = descHeader.rectTransform;
+
+            zoomDescText = CreateZoomText(
+                "ZoomDescText", descBoxGo.transform, uiFont,
+                new Vector2(0.04f, 0.06f), new Vector2(0.96f, 0.79f),
+                22, 18, 24, FontStyle.Normal, TextAnchor.UpperLeft,
+                new Color(0.949f, 0.965f, 0.988f, 1f)); // #F2F6FC
+            zoomDescText.lineSpacing = 1.15f;
+            zoomDescBodyRt = zoomDescText.rectTransform;
+
+            // Khung Biến hình vị trí (#1B140A — chỉ bật cho 5 lá có biến hình)
+            GameObject stanceBoxGo = new GameObject("ZoomStanceBox", typeof(RectTransform), typeof(Image), typeof(Outline));
+            stanceBoxGo.transform.SetParent(panelGo.transform, false);
+            RectTransform stanceRt = stanceBoxGo.GetComponent<RectTransform>();
+            stanceRt.anchorMin = new Vector2(0.44f, 0.06f);
+            stanceRt.anchorMax = new Vector2(0.95f, 0.315f);
+            stanceRt.offsetMin = Vector2.zero;
+            stanceRt.offsetMax = Vector2.zero;
+
+            Image stanceBg = stanceBoxGo.GetComponent<Image>();
+            stanceBg.color = new Color(0.106f, 0.078f, 0.039f, 1f); // #1B140A
+            stanceBg.raycastTarget = false;
+
+            Outline stanceOutline = stanceBoxGo.GetComponent<Outline>();
+            stanceOutline.effectColor = new Color(0.95f, 0.66f, 0.22f, 0.82f);
+            stanceOutline.effectDistance = new Vector2(1.5f, -1.5f);
+
+            Text stanceHeader = CreateZoomText(
+                "ZoomStanceHeader", stanceBoxGo.transform, uiFont,
+                new Vector2(0.04f, 0.77f), new Vector2(0.96f, 0.95f),
+                16, 14, 17, FontStyle.Bold, TextAnchor.MiddleLeft,
+                new Color(1.0f, 0.68f, 0.22f, 1f));
+            stanceHeader.text = "BIẾN HÌNH THEO VỊ TRÍ";
+
+            zoomStanceText = CreateZoomText(
+                "ZoomStanceText", stanceBoxGo.transform, uiFont,
+                new Vector2(0.04f, 0.06f), new Vector2(0.96f, 0.76f),
+                17, 15, 19, FontStyle.Normal, TextAnchor.UpperLeft,
+                new Color(1.0f, 0.824f, 0.490f, 1f)); // #FFD27D
+            zoomStanceText.lineSpacing = 1.12f;
+
+            zoomStanceBox = stanceBoxGo;
+            zoomStanceBox.SetActive(false);
+
+            // 5. Nút đóng ASCII 'X' góc trên bên phải khung zoom (anchor 0.915..0.985, 0.875..0.975)
+            GameObject closeGo = new GameObject("ZoomCloseButton", typeof(RectTransform), typeof(Image), typeof(Button), typeof(Outline));
+            closeGo.transform.SetParent(panelGo.transform, false);
+            RectTransform closeRt = closeGo.GetComponent<RectTransform>();
+            closeRt.anchorMin = new Vector2(0.915f, 0.875f);
+            closeRt.anchorMax = new Vector2(0.985f, 0.975f);
+            closeRt.offsetMin = Vector2.zero;
+            closeRt.offsetMax = Vector2.zero;
+
+            Image closeBg = closeGo.GetComponent<Image>();
+            closeBg.color = new Color(0.561f, 0.176f, 0.212f, 1f); // #8F2D36
+            closeBg.raycastTarget = true;
+
+            Outline closeOutline = closeGo.GetComponent<Outline>();
+            closeOutline.effectColor = new Color(0.761f, 0.357f, 0.392f, 0.85f); // #C25B64
+            closeOutline.effectDistance = new Vector2(1.5f, -1.5f);
+
+            Button closeBtn = closeGo.GetComponent<Button>();
+            closeBtn.targetGraphic = closeBg;
+            closeBtn.onClick.AddListener(CloseCardDetailZoom);
+
+            GameObject closeLblGo = new GameObject("Label", typeof(RectTransform), typeof(Text));
+            closeLblGo.transform.SetParent(closeGo.transform, false);
+            RectTransform closeLblRt = closeLblGo.GetComponent<RectTransform>();
+            closeLblRt.anchorMin = Vector2.zero;
+            closeLblRt.anchorMax = Vector2.one;
+            closeLblRt.offsetMin = Vector2.zero;
+            closeLblRt.offsetMax = Vector2.zero;
+
+            Text closeLbl = closeLblGo.GetComponent<Text>();
+            closeLbl.font = uiFont;
+            closeLbl.text = "X";
+            closeLbl.fontSize = 22;
+            closeLbl.fontStyle = FontStyle.Bold;
+            closeLbl.color = AureliaGraphicsUpgrader.ColorTextOnDanger;
+            closeLbl.alignment = TextAnchor.MiddleCenter;
+            closeLbl.raycastTarget = false;
+
+            cardDetailZoomModal = modalGo;
+            cardDetailZoomModal.SetActive(false);
+        }
+
+        private static Text CreateZoomText(
+            string name,
+            Transform parent,
+            Font font,
+            Vector2 aMin,
+            Vector2 aMax,
+            int fontSize,
+            int minFit,
+            int maxFit,
+            FontStyle style,
+            TextAnchor align,
+            Color color)
+        {
+            GameObject go = new GameObject(name, typeof(RectTransform), typeof(Text));
+            go.transform.SetParent(parent, false);
+            RectTransform rt = go.GetComponent<RectTransform>();
+            rt.anchorMin = aMin;
+            rt.anchorMax = aMax;
+            rt.offsetMin = Vector2.zero;
+            rt.offsetMax = Vector2.zero;
+
+            Text txt = go.GetComponent<Text>();
+            txt.font = font;
+            txt.fontSize = fontSize;
+            txt.fontStyle = style;
+            txt.alignment = align;
+            txt.color = color;
+            txt.resizeTextForBestFit = true;
+            txt.resizeTextMinSize = minFit;
+            txt.resizeTextMaxSize = maxFit;
+            txt.horizontalOverflow = HorizontalWrapMode.Wrap;
+            txt.verticalOverflow = VerticalWrapMode.Truncate;
+            txt.raycastTarget = false;
+            return txt;
+        }
+
+        private static Text CreateZoomStatPill(
+            string name,
+            Transform parent,
+            Font font,
+            Vector2 aMin,
+            Vector2 aMax,
+            Color textColor)
+        {
+            GameObject pillGo = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(Outline));
+            pillGo.transform.SetParent(parent, false);
+            RectTransform prt = pillGo.GetComponent<RectTransform>();
+            prt.anchorMin = aMin;
+            prt.anchorMax = aMax;
+            prt.offsetMin = Vector2.zero;
+            prt.offsetMax = Vector2.zero;
+
+            Image bg = pillGo.GetComponent<Image>();
+            bg.color = new Color(0.086f, 0.133f, 0.220f, 1f); // #162238
+            bg.raycastTarget = false;
+
+            Outline outline = pillGo.GetComponent<Outline>();
+            outline.effectColor = new Color(0.32f, 0.48f, 0.72f, 0.65f);
+            outline.effectDistance = new Vector2(1.2f, -1.2f);
+
+            Text txt = CreateZoomText(
+                "Label", pillGo.transform, font,
+                new Vector2(0.05f, 0.08f), new Vector2(0.95f, 0.92f),
+                18, 16, 21, FontStyle.Bold, TextAnchor.MiddleCenter,
+                textColor);
+            return txt;
+        }
+
+        private void OpenCardDetailZoom(CardCatalogEntry entry)
+        {
+            if (entry == null) return;
+            EnsureCardDetailZoomModalBuilt();
+            if (cardDetailZoomModal == null) return;
+
+            Color accent = GetCardTypeAccentColor(entry.CardType);
+            Color vividAccent = Color.Lerp(accent, Color.white, 0.16f);
+
+            Sprite art = entry.Artwork != null
+                ? entry.Artwork
+                : AssetLookupBridge.ResolveCardArtwork(entry.CardId);
+
+            if (zoomArtworkImage != null)
+            {
+                zoomArtworkImage.sprite = art;
+                zoomArtworkImage.enabled = art != null;
+                zoomArtworkImage.color = Color.white;
+                zoomArtworkImage.preserveAspect = true;
+            }
+            if (zoomArtworkOutline != null)
+            {
+                zoomArtworkOutline.effectColor = vividAccent;
+            }
+
+            if (zoomTagText != null)
+            {
+                zoomTagText.text = $"{entry.OwnerDisplayName}  ·  {GetCardTypeLabel(entry.CardType).ToUpperInvariant()}";
+                zoomTagText.color = vividAccent;
+            }
+            if (zoomTitleText != null)
+            {
+                zoomTitleText.text = entry.CardName;
+            }
+            if (zoomCostPillText != null)
+            {
+                zoomCostPillText.text = $"COST: {entry.Cost} AP";
+            }
+            if (zoomCdPillText != null)
+            {
+                zoomCdPillText.text = entry.Cooldown > 0 ? $"HỒI: {entry.Cooldown} LƯỢT" : "HỒI: 0 LƯỢT";
+                zoomCdPillText.color = entry.Cooldown > 0
+                    ? new Color(1.0f, 0.878f, 0.40f, 1f)
+                    : new Color(0.478f, 0.910f, 1.0f, 1f);
+            }
+            if (zoomRangePillText != null)
+            {
+                zoomRangePillText.text = GetTargetRangeLabel(entry.TargetRange);
+            }
+            if (zoomDescText != null)
+            {
+                zoomDescText.text = string.IsNullOrEmpty(entry.Description)
+                    ? "Không có mô tả chi tiết."
+                    : entry.Description;
+            }
+
+            string stanceSummary = BuildStanceMorphSummary(entry.CardId);
+            bool hasStance = !string.IsNullOrEmpty(stanceSummary);
+
+            if (zoomStanceBox != null) zoomStanceBox.SetActive(hasStance);
+            if (zoomStanceText != null && hasStance) zoomStanceText.text = stanceSummary;
+
+            if (zoomDescBoxRt != null)
+            {
+                zoomDescBoxRt.anchorMin = hasStance ? new Vector2(0.44f, 0.34f) : new Vector2(0.44f, 0.06f);
+                zoomDescBoxRt.anchorMax = new Vector2(0.95f, 0.585f);
+                zoomDescBoxRt.offsetMin = Vector2.zero;
+                zoomDescBoxRt.offsetMax = Vector2.zero;
+            }
+            if (zoomDescHeaderRt != null)
+            {
+                zoomDescHeaderRt.anchorMin = hasStance ? new Vector2(0.04f, 0.80f) : new Vector2(0.04f, 0.87f);
+                zoomDescHeaderRt.anchorMax = new Vector2(0.96f, 0.96f);
+                zoomDescHeaderRt.offsetMin = Vector2.zero;
+                zoomDescHeaderRt.offsetMax = Vector2.zero;
+            }
+            if (zoomDescBodyRt != null)
+            {
+                zoomDescBodyRt.anchorMin = new Vector2(0.04f, 0.06f);
+                zoomDescBodyRt.anchorMax = hasStance ? new Vector2(0.96f, 0.79f) : new Vector2(0.96f, 0.85f);
+                zoomDescBodyRt.offsetMin = Vector2.zero;
+                zoomDescBodyRt.offsetMax = Vector2.zero;
+            }
+
+            cardDetailZoomModal.SetActive(true);
+            cardDetailZoomModal.transform.SetAsLastSibling();
+            ProceduralAudioManager.EnsureExists().PlaySfx(GameSfxKind.CardSelect);
+            RefreshModeBarVisibility();
+        }
+
+        private void CloseCardDetailZoom()
+        {
+            if (cardDetailZoomModal != null && cardDetailZoomModal.activeSelf)
+            {
+                cardDetailZoomModal.SetActive(false);
+                ProceduralAudioManager.EnsureExists().PlaySfx(GameSfxKind.UiClick);
+                RefreshModeBarVisibility();
+            }
+        }
+
+        private static string BuildStanceMorphSummary(string cardId)
+        {
+            if (string.IsNullOrEmpty(cardId)) return string.Empty;
+
+            BattleRulesConfig enhanced = BattleRulesConfig.CreateEnhanced();
+            UnitState frontlineUnit = new UnitState { OwnerSide = TeamSide.Player, BoardSide = TeamSide.Player, Row = 0, Col = 1 };
+            UnitState backlineUnit = new UnitState { OwnerSide = TeamSide.Player, BoardSide = TeamSide.Player, Row = 1, Col = 1 };
+            UnitState invadingUnit = new UnitState { OwnerSide = TeamSide.Player, BoardSide = TeamSide.Enemy, Row = 0, Col = 1 };
+
+            if (string.Equals(cardId, "CARD_PALADIN_BASIC", StringComparison.OrdinalIgnoreCase))
+            {
+                var front = CardDefinitions.GetDynamicCardDisplay(cardId, frontlineUnit, enhanced);
+                var back = CardDefinitions.GetDynamicCardDisplay(cardId, backlineUnit, enhanced);
+                return $"- {front.StanceTag}: {front.DisplayDescription}\n- {back.StanceTag} ({back.DisplayName}): {back.DisplayDescription}";
+            }
+
+            if (string.Equals(cardId, "CARD_SNIPER_BASIC", StringComparison.OrdinalIgnoreCase))
+            {
+                var back = CardDefinitions.GetDynamicCardDisplay(cardId, backlineUnit, enhanced);
+                var front = CardDefinitions.GetDynamicCardDisplay(cardId, frontlineUnit, enhanced);
+                return $"- {back.StanceTag} ({back.DisplayName}): {back.DisplayDescription}\n- {front.StanceTag} ({front.DisplayName}): {front.DisplayDescription}";
+            }
+
+            if (string.Equals(cardId, "CARD_ASSASSIN_SKILL", StringComparison.OrdinalIgnoreCase))
+            {
+                var std = CardDefinitions.GetDynamicCardDisplay(cardId, frontlineUnit, enhanced);
+                var inv = CardDefinitions.GetDynamicCardDisplay(cardId, invadingUnit, enhanced);
+                return $"- {std.StanceTag}: {std.DisplayDescription}\n- {inv.StanceTag} ({inv.DisplayName}): {inv.DisplayDescription}";
+            }
+
+            if (string.Equals(cardId, "CARD_MAGE_BASIC", StringComparison.OrdinalIgnoreCase))
+            {
+                var back = CardDefinitions.GetDynamicCardDisplay(cardId, backlineUnit, enhanced);
+                var inv = CardDefinitions.GetDynamicCardDisplay(cardId, invadingUnit, enhanced);
+                return $"- {back.StanceTag}: {back.DisplayDescription}\n- {inv.StanceTag} ({inv.DisplayName}): {inv.DisplayDescription}";
+            }
+
+            if (string.Equals(cardId, "CARD_GOLEM_BASIC", StringComparison.OrdinalIgnoreCase))
+            {
+                var front = CardDefinitions.GetDynamicCardDisplay(cardId, frontlineUnit, enhanced);
+                var inv = CardDefinitions.GetDynamicCardDisplay(cardId, invadingUnit, enhanced);
+                return $"- {front.StanceTag}: {front.DisplayDescription}\n- {inv.StanceTag} ({inv.DisplayName}): {inv.DisplayDescription}";
+            }
+
+            return string.Empty;
         }
 
         private static GameObject EnsureArtworkThumbFrame(Transform parent, Vector2 aMin, Vector2 aMax, out Image thumbImg)
@@ -1036,7 +1723,7 @@ namespace Antigravity.UI
                     return loaded[i];
                 }
             }
-            return Font.CreateDynamicFontFromOSFont("Arial", 16);
+            return Font.CreateDynamicFontFromOSFont("Liberation Sans", 16);
         }
 
         private Button CreateShowcaseMiniButton(string name, Transform parent, string text, Font f, Vector2 aMin, Vector2 aMax, DarkFantasyFrameStyle style, int fontSize)
@@ -1168,11 +1855,11 @@ namespace Antigravity.UI
                     bool isSelected = string.Equals(pill.HeroId, activeHeroId, StringComparison.OrdinalIgnoreCase);
                     if (pill.Bg != null)
                     {
-                        pill.Bg.color = isSelected ? new Color(0.88f, 0.62f, 0.16f, 0.98f) : new Color(0.11f, 0.16f, 0.25f, 0.92f);
+                        pill.Bg.color = isSelected ? ColorTabActive : ColorTabInactive;
                     }
                     if (pill.Label != null)
                     {
-                        pill.Label.color = isSelected ? new Color(0.08f, 0.05f, 0.01f) : new Color(0.84f, 0.90f, 0.98f);
+                        pill.Label.color = isSelected ? AureliaGraphicsUpgrader.ColorTextOnPrimary : AureliaGraphicsUpgrader.ColorTextOnSecondary;
                     }
                 }
             }
@@ -1422,8 +2109,10 @@ namespace Antigravity.UI
             RefreshHeroRosterList();
             SelectHeroAt(selectedHeroIndex);
             SyncShowcaseHeroArtwork();
-            RefreshMainActionCounts();
             BuildCardCatalog();
+            EnsureCardLibrarySlotCapacity(cachedCatalog.Count);
+            EnsureCardLibraryThumbnails();
+            RefreshMainActionCounts();
             RebuildShowcaseHeroPills();
             SyncShowcaseHeroArtwork();
             OnInventoryUpdated();
@@ -1439,10 +2128,43 @@ namespace Antigravity.UI
         private void BuildCardCatalog()
         {
             cachedCatalog.Clear();
+            HashSet<string> addedCardIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-            for (int i = 0; i < OwnedHeroes.Count; i++)
+            AddHeroCardsToCatalog(OwnedHeroes, addedCardIds);
+            AddHeroCardsToCatalog(allHeroTemplates, addedCardIds);
+
+            // Bổ sung đủ 3 lá bài của Tướng thứ 6 (Vua Krag'thar / GoblinKingAlly) để Thư Viện đạt trọn 22/22 lá
+            string[] goblinKingCardIds =
             {
-                CharacterStats hero = OwnedHeroes[i];
+                "CARD_GOBLINKING_BASIC",
+                "CARD_GOBLINKING_SKILL",
+                "CARD_GOBLINKING_ULT"
+            };
+            for (int i = 0; i < goblinKingCardIds.Length; i++)
+            {
+                string cid = goblinKingCardIds[i];
+                if (addedCardIds.Contains(cid)) continue;
+                CardDefinition def = GameCatalog.GetCard(cid);
+                if (def == null) continue;
+                addedCardIds.Add(cid);
+                cachedCatalog.Add(CreateEntryFromDomainCard(FilterGoblinKing, "VUA KRAG'THAR", def));
+            }
+
+            for (int i = 0; i < TacticalCardsLibrary.Count; i++)
+            {
+                CardData tacCard = TacticalCardsLibrary[i];
+                if (tacCard == null) continue;
+                if (!string.IsNullOrEmpty(tacCard.CardID) && !addedCardIds.Add(tacCard.CardID)) continue;
+                cachedCatalog.Add(CreateEntryFromCardData(FilterTactical, "PHỤ TRỢ", tacCard));
+            }
+        }
+
+        private void AddHeroCardsToCatalog(List<CharacterStats> heroes, HashSet<string> addedCardIds)
+        {
+            if (heroes == null) return;
+            for (int i = 0; i < heroes.Count; i++)
+            {
+                CharacterStats hero = heroes[i];
                 if (hero == null || hero.Cards == null) continue;
 
                 string ownerKey = ResolveHeroFilterKey(hero);
@@ -1452,26 +2174,81 @@ namespace Antigravity.UI
                 {
                     CardData card = hero.Cards[c];
                     if (card == null) continue;
-                    cachedCatalog.Add(new CardCatalogEntry
-                    {
-                        OwnerKey = ownerKey,
-                        OwnerDisplayName = shortName.ToUpperInvariant(),
-                        Card = card
-                    });
+                    if (!string.IsNullOrEmpty(card.CardID) && !addedCardIds.Add(card.CardID)) continue;
+                    cachedCatalog.Add(CreateEntryFromCardData(ownerKey, shortName.ToUpperInvariant(), card));
                 }
             }
+        }
 
-            for (int i = 0; i < TacticalCardsLibrary.Count; i++)
+        private static CardCatalogEntry CreateEntryFromCardData(string ownerKey, string ownerDisplayName, CardData card)
+        {
+            string cardId = card != null ? (card.CardID ?? string.Empty) : string.Empty;
+            CardDefinition coreDef = !string.IsNullOrEmpty(cardId) ? GameCatalog.GetCard(cardId) : null;
+            string desc = (card != null && !string.IsNullOrWhiteSpace(card.Description))
+                ? card.Description
+                : (coreDef != null ? coreDef.Description : string.Empty);
+
+            Sprite art = (card != null && card.CardArtwork != null)
+                ? card.CardArtwork
+                : AssetLookupBridge.ResolveCardArtwork(cardId);
+
+            return new CardCatalogEntry
             {
-                CardData tacCard = TacticalCardsLibrary[i];
-                if (tacCard == null) continue;
-                cachedCatalog.Add(new CardCatalogEntry
-                {
-                    OwnerKey = FilterTactical,
-                    OwnerDisplayName = "PHỤ TRỢ",
-                    Card = tacCard
-                });
-            }
+                OwnerKey = ownerKey,
+                OwnerDisplayName = ownerDisplayName,
+                CardId = cardId,
+                CardName = card != null ? card.CardName : (coreDef != null ? coreDef.CardName : string.Empty),
+                CardType = card != null ? card.CardType : (coreDef != null ? ConvertDomainCardType(coreDef.CardType) : CardType.BasicAttack),
+                TargetRange = card != null ? card.TargetRange : (coreDef != null ? ConvertDomainTargetRange(coreDef.TargetRange) : TargetRange.SingleFrontline),
+                Cost = card != null ? card.CardCost : (coreDef != null ? coreDef.Cost : 0),
+                Cooldown = card != null ? card.Cooldown : (coreDef != null ? coreDef.Cooldown : 0),
+                Description = desc,
+                Artwork = art
+            };
+        }
+
+        private static CardCatalogEntry CreateEntryFromDomainCard(string ownerKey, string ownerDisplayName, CardDefinition def)
+        {
+            return new CardCatalogEntry
+            {
+                OwnerKey = ownerKey,
+                OwnerDisplayName = ownerDisplayName,
+                CardId = def.CardId ?? string.Empty,
+                CardName = def.CardName ?? string.Empty,
+                CardType = ConvertDomainCardType(def.CardType),
+                TargetRange = ConvertDomainTargetRange(def.TargetRange),
+                Cost = def.Cost,
+                Cooldown = def.Cooldown,
+                Description = def.Description ?? string.Empty,
+                Artwork = AssetLookupBridge.ResolveCardArtwork(def.CardId)
+            };
+        }
+
+        private static CardType ConvertDomainCardType(DomainCardType domainType)
+        {
+            return domainType switch
+            {
+                DomainCardType.BasicAttack => CardType.BasicAttack,
+                DomainCardType.Skill => CardType.Skill,
+                DomainCardType.Ultimate => CardType.Ultimate,
+                DomainCardType.Tactical => CardType.Tactical,
+                _ => CardType.BasicAttack
+            };
+        }
+
+        private static TargetRange ConvertDomainTargetRange(DomainTargetRange domainRange)
+        {
+            return domainRange switch
+            {
+                DomainTargetRange.SingleFrontline => TargetRange.SingleFrontline,
+                DomainTargetRange.PierceColumn => TargetRange.PierceColumn,
+                DomainTargetRange.BlastRow => TargetRange.BlastRow,
+                DomainTargetRange.AnyAlly => TargetRange.AnyAlly,
+                DomainTargetRange.AllAllies => TargetRange.AllAllies,
+                DomainTargetRange.Self => TargetRange.Self,
+                DomainTargetRange.AllEnemies => TargetRange.AllEnemies,
+                _ => TargetRange.SingleFrontline
+            };
         }
 
         private void RefreshMainActionCounts()
@@ -1525,6 +2302,7 @@ namespace Antigravity.UI
                 || (CardLibraryModal != null && CardLibraryModal.activeSelf)
                 || (LuckyWheelModal != null && LuckyWheelModal.activeSelf)
                 || (RewardedAdModal != null && RewardedAdModal.activeSelf)
+                || (cardDetailZoomModal != null && cardDetailZoomModal.activeSelf)
                 || (inventoryUI != null && inventoryUI.IsOpen)
                 || (storyOnlineHub != null && storyOnlineHub.HasOpenSubModal());
 
@@ -1536,6 +2314,7 @@ namespace Antigravity.UI
             EnsureFeatureModalReferences();
             storyOnlineHub?.CloseSubModals();
             if (inventoryUI != null && inventoryUI.IsOpen) inventoryUI.CloseInventory();
+            if (cardDetailZoomModal != null) cardDetailZoomModal.SetActive(false);
             if (GuideModal != null) GuideModal.SetActive(false);
             if (AudioModal != null) AudioModal.SetActive(false);
             if (HeroesModal != null) HeroesModal.SetActive(false);
@@ -1601,6 +2380,10 @@ namespace Antigravity.UI
         {
             OpenSingleModal(CardLibraryModal);
             BuildCardCatalog();
+            EnsureCardLibrarySlotCapacity(cachedCatalog.Count);
+            EnsureCardLibraryThumbnails();
+            EnsureCardLibraryHeaderHint();
+            RefreshMainActionCounts();
             RefreshFilterTabLabels();
             ApplyCardFilter(FilterAll);
         }
@@ -1743,10 +2526,18 @@ namespace Antigravity.UI
 
                 bool hasCard = hero.Cards != null && i < hero.Cards.Count && hero.Cards[i] != null;
                 if (skillSlot.RootObject != null) skillSlot.RootObject.SetActive(hasCard);
-                if (!hasCard) continue;
+                if (!hasCard)
+                {
+                    heroSkillSlotEntries.Remove(skillSlot);
+                    continue;
+                }
 
                 CardData card = hero.Cards[i];
                 EnsureSingleHeroSkillThumbnail(skillSlot);
+                heroSkillSlotEntries[skillSlot] = CreateEntryFromCardData(
+                    ResolveHeroFilterKey(hero),
+                    GetShortHeroName(hero.CharacterName).ToUpperInvariant(),
+                    card);
                 Color accent = GetCardTypeAccentColor(card.CardType);
 
                 Sprite art = card.CardArtwork != null
@@ -1792,6 +2583,7 @@ namespace Antigravity.UI
             string curId = GetHeroKey(OwnedHeroes[selectedHeroIndex]);
             bool isShowcase = string.Equals(save.ShowcaseHeroId, curId, StringComparison.OrdinalIgnoreCase);
             setShowcaseModalBtn.interactable = !isShowcase;
+            AureliaGraphicsUpgrader.ApplyButtonTheme(setShowcaseModalBtn, isShowcase ? ButtonTone.Disabled : ButtonTone.Secondary);
             setShowcaseModalBtnLabel.text = isShowcase ? "ĐANG Ở SẢNH [OK]" : "ĐẶT TƯỚNG SẢNH";
         }
 
@@ -1831,7 +2623,7 @@ namespace Antigravity.UI
                 if (tab.BackgroundImage != null) tab.BackgroundImage.color = isActive ? ColorTabActive : ColorTabInactive;
                 if (tab.LabelText != null)
                 {
-                    tab.LabelText.color = isActive ? new Color(0.08f, 0.06f, 0.02f) : new Color(0.86f, 0.91f, 0.98f);
+                    tab.LabelText.color = isActive ? AureliaGraphicsUpgrader.ColorTextOnPrimary : AureliaGraphicsUpgrader.ColorTextOnSecondary;
                 }
             }
 
@@ -1851,9 +2643,13 @@ namespace Antigravity.UI
 
             for (int i = slotCursor; i < CardLibraryItems.Count; i++)
             {
-                if (CardLibraryItems[i] != null && CardLibraryItems[i].RootObject != null)
+                if (CardLibraryItems[i] != null)
                 {
-                    CardLibraryItems[i].RootObject.SetActive(false);
+                    librarySlotEntries.Remove(CardLibraryItems[i]);
+                    if (CardLibraryItems[i].RootObject != null)
+                    {
+                        CardLibraryItems[i].RootObject.SetActive(false);
+                    }
                 }
             }
 
@@ -1864,18 +2660,18 @@ namespace Antigravity.UI
             }
         }
 
-        private static void BindCardLibraryItem(CardLibraryItemSlot item, CardCatalogEntry entry)
+        private void BindCardLibraryItem(CardLibraryItemSlot item, CardCatalogEntry entry)
         {
-            if (item == null || entry == null || entry.Card == null) return;
+            if (item == null || entry == null) return;
 
             if (item.RootObject != null) item.RootObject.SetActive(true);
             EnsureSingleCardLibraryThumbnail(item);
-            CardData card = entry.Card;
-            Color accent = GetCardTypeAccentColor(card.CardType);
+            librarySlotEntries[item] = entry;
+            Color accent = GetCardTypeAccentColor(entry.CardType);
 
-            Sprite art = card.CardArtwork != null
-                ? card.CardArtwork
-                : AssetLookupBridge.ResolveCardArtwork(card.CardID);
+            Sprite art = entry.Artwork != null
+                ? entry.Artwork
+                : AssetLookupBridge.ResolveCardArtwork(entry.CardId);
             if (item.ArtworkThumbFrame != null)
             {
                 item.ArtworkThumbFrame.SetActive(art != null);
@@ -1890,18 +2686,18 @@ namespace Antigravity.UI
             if (item.TypeAccentBar != null) item.TypeAccentBar.color = accent;
             if (item.OwnerAndTypeText != null)
             {
-                item.OwnerAndTypeText.text = $"{entry.OwnerDisplayName} • {GetCardTypeLabel(card.CardType).ToUpperInvariant()}";
-                item.OwnerAndTypeText.color = accent;
+                item.OwnerAndTypeText.text = $"{entry.OwnerDisplayName} • {GetCardTypeLabel(entry.CardType).ToUpperInvariant()}";
+                item.OwnerAndTypeText.color = Color.Lerp(accent, Color.white, 0.14f);
             }
             if (item.CostCooldownText != null)
             {
-                item.CostCooldownText.text = card.Cooldown > 0
-                    ? $"Cost {card.CardCost} AP | CD {card.Cooldown}L"
-                    : $"Cost {card.CardCost} AP | 0 CD";
+                item.CostCooldownText.text = entry.Cooldown > 0
+                    ? $"Cost {entry.Cost} AP | CD {entry.Cooldown}L"
+                    : $"Cost {entry.Cost} AP | 0 CD";
             }
-            if (item.CardTitleText != null) item.CardTitleText.text = card.CardName;
-            if (item.TargetRangeText != null) item.TargetRangeText.text = $"Tầm: {GetTargetRangeLabel(card.TargetRange)}";
-            if (item.DescriptionText != null) item.DescriptionText.text = card.Description;
+            if (item.CardTitleText != null) item.CardTitleText.text = entry.CardName;
+            if (item.TargetRangeText != null) item.TargetRangeText.text = $"Tầm: {GetTargetRangeLabel(entry.TargetRange)}";
+            if (item.DescriptionText != null) item.DescriptionText.text = entry.Description;
         }
 
         private int CountCardsForFilter(string filterKey)

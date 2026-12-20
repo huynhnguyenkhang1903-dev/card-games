@@ -29,7 +29,6 @@ namespace Antigravity.UI
 
         private GameObject towerModal;
         private Text towerRecordText;
-        private Text towerButtonLabel;
 
         private GameObject puzzleModal;
         private RectTransform puzzleListRoot;
@@ -180,11 +179,11 @@ namespace Antigravity.UI
             if (playModeHubModal != null) return;
             playModeHubModal = CreateModalShell("PlayModeHubModal", "CHỌN CHẾ ĐỘ CHƠI", out RectTransform body, () => playModeHubModal.SetActive(false));
 
-            Text subtitle = CreateText("PlayModeSubtitle", body, 17, new Color(0.82f, 0.90f, 1.0f), new Vector2(0.03f, 0.89f), new Vector2(0.97f, 0.97f));
+            Text subtitle = CreateText("PlayModeSubtitle", body, 17, AureliaGraphicsUpgrader.ColorTextSecondary, new Vector2(0.03f, 0.89f), new Vector2(0.97f, 0.97f));
             subtitle.alignment = TextAnchor.MiddleCenter;
             subtitle.text = "Chọn một chế độ để bắt đầu:";
 
-            // Hàng 1: LUYỆN TẬP | PHÓ BẢN | LEO THÁP
+            // Hàng 1: LUYỆN TẬP | PHÓ BẢN | LEO THÁP (dùng chung nền Surface Tầng 3 #1B2434 + dải accent mảnh bên trái)
             CreateModeHubCard(
                 body,
                 "PracticeModeCard",
@@ -192,9 +191,9 @@ namespace Antigravity.UI
                 "Đấu thử đội hình",
                 "Sắp xếp đội hình tự do và thử nghiệm combo kỹ năng trong trận đấu chuẩn.",
                 "VÀO LUYỆN TẬP",
-                new Color(0.10f, 0.22f, 0.26f, 0.96f),
-                new Color(0.45f, 0.92f, 0.84f),
-                DarkFantasyFrameStyle.ArcaneBlueButton,
+                new Color(0.286f, 0.620f, 0.557f, 1f),
+                AureliaGraphicsUpgrader.ColorTextPrimary,
+                ButtonTone.Secondary,
                 new Vector2(0.03f, 0.48f),
                 new Vector2(0.33f, 0.86f),
                 () =>
@@ -212,9 +211,9 @@ namespace Antigravity.UI
                 "Cốt truyện 3 Chương",
                 "Theo chân Đội Sunsworn chinh phục các ải cốt truyện và mở khóa liên minh.",
                 "CHỌN PHÓ BẢN",
-                new Color(0.09f, 0.16f, 0.28f, 0.96f),
-                new Color(0.55f, 0.82f, 1.0f),
-                DarkFantasyFrameStyle.ArcaneBlueButton,
+                AureliaGraphicsUpgrader.ColorTextAccentBlue,
+                AureliaGraphicsUpgrader.ColorTextPrimary,
+                ButtonTone.Positive,
                 new Vector2(0.35f, 0.48f),
                 new Vector2(0.65f, 0.86f),
                 OpenCampaignModal,
@@ -229,9 +228,9 @@ namespace Antigravity.UI
                 "5 Tầng • 12 Di Vật",
                 "Vượt 5 tầng liên tiếp, chọn Di Vật phá luật sau mỗi tầng để chinh phục Đỉnh Tháp.",
                 "VÀO LEO THÁP",
-                new Color(0.24f, 0.10f, 0.14f, 0.96f),
-                new Color(1.0f, 0.62f, 0.52f),
-                DarkFantasyFrameStyle.CrimsonButton,
+                new Color(0.761f, 0.357f, 0.392f, 1f),
+                AureliaGraphicsUpgrader.ColorTextPrimary,
+                ButtonTone.Danger,
                 new Vector2(0.67f, 0.48f),
                 new Vector2(0.97f, 0.86f),
                 OpenTowerModal,
@@ -245,9 +244,9 @@ namespace Antigravity.UI
                 "Giải đố 1 Lượt",
                 "Thế cờ tất định không RNG — tính toán chuẩn vị trí và AP để kết liễu trong 1 lượt.",
                 "CHƠI CỜ THẾ",
-                new Color(0.22f, 0.17f, 0.08f, 0.96f),
-                new Color(1.0f, 0.84f, 0.36f),
-                DarkFantasyFrameStyle.GoldActionButton,
+                AureliaGraphicsUpgrader.ColorTextAccentGold,
+                AureliaGraphicsUpgrader.ColorTextPrimary,
+                ButtonTone.Primary,
                 new Vector2(0.16f, 0.05f),
                 new Vector2(0.48f, 0.43f),
                 OpenPuzzleModal,
@@ -260,9 +259,9 @@ namespace Antigravity.UI
                 "Đấu thường • Light & Shadow",
                 "Đấu 1v1 thời gian thực qua Photon Cloud — chọn Đấu thường hoặc tung đồng xu Light & Shadow.",
                 "VÀO ĐẤU PvP",
-                new Color(0.08f, 0.21f, 0.16f, 0.96f),
-                new Color(0.46f, 0.95f, 0.66f),
-                DarkFantasyFrameStyle.EmeraldButton,
+                new Color(0.286f, 0.620f, 0.557f, 1f),
+                AureliaGraphicsUpgrader.ColorTextPrimary,
+                ButtonTone.Positive,
                 new Vector2(0.52f, 0.05f),
                 new Vector2(0.84f, 0.43f),
                 OpenOnlineModal,
@@ -276,9 +275,9 @@ namespace Antigravity.UI
             string tag,
             string description,
             string buttonLabel,
-            Color cardTint,
+            Color accentColor,
             Color titleColor,
-            DarkFantasyFrameStyle buttonStyle,
+            ButtonTone buttonTone,
             Vector2 aMin,
             Vector2 aMax,
             Action onClick,
@@ -291,8 +290,19 @@ namespace Antigravity.UI
             rt.anchorMax = aMax;
             rt.offsetMin = Vector2.zero;
             rt.offsetMax = Vector2.zero;
-            AureliaGraphicsUpgrader.ApplyBeveledFrame(card.GetComponent<Image>(), DarkFantasyFrameStyle.ObsidianPanel, true);
-            card.GetComponent<Image>().color = cardTint;
+            AureliaGraphicsUpgrader.ApplyBeveledFrame(card.GetComponent<Image>(), DarkFantasyFrameStyle.SurfaceCardPanel, false);
+
+            // Dải accent mảnh bên trái phân biệt nhẹ chế độ mà không gây loạn màu nền
+            GameObject accentStrip = new GameObject("AccentStrip", typeof(RectTransform), typeof(Image));
+            accentStrip.transform.SetParent(card.transform, false);
+            RectTransform art = accentStrip.GetComponent<RectTransform>();
+            art.anchorMin = new Vector2(0.01f, 0.06f);
+            art.anchorMax = new Vector2(0.030f, 0.94f);
+            art.offsetMin = Vector2.zero;
+            art.offsetMax = Vector2.zero;
+            Image accImg = accentStrip.GetComponent<Image>();
+            accImg.color = accentColor;
+            accImg.raycastTarget = false;
 
             Text titleTxt = CreateText("Title", card.transform, 21, titleColor, new Vector2(0.06f, 0.72f), new Vector2(0.94f, 0.94f));
             titleTxt.alignment = TextAnchor.MiddleCenter;
@@ -303,23 +313,19 @@ namespace Antigravity.UI
             titleTxt.text = title;
             titleTextOut = titleTxt;
 
-            Text tagTxt = CreateText("Tag", card.transform, 14, new Color(1.0f, 0.88f, 0.42f), new Vector2(0.06f, 0.58f), new Vector2(0.94f, 0.72f));
+            Text tagTxt = CreateText("Tag", card.transform, 15, AureliaGraphicsUpgrader.ColorTextAccentGold, new Vector2(0.06f, 0.58f), new Vector2(0.94f, 0.72f));
             tagTxt.alignment = TextAnchor.MiddleCenter;
-            tagTxt.fontStyle = FontStyle.Bold;
-            tagTxt.resizeTextForBestFit = true;
-            tagTxt.resizeTextMinSize = 10;
-            tagTxt.resizeTextMaxSize = 14;
+            AureliaGraphicsUpgrader.ApplyTypographyRange(tagTxt, 13, 15, FontStyle.Bold, false);
             tagTxt.text = tag;
 
-            Text descTxt = CreateText("Desc", card.transform, 14, new Color(0.88f, 0.92f, 0.98f), new Vector2(0.07f, 0.28f), new Vector2(0.93f, 0.56f));
+            Text descTxt = CreateText("Desc", card.transform, 15, AureliaGraphicsUpgrader.ColorTextSecondary, new Vector2(0.07f, 0.28f), new Vector2(0.93f, 0.56f));
             descTxt.alignment = TextAnchor.UpperCenter;
-            descTxt.resizeTextForBestFit = true;
-            descTxt.resizeTextMinSize = 10;
-            descTxt.resizeTextMaxSize = 14;
+            AureliaGraphicsUpgrader.ApplyTypographyRange(descTxt, 13, 15, FontStyle.Normal, false);
             descTxt.text = description;
 
-            Button btn = CreateBtn("BtnOpen", card.transform, buttonLabel, cardTint,
-                new Vector2(0.10f, 0.06f), new Vector2(0.90f, 0.24f), buttonStyle);
+            Button btn = CreateBtn("BtnOpen", card.transform, buttonLabel, Color.clear,
+                new Vector2(0.10f, 0.06f), new Vector2(0.90f, 0.24f), AureliaGraphicsUpgrader.ResolveButtonFrameStyle(buttonTone));
+            AureliaGraphicsUpgrader.ApplyButtonTheme(btn, buttonTone, buttonTone == ButtonTone.Primary);
             btn.onClick.AddListener(() => onClick?.Invoke());
         }
 
@@ -374,16 +380,12 @@ namespace Antigravity.UI
                 string lavaNote = (f.InitialEnemyLavaCells != null && f.InitialEnemyLavaCells.Count > 0) ? " | Sẵn Ô Dung Nham" : string.Empty;
                 Text rowTxt = CreateText("Txt", row.transform, 16, f.IsBossFloor ? new Color(1.0f, 0.86f, 0.45f) : Color.white, new Vector2(0.02f, 0.04f), new Vector2(0.98f, 0.96f));
                 rowTxt.text = $"{bossTag}Tầng {f.FloorNumber}: {f.Title} (+{f.RewardGold} Vàng, +{f.RewardDiamonds} KC{lavaNote})\n{f.Subtitle}";
-                rowTxt.resizeTextForBestFit = true;
-                rowTxt.resizeTextMinSize = 11;
-                rowTxt.resizeTextMaxSize = 16;
+                AureliaGraphicsUpgrader.ApplyTypographyRange(rowTxt, 13, 16, FontStyle.Normal, false);
             }
 
             Text ruleHint = CreateText("TowerRuleHint", body, 15, new Color(0.75f, 0.90f, 1.0f), new Vector2(0.03f, 0.14f), new Vector2(0.62f, 0.22f));
             ruleHint.text = "Mỗi tầng vượt qua được chọn 1 trong 3 Di Vật Phá Luật cộng dồn đến Tầng 5 (Đỉnh Tháp Nhật Thực)!";
-            ruleHint.resizeTextForBestFit = true;
-            ruleHint.resizeTextMinSize = 11;
-            ruleHint.resizeTextMaxSize = 15;
+            AureliaGraphicsUpgrader.ApplyTypographyRange(ruleHint, 13, 15, FontStyle.Normal, false);
 
             Button startBtn = CreateBtn("BtnStartTower", body, "BẮT ĐẦU LEO THÁP (TẦNG 1/5)", new Color(0.76f, 0.24f, 0.20f),
                 new Vector2(0.64f, 0.06f), new Vector2(0.97f, 0.21f), DarkFantasyFrameStyle.GoldActionButton);
@@ -399,9 +401,9 @@ namespace Antigravity.UI
             {
                 towerRecordText.text = $"Kỷ lục cao nhất: Tầng {best}/{TowerAndRelicCatalog.MaxFloors}  |  Số lần phá đảo Đỉnh Tháp: {clears}";
             }
-            if (towerButtonLabel != null)
+            if (hubTowerButtonLabel != null)
             {
-                towerButtonLabel.text = $"LEO THÁP ({best}/5)";
+                hubTowerButtonLabel.text = $"LEO THÁP ({best}/5)";
             }
         }
 
@@ -524,17 +526,38 @@ namespace Antigravity.UI
                 GameObject row = new GameObject($"Row_{st.StageId}", typeof(RectTransform), typeof(Image));
                 row.transform.SetParent(campaignListRoot, false);
                 Image rowImg = row.GetComponent<Image>();
-                AureliaGraphicsUpgrader.ApplyBeveledFrame(rowImg, DarkFantasyFrameStyle.ObsidianPanel, true);
-                rowImg.color = cleared
-                    ? new Color(0.55f, 0.95f, 0.72f, 0.95f)
-                    : (unlocked ? Color.white : new Color(0.55f, 0.58f, 0.65f, 0.75f));
+                // Surface Tầng 3 dịu mắt (không dùng NeutralTintableFrame trắng gây chói mất chữ)
+                Color rowBg;
+                Color rowBorder;
+                Color rowTxtCol;
+                if (cleared)
+                {
+                    rowBg = new Color(0.090f, 0.180f, 0.165f, 0.96f);       // #172E2A
+                    rowBorder = new Color(0.239f, 0.478f, 0.431f, 0.90f);   // #3D7A6E
+                    rowTxtCol = new Color(0.902f, 0.961f, 0.941f, 1.00f);   // #E6F5F0
+                }
+                else if (unlocked)
+                {
+                    rowBg = new Color(0.118f, 0.169f, 0.243f, 0.96f);       // #1E2B3E
+                    rowBorder = new Color(0.306f, 0.424f, 0.569f, 0.90f);   // #4E6C91
+                    rowTxtCol = AureliaGraphicsUpgrader.ColorTextPrimary;   // #EDF2F7
+                }
+                else
+                {
+                    rowBg = new Color(0.086f, 0.106f, 0.141f, 0.94f);       // #161B24
+                    rowBorder = new Color(0.176f, 0.212f, 0.278f, 0.88f);   // #2D3647
+                    rowTxtCol = new Color(0.522f, 0.573f, 0.651f, 1.00f);   // #8592A6
+                }
+                rowImg.color = rowBg;
+                AureliaGraphicsUpgrader.EnsureSubtleOutline(row, rowBorder, 1.4f);
 
                 string tag = cleared ? "[ĐÃ QUA]" : (unlocked ? "[MỞ]" : "[KHÓA]");
-                Text label = CreateText("Txt", row.transform, 15, unlocked ? Color.white : new Color(0.55f, 0.6f, 0.68f), new Vector2(0.02f, 0.04f), new Vector2(0.76f, 0.96f));
+                Text label = CreateText("Txt", row.transform, 15, rowTxtCol, new Vector2(0.02f, 0.04f), new Vector2(0.76f, 0.96f));
                 label.text = $"{tag} {st.StageTitle}  (+{st.RewardGold}V, +{st.RewardDiamonds}KC)\n{st.EnvironmentDescription}";
 
-                Button goBtn = CreateBtn("PlayStage", row.transform, unlocked ? "VÀO PHÓ BẢN" : "CHƯA MỞ", unlocked ? new Color(0.20f, 0.52f, 0.85f) : new Color(0.25f, 0.25f, 0.28f),
-                    new Vector2(0.78f, 0.12f), new Vector2(0.98f, 0.88f), unlocked ? DarkFantasyFrameStyle.ArcaneBlueButton : DarkFantasyFrameStyle.ObsidianPanel);
+                Button goBtn = CreateBtn("PlayStage", row.transform, unlocked ? "VÀO PHÓ BẢN" : "CHƯA MỞ", Color.clear,
+                    new Vector2(0.78f, 0.12f), new Vector2(0.98f, 0.88f),
+                    unlocked ? DarkFantasyFrameStyle.EmeraldButton : DarkFantasyFrameStyle.DisabledButton);
                 goBtn.interactable = unlocked;
                 StageDefinitionDto captured = st;
                 goBtn.onClick.AddListener(() => LaunchCampaignStage(captured));
@@ -617,7 +640,7 @@ namespace Antigravity.UI
             subtitle.alignment = TextAnchor.MiddleCenter;
             subtitle.text = "Chọn kiểu trận đấu 1v1 trực tuyến qua Photon Cloud:";
 
-            // Thẻ 1: Đấu thường
+            // Thẻ 1: Đấu thường (Surface Tầng 3 dịu mắt #1B2434)
             GameObject stdCard = new GameObject("StandardPvpCard", typeof(RectTransform), typeof(Image));
             stdCard.transform.SetParent(body, false);
             RectTransform stdRt = stdCard.GetComponent<RectTransform>();
@@ -625,34 +648,31 @@ namespace Antigravity.UI
             stdRt.anchorMax = new Vector2(0.48f, 0.83f);
             stdRt.offsetMin = Vector2.zero;
             stdRt.offsetMax = Vector2.zero;
-            AureliaGraphicsUpgrader.ApplyBeveledFrame(stdCard.GetComponent<Image>(), DarkFantasyFrameStyle.ObsidianPanel, true);
-            stdCard.GetComponent<Image>().color = new Color(0.08f, 0.17f, 0.24f, 0.96f);
+            AureliaGraphicsUpgrader.ApplyBeveledFrame(stdCard.GetComponent<Image>(), DarkFantasyFrameStyle.SurfaceCardPanel, false);
 
-            Text stdTitle = CreateText("StdTitle", stdCard.transform, 24, new Color(0.48f, 0.92f, 0.68f), new Vector2(0.06f, 0.72f), new Vector2(0.94f, 0.92f));
+            Text stdTitle = CreateText("StdTitle", stdCard.transform, 24, AureliaGraphicsUpgrader.ColorTextPrimary, new Vector2(0.06f, 0.72f), new Vector2(0.94f, 0.92f));
             stdTitle.alignment = TextAnchor.MiddleCenter;
             stdTitle.fontStyle = FontStyle.Bold;
             stdTitle.text = "ĐẤU THƯỜNG";
 
-            Text stdTag = CreateText("StdTag", stdCard.transform, 15, new Color(1.0f, 0.86f, 0.36f), new Vector2(0.06f, 0.60f), new Vector2(0.94f, 0.72f));
+            Text stdTag = CreateText("StdTag", stdCard.transform, 15, AureliaGraphicsUpgrader.ColorTextAccentGold, new Vector2(0.06f, 0.60f), new Vector2(0.94f, 0.72f));
             stdTag.alignment = TextAnchor.MiddleCenter;
             stdTag.fontStyle = FontStyle.Bold;
             stdTag.text = "PvP 1v1 • Đội hình 4 tướng";
 
-            Text stdDesc = CreateText("StdDesc", stdCard.transform, 16, new Color(0.86f, 0.92f, 0.98f), new Vector2(0.08f, 0.26f), new Vector2(0.92f, 0.58f));
+            Text stdDesc = CreateText("StdDesc", stdCard.transform, 16, AureliaGraphicsUpgrader.ColorTextSecondary, new Vector2(0.08f, 0.26f), new Vector2(0.92f, 0.58f));
             stdDesc.alignment = TextAnchor.UpperCenter;
-            stdDesc.resizeTextForBestFit = true;
-            stdDesc.resizeTextMinSize = 12;
-            stdDesc.resizeTextMaxSize = 16;
+            AureliaGraphicsUpgrader.ApplyTypographyRange(stdDesc, 13, 16, FontStyle.Normal, false);
             stdDesc.text =
                 "Hai người chơi đưa đội hình 4 tướng của mình ra sân đối kháng trực tiếp.\n\n" +
                 "• Vào thẳng trận đấu (không tung đồng xu)\n" +
                 "• Đầy đủ Đột kích, Va chạm & Địa hình";
 
-            Button stdBtn = CreateBtn("BtnSelectStandardPvp", stdCard.transform, "CHỌN ĐẤU THƯỜNG", new Color(0.16f, 0.56f, 0.36f),
+            Button stdBtn = CreateBtn("BtnSelectStandardPvp", stdCard.transform, "CHỌN ĐẤU THƯỜNG", Color.clear,
                 new Vector2(0.10f, 0.06f), new Vector2(0.90f, 0.22f), DarkFantasyFrameStyle.EmeraldButton);
             stdBtn.onClick.AddListener(() => OpenPvpLobbyModal(false));
 
-            // Thẻ 2: Light and Shadow
+            // Thẻ 2: Light and Shadow (Surface Tầng 3 dịu mắt #1B2434)
             GameObject lsCard = new GameObject("LightAndShadowCard", typeof(RectTransform), typeof(Image));
             lsCard.transform.SetParent(body, false);
             RectTransform lsRt = lsCard.GetComponent<RectTransform>();
@@ -660,24 +680,21 @@ namespace Antigravity.UI
             lsRt.anchorMax = new Vector2(0.96f, 0.83f);
             lsRt.offsetMin = Vector2.zero;
             lsRt.offsetMax = Vector2.zero;
-            AureliaGraphicsUpgrader.ApplyBeveledFrame(lsCard.GetComponent<Image>(), DarkFantasyFrameStyle.ObsidianPanel, true);
-            lsCard.GetComponent<Image>().color = new Color(0.17f, 0.11f, 0.25f, 0.96f);
+            AureliaGraphicsUpgrader.ApplyBeveledFrame(lsCard.GetComponent<Image>(), DarkFantasyFrameStyle.SurfaceCardPanel, false);
 
-            Text lsTitle = CreateText("LsTitle", lsCard.transform, 24, new Color(1.0f, 0.82f, 0.36f), new Vector2(0.06f, 0.72f), new Vector2(0.94f, 0.92f));
+            Text lsTitle = CreateText("LsTitle", lsCard.transform, 24, AureliaGraphicsUpgrader.ColorTextAccentGold, new Vector2(0.06f, 0.72f), new Vector2(0.94f, 0.92f));
             lsTitle.alignment = TextAnchor.MiddleCenter;
             lsTitle.fontStyle = FontStyle.Bold;
             lsTitle.text = "LIGHT & SHADOW";
 
-            Text lsTag = CreateText("LsTag", lsCard.transform, 15, new Color(0.84f, 0.64f, 1.0f), new Vector2(0.06f, 0.60f), new Vector2(0.94f, 0.72f));
+            Text lsTag = CreateText("LsTag", lsCard.transform, 15, AureliaGraphicsUpgrader.ColorTextAccentBlue, new Vector2(0.06f, 0.60f), new Vector2(0.94f, 0.72f));
             lsTag.alignment = TextAnchor.MiddleCenter;
             lsTag.fontStyle = FontStyle.Bold;
             lsTag.text = "Tung đồng xu • Ánh Sáng vs Bóng Tối";
 
-            Text lsDesc = CreateText("LsDesc", lsCard.transform, 16, new Color(0.90f, 0.88f, 0.98f), new Vector2(0.08f, 0.26f), new Vector2(0.92f, 0.58f));
+            Text lsDesc = CreateText("LsDesc", lsCard.transform, 16, AureliaGraphicsUpgrader.ColorTextSecondary, new Vector2(0.08f, 0.26f), new Vector2(0.92f, 0.58f));
             lsDesc.alignment = TextAnchor.UpperCenter;
-            lsDesc.resizeTextForBestFit = true;
-            lsDesc.resizeTextMinSize = 12;
-            lsDesc.resizeTextMaxSize = 16;
+            AureliaGraphicsUpgrader.ApplyTypographyRange(lsDesc, 13, 16, FontStyle.Normal, false);
             lsDesc.text =
                 "Hệ thống tung đồng xu ngẫu nhiên trước trận để quyết định phe của bạn:\n\n" +
                 "• Phe Ánh Sáng: Dùng đội hình nhân vật\n" +
@@ -733,10 +750,7 @@ namespace Antigravity.UI
             statusBox.GetComponent<Image>().color = new Color(0.08f, 0.14f, 0.22f, 0.95f);
 
             photonStatusText = CreateText("PhotonStatusText", statusBox.transform, 15, new Color(0.42f, 0.95f, 0.65f), new Vector2(0.03f, 0.06f), new Vector2(0.97f, 0.94f));
-            photonStatusText.fontStyle = FontStyle.Bold;
-            photonStatusText.resizeTextForBestFit = true;
-            photonStatusText.resizeTextMinSize = 11;
-            photonStatusText.resizeTextMaxSize = 15;
+            AureliaGraphicsUpgrader.ApplyTypographyRange(photonStatusText, 13, 15, FontStyle.Bold, false);
             photonStatusText.text = "Trạng thái: Chưa kết nối";
 
             // Hàng 2: Khung Thành Tích Cá Nhân + Đội hình 4 tướng PvP
@@ -751,15 +765,10 @@ namespace Antigravity.UI
             recordBox.GetComponent<Image>().color = new Color(0.09f, 0.13f, 0.21f, 0.96f);
 
             personalRecordText = CreateText("PersonalRecordText", recordBox.transform, 17, new Color(1.0f, 0.88f, 0.36f), new Vector2(0.02f, 0.50f), new Vector2(0.98f, 0.94f));
-            personalRecordText.fontStyle = FontStyle.Bold;
-            personalRecordText.resizeTextForBestFit = true;
-            personalRecordText.resizeTextMinSize = 12;
-            personalRecordText.resizeTextMaxSize = 17;
+            AureliaGraphicsUpgrader.ApplyTypographyRange(personalRecordText, 14, 17, FontStyle.Bold, false);
 
             squadPreviewText = CreateText("SquadPreviewText", recordBox.transform, 15, new Color(0.82f, 0.92f, 1.0f), new Vector2(0.02f, 0.06f), new Vector2(0.98f, 0.48f));
-            squadPreviewText.resizeTextForBestFit = true;
-            squadPreviewText.resizeTextMinSize = 11;
-            squadPreviewText.resizeTextMaxSize = 15;
+            AureliaGraphicsUpgrader.ApplyTypographyRange(squadPreviewText, 13, 15, FontStyle.Normal, false);
 
             // Hàng 3: 3 hành động chính (TẠO PHÒNG PVP | Mã phòng + VÀO PHÒNG | TÌM TRẬN NHANH)
             createRoomButton = CreateBtn("BtnCreateRoom", body, "TẠO PHÒNG PVP", new Color(0.16f, 0.56f, 0.36f),
@@ -778,9 +787,7 @@ namespace Antigravity.UI
 
             // Hàng 4: Thanh trạng thái chờ phòng & nút RỜI PHÒNG / HỦY CHỜ
             waitingRoomHintText = CreateText("WaitingRoomHint", body, 16, new Color(1.0f, 0.92f, 0.55f), new Vector2(0.02f, 0.37f), new Vector2(0.68f, 0.47f));
-            waitingRoomHintText.resizeTextForBestFit = true;
-            waitingRoomHintText.resizeTextMinSize = 11;
-            waitingRoomHintText.resizeTextMaxSize = 16;
+            AureliaGraphicsUpgrader.ApplyTypographyRange(waitingRoomHintText, 13, 16, FontStyle.Normal, false);
             waitingRoomHintText.text = "Sẵn sàng ghép trận 1v1 trực tiếp trên máy chủ Photon Cloud (Asia).";
 
             leaveRoomButton = CreateBtn("BtnLeaveRoom", body, "RỜI PHÒNG / HỦY CHỜ", new Color(0.68f, 0.22f, 0.24f),
@@ -800,9 +807,7 @@ namespace Antigravity.UI
 
             onlineOutputText = CreateText("OutputTxt", outBox.transform, 15, Color.white, new Vector2(0.02f, 0.05f), new Vector2(0.98f, 0.95f));
             onlineOutputText.alignment = TextAnchor.UpperLeft;
-            onlineOutputText.resizeTextForBestFit = true;
-            onlineOutputText.resizeTextMinSize = 11;
-            onlineOutputText.resizeTextMaxSize = 15;
+            AureliaGraphicsUpgrader.ApplyTypographyRange(onlineOutputText, 13, 15, FontStyle.Normal, false);
             onlineOutputText.text = BuildOnlineDefaultInstructions();
         }
 
@@ -1067,7 +1072,7 @@ namespace Antigravity.UI
             RectTransform srt = shell.GetComponent<RectTransform>();
             srt.anchorMin = Vector2.zero; srt.anchorMax = Vector2.one; srt.offsetMin = Vector2.zero; srt.offsetMax = Vector2.zero;
             Image dim = shell.GetComponent<Image>();
-            dim.color = new Color(0.02f, 0.03f, 0.06f, 0.88f);
+            dim.color = AureliaGraphicsUpgrader.ColorBackdropModal;
             dim.raycastTarget = true;
 
             GameObject win = new GameObject("Window", typeof(RectTransform), typeof(Image));
@@ -1077,7 +1082,7 @@ namespace Antigravity.UI
             wrt.offsetMin = Vector2.zero; wrt.offsetMax = Vector2.zero;
             AureliaGraphicsUpgrader.ApplyBeveledFrame(win.GetComponent<Image>(), DarkFantasyFrameStyle.ObsidianPanel);
 
-            Text titleTxt = CreateText("Title", win.transform, 24, new Color(1f, 0.84f, 0.28f), new Vector2(0.03f, 0.89f), new Vector2(0.84f, 0.98f));
+            Text titleTxt = CreateText("Title", win.transform, 24, AureliaGraphicsUpgrader.ColorTextAccentGold, new Vector2(0.03f, 0.89f), new Vector2(0.84f, 0.98f));
             titleTxt.text = title;
 
             Button closeBtn = CreateBtn("Close", win.transform, "ĐÓNG X", new Color(0.65f, 0.22f, 0.24f), new Vector2(0.86f, 0.89f), new Vector2(0.98f, 0.97f), DarkFantasyFrameStyle.CrimsonButton);
@@ -1115,17 +1120,28 @@ namespace Antigravity.UI
                 RectTransform rt = go.GetComponent<RectTransform>();
                 rt.anchorMin = aMin; rt.anchorMax = aMax; rt.offsetMin = Vector2.zero; rt.offsetMax = Vector2.zero;
             }
-            Image img = go.GetComponent<Image>();
-            AureliaGraphicsUpgrader.ApplyBeveledFrame(img, frameStyle);
-            if (frameStyle == DarkFantasyFrameStyle.ObsidianPanel) img.color = bg;
-            Text t = CreateText("Lbl", go.transform, 16, Color.white, new Vector2(0.03f, 0.04f), new Vector2(0.97f, 0.96f));
+            Text t = CreateText("Lbl", go.transform, 16, AureliaGraphicsUpgrader.ColorTextPrimary, new Vector2(0.03f, 0.04f), new Vector2(0.97f, 0.96f));
             t.alignment = TextAnchor.MiddleCenter;
-            t.fontStyle = FontStyle.Bold;
-            t.resizeTextForBestFit = true;
-            t.resizeTextMinSize = 11;
-            t.resizeTextMaxSize = 16;
+            AureliaGraphicsUpgrader.ApplyTypographyRange(t, 13, 16, FontStyle.Bold, false);
             t.text = label;
-            return go.GetComponent<Button>();
+
+            Button btn = go.GetComponent<Button>();
+            ButtonTone tone = MapFrameStyleToButtonTone(frameStyle);
+            AureliaGraphicsUpgrader.ApplyButtonTheme(btn, tone, tone == ButtonTone.Primary);
+            return btn;
+        }
+
+        private static ButtonTone MapFrameStyleToButtonTone(DarkFantasyFrameStyle style)
+        {
+            return style switch
+            {
+                DarkFantasyFrameStyle.GoldActionButton => ButtonTone.Primary,
+                DarkFantasyFrameStyle.EmeraldButton => ButtonTone.Positive,
+                DarkFantasyFrameStyle.CrimsonButton => ButtonTone.Danger,
+                DarkFantasyFrameStyle.DisabledButton => ButtonTone.Disabled,
+                DarkFantasyFrameStyle.ObsidianPanel => ButtonTone.Disabled,
+                _ => ButtonTone.Secondary
+            };
         }
 
         private Button CreateBtn(string name, Transform parent, string label, Color bg, DarkFantasyFrameStyle frameStyle)

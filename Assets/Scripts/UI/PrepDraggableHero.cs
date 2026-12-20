@@ -169,7 +169,7 @@ namespace Antigravity.UI
                     return loaded[i];
                 }
             }
-            return Font.CreateDynamicFontFromOSFont("Arial", 16);
+            return Font.CreateDynamicFontFromOSFont("Liberation Sans", 16);
         }
     }
 }

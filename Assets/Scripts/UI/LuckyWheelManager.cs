@@ -217,9 +217,35 @@ namespace Antigravity.UI
             }
 
             if (ResultPopupRoot != null) ResultPopupRoot.SetActive(false);
+            ApplyWheelMutedTheme();
             EnsureWatchAdSpinButton();
             RefreshBalanceFromCallbacks();
             UpdateSpinButtonState();
+        }
+
+        private void ApplyWheelMutedTheme()
+        {
+            if (WheelModalRoot != null)
+            {
+                Image dim = WheelModalRoot.GetComponent<Image>();
+                if (dim != null) dim.color = AureliaGraphicsUpgrader.ColorBackdropModal;
+                Transform dialog = WheelModalRoot.transform.Find("WheelDialog");
+                if (dialog != null)
+                {
+                    AureliaGraphicsUpgrader.ApplyBeveledFrame(dialog.GetComponent<Image>(), DarkFantasyFrameStyle.ObsidianPanel);
+                }
+            }
+            if (ResultPopupRoot != null)
+            {
+                AureliaGraphicsUpgrader.ApplyBeveledFrame(ResultPopupRoot.GetComponent<Image>(), DarkFantasyFrameStyle.ObsidianPanel);
+            }
+            AureliaGraphicsUpgrader.ApplyButtonTheme(SpinButton, ButtonTone.Primary, true);
+            AureliaGraphicsUpgrader.ApplyButtonTheme(CloseButton, ButtonTone.Danger);
+            AureliaGraphicsUpgrader.ApplyButtonTheme(ResultClaimButton, ButtonTone.Positive);
+            if (GoldBalanceText != null) GoldBalanceText.color = AureliaGraphicsUpgrader.ColorTextAccentGold;
+            if (GemBalanceText != null) GemBalanceText.color = AureliaGraphicsUpgrader.ColorTextAccentBlue;
+            if (ResultTitleText != null) ResultTitleText.color = AureliaGraphicsUpgrader.ColorTextAccentGold;
+            if (ResultDescText != null) ResultDescText.color = AureliaGraphicsUpgrader.ColorTextPrimary;
         }
 
         public void OpenWheel()
@@ -234,6 +260,7 @@ namespace Antigravity.UI
             modalRoot.SetActive(true);
             modalRoot.transform.SetAsLastSibling();
             if (ResultPopupRoot != null) ResultPopupRoot.SetActive(false);
+            ApplyWheelMutedTheme();
             EnsureWatchAdSpinButton();
             RefreshBalanceFromCallbacks();
             UpdateSpinButtonState();
@@ -413,9 +440,7 @@ namespace Antigravity.UI
             }
             if (SpinButtonText != null)
             {
-                SpinButtonText.resizeTextForBestFit = true;
-                SpinButtonText.resizeTextMinSize = 12;
-                SpinButtonText.resizeTextMaxSize = 18;
+                AureliaGraphicsUpgrader.ApplyTypographyRange(SpinButtonText, 14, 18, FontStyle.Bold, false);
                 SpinButtonText.text = FreeSpinsAvailable > 0 ? "QUAY MIỄN PHÍ" : $"QUAY ({SpinCostGold} VÀNG)";
             }
             if (SpinButton != null)
@@ -462,7 +487,6 @@ namespace Antigravity.UI
                 watchAdSpinButtonRt.offsetMax = Vector2.zero;
 
                 watchAdSpinButtonBg = go.GetComponent<Image>();
-                AureliaGraphicsUpgrader.ApplyBeveledFrame(watchAdSpinButtonBg, DarkFantasyFrameStyle.EmeraldButton, false);
 
                 GameObject lblGo = new GameObject("Label", typeof(RectTransform), typeof(Text));
                 lblGo.transform.SetParent(go.transform, false);
@@ -474,17 +498,14 @@ namespace Antigravity.UI
 
                 watchAdSpinButtonText = lblGo.GetComponent<Text>();
                 watchAdSpinButtonText.font = ResolveWheelFont();
-                watchAdSpinButtonText.fontSize = 15;
-                watchAdSpinButtonText.resizeTextForBestFit = true;
-                watchAdSpinButtonText.resizeTextMinSize = 11;
-                watchAdSpinButtonText.resizeTextMaxSize = 16;
-                watchAdSpinButtonText.fontStyle = FontStyle.Bold;
-                watchAdSpinButtonText.color = Color.white;
+                watchAdSpinButtonText.color = AureliaGraphicsUpgrader.ColorTextOnPositive;
+                AureliaGraphicsUpgrader.ApplyTypographyRange(watchAdSpinButtonText, 13, 16, FontStyle.Bold, false);
                 watchAdSpinButtonText.alignment = TextAnchor.MiddleCenter;
                 watchAdSpinButtonText.raycastTarget = false;
                 watchAdSpinButtonText.text = "XEM QC +1 LƯỢT QUAY";
 
                 watchAdSpinButton = go.GetComponent<Button>();
+                AureliaGraphicsUpgrader.ApplyButtonTheme(watchAdSpinButton, ButtonTone.Positive);
             }
 
             if (watchAdSpinButton != null)
@@ -542,31 +563,30 @@ namespace Antigravity.UI
                 lastAdSpinHighlight = highlightFreeOption;
 
                 watchAdSpinButton.interactable = canWatch;
+                AureliaGraphicsUpgrader.ApplyButtonTheme(watchAdSpinButton, canWatch ? ButtonTone.Positive : ButtonTone.Disabled);
 
                 if (watchAdSpinButtonText != null)
                 {
                     if (cdSec > 0)
                     {
                         watchAdSpinButtonText.text = $"QC QUAY SAU {cdSec}s";
-                        watchAdSpinButtonText.color = new Color(0.80f, 0.84f, 0.90f);
+                        watchAdSpinButtonText.color = AureliaGraphicsUpgrader.ColorTextDisabled;
                     }
                     else if (highlightFreeOption)
                     {
                         watchAdSpinButtonText.text = "[MIỄN PHÍ] XEM QC +1 LƯỢT";
-                        watchAdSpinButtonText.color = new Color(1f, 0.95f, 0.58f);
+                        watchAdSpinButtonText.color = AureliaGraphicsUpgrader.ColorTextOnPositive;
                     }
                     else
                     {
                         watchAdSpinButtonText.text = "XEM QC +1 LƯỢT QUAY";
-                        watchAdSpinButtonText.color = Color.white;
+                        watchAdSpinButtonText.color = AureliaGraphicsUpgrader.ColorTextOnPositive;
                     }
                 }
 
                 if (watchAdSpinButtonBg != null)
                 {
-                    watchAdSpinButtonBg.color = highlightFreeOption
-                        ? new Color(1f, 0.96f, 0.72f, 1f)
-                        : Color.white;
+                    watchAdSpinButtonBg.color = Color.white;
                 }
             }
 
@@ -574,7 +594,7 @@ namespace Antigravity.UI
             {
                 if (highlightFreeOption)
                 {
-                    float pulse = 1.0f + 0.025f * Mathf.Sin(Time.unscaledTime * 5.2f);
+                    float pulse = 1.0f + 0.02f * Mathf.Sin(Time.unscaledTime * 4.5f);
                     watchAdSpinButtonRt.localScale = new Vector3(pulse, pulse, 1f);
                 }
                 else if (watchAdSpinButtonRt.localScale != Vector3.one)
@@ -616,7 +636,7 @@ namespace Antigravity.UI
                     return loaded[i];
                 }
             }
-            return Font.CreateDynamicFontFromOSFont("Arial", 16);
+            return Font.CreateDynamicFontFromOSFont("Liberation Sans", 16);
         }
     }
 }

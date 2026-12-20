@@ -738,7 +738,7 @@ namespace Aurelia.Tests
             int golemShieldBefore = pGolem.CurrentShield;
 
             // Golem Basic (Cost 2 AP: 6 -> 4): 25 normal dmg (35 - 10) + 110 WallCrusher true dmg (60 + 50) = 135 >= 120 -> kills E_WALL!
-            // ExecutionChain on kill: +1 AP (4 -> 5) & +25 Shield to all living Player units (+25 Golem passive => +50 total for Golem)
+            // ExecutionChain on kill: +1 AP (4 -> 5) & +25 Shield to all living Player units (+15 Golem passive => +40 total for Golem)
             CombatCommandResultDto res = engine.ExecuteCommand(new CombatCommandDto
             {
                 CommandType = CombatCommandType.PlayCard,
@@ -755,7 +755,7 @@ namespace Aurelia.Tests
             Assert.IsTrue(HasEvent(res.Events, CombatEventKind.RelicTriggered, "Huy Hiệu Truy Sát"));
             Assert.AreEqual(5, engine.CurrentAP, "Huy Hiệu Truy Sát phải hồi ngay +1 AP khi hạ gục kẻ địch.");
             Assert.AreEqual(palShieldBefore + 25, pPal.CurrentShield, "Paladin phải nhận +25 Khiên toàn đội từ Huy Hiệu Truy Sát.");
-            Assert.AreEqual(golemShieldBefore + 50, pGolem.CurrentShield, "Magma Golem phải nhận +25 Khiên từ Huy Hiệu Truy Sát + 25 Khiên từ Bị động Vỏ Đá.");
+            Assert.AreEqual(golemShieldBefore + 40, pGolem.CurrentShield, "Magma Golem phải nhận +25 Khiên từ Huy Hiệu Truy Sát + 15 Khiên từ Bị động Vỏ Đá.");
         }
 
         [Test]

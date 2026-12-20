@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
@@ -109,13 +110,32 @@ namespace Antigravity.UI
             labelRect.offsetMin = Vector2.zero;
             labelRect.offsetMax = Vector2.zero;
             Text txt = labelObj.GetComponent<Text>();
-            txt.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            txt.font = ResolveDragGhostFont();
             txt.fontSize = 15;
             txt.fontStyle = FontStyle.Bold;
             txt.alignment = TextAnchor.MiddleCenter;
-            txt.color = moveCost == 0 ? new Color(0.45f, 1f, 0.65f, 1f) : new Color(1f, 0.88f, 0.38f, 1f);
+            txt.color = moveCost == 0 ? AureliaGraphicsUpgrader.ColorTextAccentBlue : AureliaGraphicsUpgrader.ColorTextAccentGold;
             txt.text = moveCost == 0 ? $"{unitName} (0 AP)" : $"{unitName} (-{moveCost} AP)";
             txt.raycastTarget = false;
+        }
+
+        private Font ResolveDragGhostFont()
+        {
+            if (OwnerUI != null && OwnerUI.StageTitleText != null && OwnerUI.StageTitleText.font != null)
+            {
+                return OwnerUI.StageTitleText.font;
+            }
+            Font loaded = Resources.Load<Font>("Fonts/LiberationSans") ?? Resources.Load<Font>("LiberationSans");
+            if (loaded != null) return loaded;
+            Font[] loadedFonts = Resources.FindObjectsOfTypeAll<Font>();
+            for (int i = 0; i < loadedFonts.Length; i++)
+            {
+                if (loadedFonts[i] != null && loadedFonts[i].name.IndexOf("LiberationSans", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    return loadedFonts[i];
+                }
+            }
+            return Font.CreateDynamicFontFromOSFont("Liberation Sans", 16);
         }
 
         private void UpdateGhostPosition(PointerEventData eventData)

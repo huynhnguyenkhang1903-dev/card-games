@@ -213,7 +213,7 @@ namespace Antigravity.UI
                     return loaded[i];
                 }
             }
-            return Font.CreateDynamicFontFromOSFont("Arial", 16);
+            return Font.CreateDynamicFontFromOSFont("Liberation Sans", 16);
         }
 
         private void Update()
@@ -273,7 +273,7 @@ namespace Antigravity.UI
             rootRt.offsetMin = Vector2.zero;
             rootRt.offsetMax = Vector2.zero;
             Image dim = modalRoot.GetComponent<Image>();
-            dim.color = new Color(0.02f, 0.03f, 0.06f, 0.88f);
+            dim.color = AureliaGraphicsUpgrader.ColorBackdropModal;
             dim.raycastTarget = true;
 
             GameObject win = new GameObject("InventoryWindow", typeof(RectTransform), typeof(Image));
@@ -474,7 +474,7 @@ namespace Antigravity.UI
             rrt.offsetMin = Vector2.zero;
             rrt.offsetMax = Vector2.zero;
             Image bg = lootResultPopup.GetComponent<Image>();
-            bg.color = new Color(0.01f, 0.02f, 0.04f, 0.80f);
+            bg.color = AureliaGraphicsUpgrader.ColorBackdropModal;
             bg.raycastTarget = true;
 
             GameObject card = new GameObject("LootCard", typeof(RectTransform), typeof(Image));
@@ -557,10 +557,10 @@ namespace Antigravity.UI
 
         private void RefreshTabButtonsVisual(int chestCount, int claimableAch)
         {
-            Color activeBg = new Color(0.88f, 0.62f, 0.16f, 0.98f);
-            Color inactiveBg = new Color(0.11f, 0.16f, 0.26f, 0.96f);
-            Color activeTxt = new Color(0.08f, 0.05f, 0.01f);
-            Color inactiveTxt = new Color(0.86f, 0.91f, 0.98f);
+            Color activeBg = new Color(0.831f, 0.635f, 0.298f, 0.98f);    // #D4A24C
+            Color inactiveBg = new Color(0.141f, 0.196f, 0.278f, 0.96f);  // #243247
+            Color activeTxt = AureliaGraphicsUpgrader.ColorTextOnPrimary;
+            Color inactiveTxt = AureliaGraphicsUpgrader.ColorTextOnSecondary;
 
             if (tabChestsBtnBg != null) tabChestsBtnBg.color = activeTab == InventoryTab.Chests ? activeBg : inactiveBg;
             if (tabChestsBtnText != null)
@@ -808,20 +808,16 @@ namespace Antigravity.UI
 
             Text nameTxt = CreateText("Title", card.transform, 16, GetRarityAccentColor(iconKind),
                 new Vector2(0.30f, 0.70f), new Vector2(0.74f, 0.90f), TextAnchor.MiddleLeft, FontStyle.Bold);
-            nameTxt.resizeTextForBestFit = true;
-            nameTxt.resizeTextMinSize = 12;
-            nameTxt.resizeTextMaxSize = 17;
+            AureliaGraphicsUpgrader.ApplyTypographyRange(nameTxt, 14, 17, FontStyle.Bold, false);
             nameTxt.text = title;
 
-            Text descTxt = CreateText("Desc", card.transform, 13, new Color(0.86f, 0.90f, 0.97f),
+            Text descTxt = CreateText("Desc", card.transform, 14, new Color(0.86f, 0.90f, 0.97f),
                 new Vector2(0.30f, 0.30f), new Vector2(0.96f, 0.70f), TextAnchor.UpperLeft, FontStyle.Normal);
-            descTxt.resizeTextForBestFit = true;
-            descTxt.resizeTextMinSize = 10;
-            descTxt.resizeTextMaxSize = 13;
+            AureliaGraphicsUpgrader.ApplyTypographyRange(descTxt, 13, 15, FontStyle.Normal, false);
             descTxt.text = description;
 
             Button buyBtn = CreateBtn("BuyBtn", card.transform, buttonLabel,
-                interactable ? DarkFantasyFrameStyle.GoldActionButton : DarkFantasyFrameStyle.ObsidianPanel,
+                interactable ? DarkFantasyFrameStyle.GoldActionButton : DarkFantasyFrameStyle.DisabledButton,
                 new Vector2(0.04f, 0.06f), new Vector2(0.96f, 0.25f), interactable);
             buyBtn.interactable = interactable;
             buyBtn.onClick.AddListener(() => onClick?.Invoke());
@@ -987,24 +983,20 @@ namespace Antigravity.UI
                 ? new Color(0.55f, 0.92f, 0.68f)
                 : (reached ? new Color(1f, 0.86f, 0.28f) : Color.white);
 
-            Text titleTxt = CreateText("Title", row.transform, 15, titleColor,
+            Text titleTxt = CreateText("Title", row.transform, 16, titleColor,
                 new Vector2(0.02f, 0.56f), new Vector2(0.75f, 0.94f), TextAnchor.MiddleLeft, FontStyle.Bold);
-            titleTxt.resizeTextForBestFit = true;
-            titleTxt.resizeTextMinSize = 12;
-            titleTxt.resizeTextMaxSize = 16;
+            AureliaGraphicsUpgrader.ApplyTypographyRange(titleTxt, 14, 17, FontStyle.Bold, false);
             titleTxt.text = $"{statusPrefix}{def.Title}  ({clampedProg}/{def.TargetCount})";
 
-            Text detailTxt = CreateText("Detail", row.transform, 12, new Color(0.84f, 0.89f, 0.96f),
+            Text detailTxt = CreateText("Detail", row.transform, 14, new Color(0.84f, 0.89f, 0.96f),
                 new Vector2(0.02f, 0.06f), new Vector2(0.75f, 0.56f), TextAnchor.MiddleLeft, FontStyle.Normal);
-            detailTxt.resizeTextForBestFit = true;
-            detailTxt.resizeTextMinSize = 10;
-            detailTxt.resizeTextMaxSize = 13;
+            AureliaGraphicsUpgrader.ApplyTypographyRange(detailTxt, 13, 15, FontStyle.Normal, false);
             detailTxt.text = $"{def.RequirementText}\n{rewardSb}";
 
             string btnLabel = claimed ? "ĐÃ NHẬN" : (reached ? "NHẬN THƯỞNG" : "CHƯA ĐẠT");
             DarkFantasyFrameStyle btnStyle = claimed
-                ? DarkFantasyFrameStyle.ObsidianPanel
-                : (reached ? DarkFantasyFrameStyle.GoldActionButton : DarkFantasyFrameStyle.ObsidianPanel);
+                ? DarkFantasyFrameStyle.DisabledButton
+                : (reached ? DarkFantasyFrameStyle.GoldActionButton : DarkFantasyFrameStyle.DisabledButton);
 
             Button claimBtn = CreateBtn("ClaimAchBtn", row.transform, btnLabel, btnStyle,
                 new Vector2(0.77f, 0.16f), new Vector2(0.98f, 0.84f), reached && !claimed);
@@ -1058,7 +1050,7 @@ namespace Antigravity.UI
 
             string btnText = isEquipped ? "ĐANG DÙNG" : "TRANG BỊ";
             Button equipBtn = CreateBtn("EquipTitleBtn", row.transform, btnText,
-                isEquipped ? DarkFantasyFrameStyle.ObsidianPanel : DarkFantasyFrameStyle.ArcaneBlueButton,
+                isEquipped ? DarkFantasyFrameStyle.DisabledButton : DarkFantasyFrameStyle.EmeraldButton,
                 new Vector2(0.77f, 0.12f), new Vector2(0.98f, 0.88f));
             equipBtn.interactable = !isEquipped;
             string capturedTitle = title;
@@ -1285,11 +1277,13 @@ namespace Antigravity.UI
             if (supplyCooldownRemaining > 0.1f)
             {
                 freeSupplyBtn.interactable = false;
+                AureliaGraphicsUpgrader.ApplyButtonTheme(freeSupplyBtn, ButtonTone.Disabled);
                 freeSupplyBtnText.text = $"TIẾP TẾ SAU {Mathf.CeilToInt(supplyCooldownRemaining)}s";
             }
             else
             {
                 freeSupplyBtn.interactable = true;
+                AureliaGraphicsUpgrader.ApplyButtonTheme(freeSupplyBtn, ButtonTone.Positive);
                 freeSupplyBtnText.text = "NHẬN RƯƠNG TIẾP TẾ MIỄN PHÍ (+1 Rương Đồng)";
             }
         }
@@ -1358,15 +1352,29 @@ namespace Antigravity.UI
             rt.offsetMin = Vector2.zero;
             rt.offsetMax = Vector2.zero;
 
-            Image img = go.GetComponent<Image>();
-            AureliaGraphicsUpgrader.ApplyBeveledFrame(img, style, style == DarkFantasyFrameStyle.NeutralTintableFrame, withSheen);
-
-            Text t = CreateText("Label", go.transform, 15, Color.white, new Vector2(0.03f, 0.04f), new Vector2(0.97f, 0.96f), TextAnchor.MiddleCenter, FontStyle.Bold);
-            t.resizeTextForBestFit = true;
-            t.resizeTextMinSize = 11;
-            t.resizeTextMaxSize = 16;
+            Text t = CreateText("Label", go.transform, 15, AureliaGraphicsUpgrader.ColorTextPrimary, new Vector2(0.03f, 0.04f), new Vector2(0.97f, 0.96f), TextAnchor.MiddleCenter, FontStyle.Bold);
+            AureliaGraphicsUpgrader.ApplyTypographyRange(t, 13, 16, FontStyle.Bold, false);
             t.text = label;
-            return go.GetComponent<Button>();
+
+            Button btn = go.GetComponent<Button>();
+            if (style == DarkFantasyFrameStyle.NeutralTintableFrame)
+            {
+                AureliaGraphicsUpgrader.ApplyBeveledFrame(go.GetComponent<Image>(), style, true, withSheen);
+            }
+            else
+            {
+                ButtonTone tone = style switch
+                {
+                    DarkFantasyFrameStyle.GoldActionButton => ButtonTone.Primary,
+                    DarkFantasyFrameStyle.EmeraldButton => ButtonTone.Positive,
+                    DarkFantasyFrameStyle.CrimsonButton => ButtonTone.Danger,
+                    DarkFantasyFrameStyle.DisabledButton => ButtonTone.Disabled,
+                    DarkFantasyFrameStyle.ObsidianPanel => ButtonTone.Disabled,
+                    _ => ButtonTone.Secondary
+                };
+                AureliaGraphicsUpgrader.ApplyButtonTheme(btn, tone, withSheen);
+            }
+            return btn;
         }
     }
 }

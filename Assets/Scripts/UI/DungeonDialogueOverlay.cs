@@ -76,7 +76,7 @@ namespace Antigravity.UI
                     return loaded[i];
                 }
             }
-            return Font.CreateDynamicFontFromOSFont("Arial", 16);
+            return Font.CreateDynamicFontFromOSFont("Liberation Sans", 16);
         }
 
         public void ShowSequence(List<DialogueLineDto> lines, string stageContextTitle, string phaseLabel, Action onDone)

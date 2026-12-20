@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using Antigravity.UI;
 using Aurelia.Core;
 using UnityEngine;
 using UnityEngine.UI;
@@ -77,6 +78,29 @@ namespace Aurelia.UnityClient
             }
         }
 
+        private static Font ResolveLiberationFont()
+        {
+            Font loaded = Resources.Load<Font>("Fonts/LiberationSans") ?? Resources.Load<Font>("LiberationSans");
+            if (loaded != null) return loaded;
+
+            Font[] loadedFonts = Resources.FindObjectsOfTypeAll<Font>();
+            for (int i = 0; i < loadedFonts.Length; i++)
+            {
+                if (loadedFonts[i] != null && loadedFonts[i].name.IndexOf("LiberationSans", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    return loadedFonts[i];
+                }
+            }
+
+            Text existingText = FindAnyObjectByType<Text>();
+            if (existingText != null && existingText.font != null)
+            {
+                return existingText.font;
+            }
+
+            return Font.CreateDynamicFontFromOSFont("Liberation Sans", 24);
+        }
+
         private void BuildUi()
         {
             circleSprite = CreateSmoothCircleSprite(256);
@@ -92,9 +116,9 @@ namespace Aurelia.UnityClient
 
             gameObject.AddComponent<GraphicRaycaster>();
 
-            Font uiFont = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            Font uiFont = ResolveLiberationFont();
 
-            // Nền mờ toàn màn hình
+            // Nền mờ toàn màn hình (#060911)
             GameObject bgObj = new GameObject("Backdrop", typeof(RectTransform), typeof(Image));
             bgObj.transform.SetParent(transform, false);
             RectTransform bgRt = bgObj.GetComponent<RectTransform>();
@@ -103,18 +127,24 @@ namespace Aurelia.UnityClient
             bgRt.offsetMin = Vector2.zero;
             bgRt.offsetMax = Vector2.zero;
             backdropImage = bgObj.GetComponent<Image>();
-            backdropImage.color = new Color(0.03f, 0.04f, 0.08f, 0.0f);
+            backdropImage.color = new Color(
+                AureliaGraphicsUpgrader.ColorBackdropModal.r,
+                AureliaGraphicsUpgrader.ColorBackdropModal.g,
+                AureliaGraphicsUpgrader.ColorBackdropModal.b,
+                0.0f);
 
-            // Tiêu đề trên
-            titleText = CreateUiText("TitleText", bgObj.transform, uiFont, 44, FontStyle.Bold,
-                new Color(0.95f, 0.90f, 0.72f, 1f),
+            // Tiêu đề trên (hạ 44 -> 30pt cân đối theo thang chữ)
+            titleText = CreateUiText("TitleText", bgObj.transform, uiFont, 30, FontStyle.Bold,
+                AureliaGraphicsUpgrader.ColorTextAccentGold,
                 new Vector2(0.10f, 0.78f), new Vector2(0.90f, 0.90f));
+            AureliaGraphicsUpgrader.ApplyTypographyRange(titleText, 22, 30, FontStyle.Bold, true, 1.4f);
             titleText.text = "LIGHT & SHADOW — TUNG ĐỒNG XU CHỌN PHE";
 
             // Tên 2 người chơi
-            versusText = CreateUiText("VersusText", bgObj.transform, uiFont, 26, FontStyle.Normal,
-                new Color(0.82f, 0.88f, 0.96f, 0.92f),
+            versusText = CreateUiText("VersusText", bgObj.transform, uiFont, 22, FontStyle.Normal,
+                AureliaGraphicsUpgrader.ColorTextSecondary,
                 new Vector2(0.12f, 0.70f), new Vector2(0.88f, 0.78f));
+            AureliaGraphicsUpgrader.ApplyTypographyRange(versusText, 16, 22, FontStyle.Normal, true, 1.1f);
 
             // Đồng xu ở giữa
             GameObject coinObj = new GameObject("CoinRoot", typeof(RectTransform));
@@ -158,15 +188,18 @@ namespace Aurelia.UnityClient
             coinEmblem.sprite = circleSprite;
             coinEmblem.raycastTarget = false;
 
-            coinSymbolText = CreateUiText("CoinSymbol", faceObj.transform, uiFont, 76, FontStyle.Bold,
+            coinSymbolText = CreateUiText("CoinSymbol", faceObj.transform, uiFont, 54, FontStyle.Bold,
                 LightCreamText, new Vector2(0.08f, 0.30f), new Vector2(0.92f, 0.84f));
+            AureliaGraphicsUpgrader.ApplyTypographyRange(coinSymbolText, 36, 54, FontStyle.Bold, true, 1.4f);
 
-            coinSubLabelText = CreateUiText("CoinSubLabel", faceObj.transform, uiFont, 26, FontStyle.Bold,
+            coinSubLabelText = CreateUiText("CoinSubLabel", faceObj.transform, uiFont, 22, FontStyle.Bold,
                 LightCreamText, new Vector2(0.08f, 0.12f), new Vector2(0.92f, 0.36f));
+            AureliaGraphicsUpgrader.ApplyTypographyRange(coinSubLabelText, 16, 22, FontStyle.Bold, true, 1.2f);
 
-            // Banner kết quả phía dưới
-            resultBannerText = CreateUiText("ResultBanner", bgObj.transform, uiFont, 38, FontStyle.Bold,
+            // Banner kết quả phía dưới (hạ 38 -> 26pt)
+            resultBannerText = CreateUiText("ResultBanner", bgObj.transform, uiFont, 26, FontStyle.Bold,
                 Color.white, new Vector2(0.08f, 0.10f), new Vector2(0.92f, 0.28f));
+            AureliaGraphicsUpgrader.ApplyTypographyRange(resultBannerText, 18, 26, FontStyle.Bold, true, 1.3f);
             resultBannerText.text = "Đang tung đồng xu...";
 
             ApplyCoinVisual(PvpFaction.Light);
@@ -191,7 +224,11 @@ namespace Aurelia.UnityClient
             {
                 fadeElapsed += Time.unscaledDeltaTime;
                 float t = Mathf.Clamp01(fadeElapsed / fadeDuration);
-                backdropImage.color = new Color(0.03f, 0.04f, 0.08f, Mathf.Lerp(0f, 0.90f, t));
+                backdropImage.color = new Color(
+                    AureliaGraphicsUpgrader.ColorBackdropModal.r,
+                    AureliaGraphicsUpgrader.ColorBackdropModal.g,
+                    AureliaGraphicsUpgrader.ColorBackdropModal.b,
+                    Mathf.Lerp(0f, AureliaGraphicsUpgrader.ColorBackdropModal.a, t));
                 yield return null;
             }
 

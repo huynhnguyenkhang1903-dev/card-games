@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Antigravity.UI;
 using Aurelia.Core;
 using Aurelia.UnityClient.Online;
 using UnityEngine;
@@ -27,7 +28,6 @@ namespace Aurelia.UnityClient
         private Text opponentStatusText;
         private Text helperText;
         private Button readyButton;
-        private Image readyButtonImage;
         private Text readyButtonText;
         private Button leaveButton;
 
@@ -223,23 +223,23 @@ namespace Aurelia.UnityClient
 
             GameObject backdrop = CreateRect("Backdrop", transform, Vector2.zero, Vector2.one);
             Image bgImg = backdrop.AddComponent<Image>();
-            bgImg.color = new Color(0.02f, 0.03f, 0.06f, 0.92f);
+            bgImg.color = AureliaGraphicsUpgrader.ColorBackdropModal;
             bgImg.raycastTarget = true;
 
             GameObject win = CreateRect("PrepWindow", backdrop.transform, new Vector2(0.08f, 0.06f), new Vector2(0.92f, 0.94f));
             Image winImg = win.AddComponent<Image>();
-            winImg.color = new Color(0.07f, 0.10f, 0.17f, 0.98f);
+            AureliaGraphicsUpgrader.ApplyBeveledFrame(winImg, DarkFantasyFrameStyle.ObsidianPanel);
 
             // Header
-            titleText = CreateText("Title", win.transform, 24, new Color(1.0f, 0.85f, 0.34f), new Vector2(0.03f, 0.88f), new Vector2(0.68f, 0.97f));
+            titleText = CreateText("Title", win.transform, 24, AureliaGraphicsUpgrader.ColorTextAccentGold, new Vector2(0.03f, 0.88f), new Vector2(0.68f, 0.97f));
             titleText.fontStyle = FontStyle.Bold;
             titleText.text = $"CHUẨN BỊ ĐỘI HÌNH — VS {opponentName}";
 
-            timerText = CreateText("Timer", win.transform, 30, new Color(0.42f, 0.95f, 0.68f), new Vector2(0.70f, 0.87f), new Vector2(0.97f, 0.98f));
+            timerText = CreateText("Timer", win.transform, 30, AureliaGraphicsUpgrader.ColorTextAccentBlue, new Vector2(0.70f, 0.87f), new Vector2(0.97f, 0.98f));
             timerText.alignment = TextAnchor.MiddleRight;
             timerText.fontStyle = FontStyle.Bold;
 
-            opponentStatusText = CreateText("OpponentStatus", win.transform, 16, new Color(1.0f, 0.86f, 0.42f), new Vector2(0.03f, 0.80f), new Vector2(0.97f, 0.87f));
+            opponentStatusText = CreateText("OpponentStatus", win.transform, 16, AureliaGraphicsUpgrader.ColorTextAccentGold, new Vector2(0.03f, 0.80f), new Vector2(0.97f, 0.87f));
             opponentStatusText.fontStyle = FontStyle.Bold;
 
             // Grid labels
@@ -274,12 +274,14 @@ namespace Aurelia.UnityClient
             helperText.text = "Chạm 1 ô tướng rồi chạm ô khác để di chuyển/đổi chỗ, hoặc chọn tướng ở bảng bên phải.";
 
             // Footer buttons
-            leaveButton = CreateButton("BtnLeavePrep", win.transform, "RỜI TRẬN", new Color(0.62f, 0.19f, 0.22f, 0.96f),
+            leaveButton = CreateButton("BtnLeavePrep", win.transform, "RỜI TRẬN", new Color(0.56f, 0.18f, 0.21f, 0.98f),
                 new Vector2(0.04f, 0.04f), new Vector2(0.30f, 0.14f), out _, out _);
+            AureliaGraphicsUpgrader.ApplyButtonTheme(leaveButton, ButtonTone.Danger);
             leaveButton.onClick.AddListener(OnLeaveClicked);
 
-            readyButton = CreateButton("BtnReadyPrep", win.transform, "SẴN SÀNG", new Color(0.16f, 0.58f, 0.36f, 0.98f),
-                new Vector2(0.34f, 0.04f), new Vector2(0.96f, 0.14f), out readyButtonImage, out readyButtonText);
+            readyButton = CreateButton("BtnReadyPrep", win.transform, "SẴN SÀNG", new Color(0.14f, 0.42f, 0.37f, 0.98f),
+                new Vector2(0.34f, 0.04f), new Vector2(0.96f, 0.14f), out _, out readyButtonText);
+            AureliaGraphicsUpgrader.ApplyButtonTheme(readyButton, ButtonTone.Positive);
             readyButton.onClick.AddListener(OnReadyClicked);
         }
 
@@ -296,10 +298,7 @@ namespace Aurelia.UnityClient
                 int capturedC = c;
                 Button btn = CreateButton($"Cell_{row}_{c}", parent, string.Empty, new Color(0.11f, 0.16f, 0.26f, 0.96f),
                     new Vector2(xMin, yMin), new Vector2(xMax, yMax), out Image img, out Text txt);
-                txt.fontSize = 15;
-                txt.resizeTextForBestFit = true;
-                txt.resizeTextMinSize = 11;
-                txt.resizeTextMaxSize = 16;
+                AureliaGraphicsUpgrader.ApplyTypographyRange(txt, 12, 16, FontStyle.Bold, false);
                 btn.onClick.AddListener(() => OnCellClicked(capturedR, capturedC));
 
                 cellButtons[row, c] = btn;
@@ -352,10 +351,7 @@ namespace Aurelia.UnityClient
                 string label = def != null ? def.HeroName : id;
                 Button btn = CreateButton($"PoolHero_{id}", poolParent, label, new Color(0.14f, 0.21f, 0.34f, 0.96f),
                     new Vector2(0.06f, yMin), new Vector2(0.94f, yMax), out Image img, out Text txt);
-                txt.fontSize = 13;
-                txt.resizeTextForBestFit = true;
-                txt.resizeTextMinSize = 10;
-                txt.resizeTextMaxSize = 14;
+                AureliaGraphicsUpgrader.ApplyTypographyRange(txt, 12, 14, FontStyle.Bold, false);
                 string capturedId = id;
                 btn.onClick.AddListener(() => OnPoolHeroClicked(capturedId));
 
@@ -491,14 +487,11 @@ namespace Aurelia.UnityClient
             if (readyButton != null)
             {
                 readyButton.interactable = false;
-            }
-            if (readyButtonImage != null)
-            {
-                readyButtonImage.color = new Color(0.18f, 0.20f, 0.24f, 0.92f);
+                AureliaGraphicsUpgrader.ApplyButtonTheme(readyButton, ButtonTone.Disabled);
             }
             if (readyButtonText != null)
             {
-                readyButtonText.color = new Color(0.76f, 0.80f, 0.86f, 1.0f);
+                readyButtonText.color = AureliaGraphicsUpgrader.ColorTextDisabled;
                 readyButtonText.text = "Đang chờ đối thủ";
             }
         }
@@ -523,17 +516,17 @@ namespace Aurelia.UnityClient
                     {
                         if (isSelected)
                         {
-                            img.color = new Color(0.72f, 0.54f, 0.14f, 0.98f);
+                            img.color = new Color(0.831f, 0.635f, 0.298f, 0.98f); // #D4A24C
                         }
                         else if (!string.IsNullOrEmpty(id))
                         {
                             img.color = r == 0
-                                ? new Color(0.18f, 0.28f, 0.42f, 0.98f)
-                                : new Color(0.14f, 0.22f, 0.36f, 0.98f);
+                                ? new Color(0.141f, 0.196f, 0.278f, 0.98f)
+                                : new Color(0.106f, 0.149f, 0.220f, 0.98f);
                         }
                         else
                         {
-                            img.color = new Color(0.08f, 0.11f, 0.18f, 0.88f);
+                            img.color = new Color(0.086f, 0.106f, 0.141f, 0.90f);
                         }
                     }
 
@@ -541,7 +534,7 @@ namespace Aurelia.UnityClient
                     {
                         if (string.IsNullOrEmpty(id))
                         {
-                            txt.color = new Color(0.45f, 0.52f, 0.62f);
+                            txt.color = AureliaGraphicsUpgrader.ColorTextDisabled;
                             txt.text = "(Ô trống)";
                         }
                         else
@@ -549,7 +542,7 @@ namespace Aurelia.UnityClient
                             HeroDefinition def = GameCatalog.GetHero(id);
                             string name = def != null ? def.HeroName : id;
                             string stats = def != null ? $"\nHP {def.BaseHP} | DEF {def.BaseDEF} | AP {def.APContribution}" : string.Empty;
-                            txt.color = Color.white;
+                            txt.color = isSelected ? AureliaGraphicsUpgrader.ColorTextOnPrimary : AureliaGraphicsUpgrader.ColorTextPrimary;
                             txt.text = name + stats;
                         }
                     }
@@ -582,11 +575,11 @@ namespace Aurelia.UnityClient
             timerText.text = $"{sec}s";
             if (sec <= 10)
             {
-                timerText.color = new Color(1.0f, 0.38f, 0.36f);
+                timerText.color = AureliaGraphicsUpgrader.ColorTextWarningRed;
             }
             else
             {
-                timerText.color = new Color(0.42f, 0.95f, 0.68f);
+                timerText.color = AureliaGraphicsUpgrader.ColorTextAccentBlue;
             }
         }
 
@@ -595,12 +588,12 @@ namespace Aurelia.UnityClient
             if (opponentStatusText == null) return;
             if (opponentReady)
             {
-                opponentStatusText.color = new Color(0.40f, 0.96f, 0.62f);
+                opponentStatusText.color = new Color(0.286f, 0.620f, 0.557f, 1.0f);
                 opponentStatusText.text = $"Đối thủ ({opponentName}): ĐÃ SẴN SÀNG!";
             }
             else
             {
-                opponentStatusText.color = new Color(1.0f, 0.86f, 0.42f);
+                opponentStatusText.color = AureliaGraphicsUpgrader.ColorTextAccentGold;
                 opponentStatusText.text = $"Đối thủ ({opponentName}): Đang chỉnh đội hình...";
             }
         }

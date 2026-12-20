@@ -122,10 +122,8 @@ namespace Antigravity.UI
         private readonly Color rosterNormalColor = new Color(0.11f, 0.16f, 0.24f, 0.95f);
         private readonly Color rosterSelectedColor = new Color(0.14f, 0.40f, 0.54f, 1.0f);
         private readonly Color rosterDeployedColor = new Color(0.08f, 0.10f, 0.14f, 0.65f);
-        private readonly Color tacticalNormalColor = new Color(0.11f, 0.15f, 0.23f, 0.95f);
-        private readonly Color tacticalSelectedColor = new Color(0.14f, 0.38f, 0.28f, 1.0f);
-        private readonly Color stageActiveColor = new Color(0.92f, 0.65f, 0.18f, 1.0f);
-        private readonly Color stageInactiveColor = new Color(0.13f, 0.18f, 0.27f, 0.95f);
+        private readonly Color tacticalNormalColor = new Color(0.106f, 0.141f, 0.204f, 0.96f);   // #1B2434
+        private readonly Color tacticalSelectedColor = new Color(0.137f, 0.369f, 0.318f, 1.0f);  // Muted emerald tint
 
         private ArenaAtmosphereController prepAtmosphere;
         private Image prepBackdropImg;
@@ -221,14 +219,14 @@ namespace Antigravity.UI
 
                 Text lbl = lblGo.GetComponent<Text>();
                 lbl.font = f;
-                lbl.fontSize = 12;
-                lbl.fontStyle = FontStyle.Bold;
                 lbl.color = Color.white;
+                AureliaGraphicsUpgrader.ApplyTypographyRange(lbl, 13, 16, FontStyle.Bold, false);
                 lbl.alignment = TextAnchor.MiddleCenter;
                 lbl.raycastTarget = false;
 
                 rosterPageToggleButton = btnGo.GetComponent<Button>();
                 rosterPageToggleLabel = lbl;
+                AureliaGraphicsUpgrader.ApplyButtonTheme(rosterPageToggleButton, ButtonTone.Secondary);
                 rosterPageToggleButton.onClick.AddListener(ToggleRosterPage);
             }
 
@@ -268,43 +266,82 @@ namespace Antigravity.UI
                 }
             }
 
-            if (StartBattleButton != null)
+            AureliaGraphicsUpgrader.ApplyButtonTheme(StartBattleButton, ButtonTone.Primary, true);
+            AureliaGraphicsUpgrader.ApplyButtonTheme(BackToLobbyButton, ButtonTone.Secondary);
+
+            // Chỉnh dịu các nhãn chữ trên màn Chuẩn Bị (giảm neon cyan/xanh lá gắt) & áp thang 5 cấp cỡ chữ
+            if (EnvironmentNameText != null)
             {
-                AureliaGraphicsUpgrader.ApplyBeveledFrame(StartBattleButton.GetComponent<Image>(), DarkFantasyFrameStyle.GoldActionButton, false, true);
+                EnvironmentNameText.color = AureliaGraphicsUpgrader.ColorTextAccentBlue;
+                AureliaGraphicsUpgrader.ApplyTypographyRange(EnvironmentNameText, 15, 18, FontStyle.Bold, false);
             }
-            if (BackToLobbyButton != null)
+            if (EnvironmentDescText != null)
             {
-                AureliaGraphicsUpgrader.ApplyBeveledFrame(BackToLobbyButton.GetComponent<Image>(), DarkFantasyFrameStyle.ObsidianPanel, false);
+                EnvironmentDescText.color = AureliaGraphicsUpgrader.ColorTextSecondary;
+                AureliaGraphicsUpgrader.ApplyTypographyRange(EnvironmentDescText, 13, 15, FontStyle.Normal, false);
             }
-            if (Stage1Button != null)
+            if (HeroCountText != null)
             {
-                AureliaGraphicsUpgrader.ApplyBeveledFrame(Stage1Button.GetComponent<Image>(), DarkFantasyFrameStyle.ArcaneBlueButton, true);
+                HeroCountText.color = AureliaGraphicsUpgrader.ColorTextPrimary;
+                AureliaGraphicsUpgrader.ApplyTypographyRange(HeroCountText, 15, 18, FontStyle.Bold, false);
             }
-            if (Stage2Button != null)
+            if (TotalAPText != null)
             {
-                AureliaGraphicsUpgrader.ApplyBeveledFrame(Stage2Button.GetComponent<Image>(), DarkFantasyFrameStyle.CrimsonButton, true);
+                TotalAPText.color = AureliaGraphicsUpgrader.ColorTextAccentBlue;
+                AureliaGraphicsUpgrader.ApplyTypographyRange(TotalAPText, 17, 20, FontStyle.Bold, false);
+            }
+            if (TacticalCountText != null)
+            {
+                TacticalCountText.color = AureliaGraphicsUpgrader.ColorTextAccentGold;
+                AureliaGraphicsUpgrader.ApplyTypographyRange(TacticalCountText, 15, 18, FontStyle.Bold, false);
+            }
+            if (HintText != null)
+            {
+                HintText.color = AureliaGraphicsUpgrader.ColorTextSecondary;
+                AureliaGraphicsUpgrader.ApplyTypographyRange(HintText, 13, 15, FontStyle.Normal, false);
+            }
+            if (StartBattleButtonLabel != null)
+            {
+                AureliaGraphicsUpgrader.ApplyTypographyRange(StartBattleButtonLabel, 18, 22, FontStyle.Bold, false);
             }
 
             for (int i = 0; i < AlliedSlots.Count; i++)
             {
-                if (AlliedSlots[i]?.Background != null)
+                AlliedGridSlotUI slot = AlliedSlots[i];
+                if (slot == null) continue;
+                if (slot.Background != null)
                 {
-                    AureliaGraphicsUpgrader.ApplyBeveledFrame(AlliedSlots[i].Background, DarkFantasyFrameStyle.GridSlotFrame, true);
+                    AureliaGraphicsUpgrader.ApplyBeveledFrame(slot.Background, DarkFantasyFrameStyle.GridSlotFrame, true);
                 }
+                AureliaGraphicsUpgrader.ApplyTypographyTier(slot.CoordText, TypographyTier.Tier5_CellMicroLabel, true);
+                AureliaGraphicsUpgrader.ApplyTypographyRange(slot.HeroNameText, 13, 16, FontStyle.Bold, true, 1.1f);
+                AureliaGraphicsUpgrader.ApplyTypographyTier(slot.APBadgeText, TypographyTier.Tier5_CellMicroLabel, true);
             }
             for (int i = 0; i < EnemySlots.Count; i++)
             {
-                if (EnemySlots[i]?.Background != null)
+                EnemyGridSlotUI slot = EnemySlots[i];
+                if (slot == null) continue;
+                if (slot.Background != null)
                 {
-                    AureliaGraphicsUpgrader.ApplyBeveledFrame(EnemySlots[i].Background, DarkFantasyFrameStyle.GridSlotFrame, true);
+                    AureliaGraphicsUpgrader.ApplyBeveledFrame(slot.Background, DarkFantasyFrameStyle.GridSlotFrame, true);
                 }
+                AureliaGraphicsUpgrader.ApplyTypographyTier(slot.CoordText, TypographyTier.Tier5_CellMicroLabel, true);
+                AureliaGraphicsUpgrader.ApplyTypographyRange(slot.EnemyNameText, 13, 16, FontStyle.Bold, true, 1.1f);
+                AureliaGraphicsUpgrader.ApplyTypographyRange(slot.StatsText, 13, 15, FontStyle.Normal, true, 1.0f);
+                AureliaGraphicsUpgrader.ApplyTypographyTier(slot.BossBadgeText, TypographyTier.Tier5_CellMicroLabel, true);
             }
             for (int i = 0; i < RosterItems.Count; i++)
             {
-                if (RosterItems[i]?.Background != null)
+                RosterHeroItemUI item = RosterItems[i];
+                if (item == null) continue;
+                if (item.Background != null)
                 {
-                    AureliaGraphicsUpgrader.ApplyBeveledFrame(RosterItems[i].Background, DarkFantasyFrameStyle.HeroCardFrame, true);
+                    AureliaGraphicsUpgrader.ApplyBeveledFrame(item.Background, DarkFantasyFrameStyle.HeroCardFrame, true);
                 }
+                AureliaGraphicsUpgrader.ApplyTypographyRange(item.NameText, 13, 16, FontStyle.Bold, false);
+                AureliaGraphicsUpgrader.ApplyTypographyTier(item.StatsText, TypographyTier.Tier5_CellMicroLabel, false);
+                AureliaGraphicsUpgrader.ApplyTypographyRange(item.PassiveText, 11, 14, FontStyle.Normal, false);
+                AureliaGraphicsUpgrader.ApplyTypographyTier(item.StatusBadgeText, TypographyTier.Tier5_CellMicroLabel, true);
             }
             for (int i = 0; i < TacticalItems.Count; i++)
             {
@@ -957,10 +994,16 @@ namespace Antigravity.UI
         private void RefreshStageUI()
         {
             bool isTower = BattleSessionData.IsTowerRunActive && BattleSessionData.CurrentGameMode == GameModeKind.Tower;
-            if (Stage1Button != null) Stage1Button.gameObject.SetActive(!isTower);
-            if (Stage2Button != null) Stage2Button.gameObject.SetActive(!isTower);
-            if (Stage1ButtonBackground != null) Stage1ButtonBackground.color = currentStageIndex == 0 ? stageActiveColor : stageInactiveColor;
-            if (Stage2ButtonBackground != null) Stage2ButtonBackground.color = currentStageIndex == 1 ? stageActiveColor : stageInactiveColor;
+            if (Stage1Button != null)
+            {
+                Stage1Button.gameObject.SetActive(!isTower);
+                AureliaGraphicsUpgrader.ApplyButtonTheme(Stage1Button, currentStageIndex == 0 ? ButtonTone.Primary : ButtonTone.Secondary);
+            }
+            if (Stage2Button != null)
+            {
+                Stage2Button.gameObject.SetActive(!isTower);
+                AureliaGraphicsUpgrader.ApplyButtonTheme(Stage2Button, currentStageIndex == 1 ? ButtonTone.Primary : ButtonTone.Secondary);
+            }
             if (EnvironmentNameText != null) EnvironmentNameText.text = isTower ? currentStageName : $"Môi trường: {currentEnvName}";
             if (EnvironmentDescText != null) EnvironmentDescText.text = currentEnvDesc;
             ApplyPrepBackdropTheme();
@@ -1297,13 +1340,13 @@ namespace Antigravity.UI
             item.ArtworkThumbFrame = frameObj;
             item.ArtworkThumbImage = thumbImg;
 
-            SetTacticalTextRect(item.NameText, new Vector2(0.305f, 0.65f), new Vector2(0.715f, 0.95f), 9, 14);
-            SetTacticalTextRect(item.SelectedBadgeText, new Vector2(0.720f, 0.65f), new Vector2(0.965f, 0.95f), 8, 12);
-            SetTacticalTextRect(item.CostCooldownText, new Vector2(0.305f, 0.43f), new Vector2(0.965f, 0.64f), 9, 12);
-            SetTacticalTextRect(item.DescText, new Vector2(0.305f, 0.05f), new Vector2(0.965f, 0.42f), 8, 11);
+            SetTacticalTextRect(item.NameText, new Vector2(0.305f, 0.65f), new Vector2(0.715f, 0.95f), 13, 16, FontStyle.Bold);
+            SetTacticalTextRect(item.SelectedBadgeText, new Vector2(0.720f, 0.65f), new Vector2(0.965f, 0.95f), 11, 14, FontStyle.Bold);
+            SetTacticalTextRect(item.CostCooldownText, new Vector2(0.305f, 0.43f), new Vector2(0.965f, 0.64f), 12, 14, FontStyle.Bold);
+            SetTacticalTextRect(item.DescText, new Vector2(0.305f, 0.05f), new Vector2(0.965f, 0.42f), 12, 14, FontStyle.Normal);
         }
 
-        private static void SetTacticalTextRect(Text txt, Vector2 aMin, Vector2 aMax, int minSize, int maxSize)
+        private static void SetTacticalTextRect(Text txt, Vector2 aMin, Vector2 aMax, int minSize, int maxSize, FontStyle style)
         {
             if (txt == null) return;
             RectTransform rt = txt.rectTransform;
@@ -1314,11 +1357,7 @@ namespace Antigravity.UI
                 rt.offsetMin = Vector2.zero;
                 rt.offsetMax = Vector2.zero;
             }
-            txt.resizeTextForBestFit = true;
-            txt.resizeTextMinSize = minSize;
-            txt.resizeTextMaxSize = maxSize;
-            txt.horizontalOverflow = HorizontalWrapMode.Wrap;
-            txt.verticalOverflow = VerticalWrapMode.Truncate;
+            AureliaGraphicsUpgrader.ApplyTypographyRange(txt, minSize, maxSize, style, false);
         }
 
         private void RefreshTacticalDeckUI()
@@ -1398,7 +1437,9 @@ namespace Antigravity.UI
 
             if (StartBattleButton != null)
             {
-                StartBattleButton.interactable = deployed > 0;
+                bool canStart = deployed > 0;
+                StartBattleButton.interactable = canStart;
+                AureliaGraphicsUpgrader.ApplyButtonTheme(StartBattleButton, canStart ? ButtonTone.Primary : ButtonTone.Disabled, canStart);
             }
 
             if (StartBattleButtonLabel != null)

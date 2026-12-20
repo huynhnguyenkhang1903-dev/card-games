@@ -77,6 +77,8 @@ namespace Antigravity.UI
             [HideInInspector] public GameObject TelegraphBadgeBg;
             [HideInInspector] public Text TelegraphBadgeText;
             [HideInInspector] public bool IsTelegraphActive;
+            [NonSerialized] public GameObject PassiveBadgeBg;
+            [NonSerialized] public bool HasAppliedCompactCellLayout;
         }
 
         [Serializable]
@@ -100,6 +102,14 @@ namespace Antigravity.UI
             [HideInInspector] public bool IsTactical;
             [HideInInspector] public string DomainCardId;
             [HideInInspector] public string DomainOwnerUnitId;
+
+            [NonSerialized] public bool HasInitializedMinimalLayout;
+            [NonSerialized] public GameObject TitleBarBg;
+            [NonSerialized] public GameObject CdBadgeObject;
+            [NonSerialized] public Outline TitleBarOutline;
+            [NonSerialized] public bool HasCapturedBasePos;
+            [NonSerialized] public bool IsVisuallyElevated;
+            [NonSerialized] public Vector2 BaseAnchoredPos;
         }
 
         private enum InteractionMode
@@ -201,10 +211,10 @@ namespace Antigravity.UI
         private static readonly Color ColorTerrainLava = new Color(0.96f, 0.30f, 0.08f, 0.44f);
         private static readonly Color ColorTerrainHoly = new Color(1.00f, 0.86f, 0.34f, 0.38f);
         private static readonly Color ColorTelegraphBase = new Color(0.95f, 0.14f, 0.14f, 0.85f);
-        private static readonly Color ColorStanceFrontline = new Color(1.00f, 0.86f, 0.30f, 1.00f);
-        private static readonly Color ColorStanceBackline = new Color(0.36f, 0.82f, 1.00f, 1.00f);
-        private static readonly Color ColorStanceInvade = new Color(1.00f, 0.64f, 0.18f, 1.00f);
-        private static readonly Color ColorCardHeaderDefault = new Color(0.68f, 0.84f, 0.98f, 1.00f);
+        private static readonly Color ColorStanceFrontline = new Color(0.878f, 0.639f, 0.329f, 1.00f);  // #E0A354
+        private static readonly Color ColorStanceBackline = new Color(0.435f, 0.722f, 0.910f, 1.00f);   // #6FB8E8
+        private static readonly Color ColorStanceInvade = new Color(0.902f, 0.608f, 0.290f, 1.00f);     // #E69B4A
+        private static readonly Color ColorCardHeaderDefault = new Color(0.722f, 0.780f, 0.863f, 1.00f);
 
         private ICombatCommandDispatcher dispatcher;
         private CombatVfxController vfxController;
@@ -217,6 +227,7 @@ namespace Antigravity.UI
         private Sprite terrainAuraSprite;
         private Sprite telegraphFrameSprite;
         private bool hasInitializedTileOverlays = false;
+        private bool hasAppliedCompactArenaLayout = false;
         private readonly List<string> combatLogLines = new List<string>(5);
         private readonly HashSet<string> validTargetUnitIds = new HashSet<string>();
 
@@ -300,12 +311,15 @@ namespace Antigravity.UI
 
             EnsureManagersExist();
             ApplyArenaBackdrop();
+            EnsureCompactArenaAndCardDockLayout();
             UpgradeCombatGraphics();
+            EnsureMinimalCombatCardLayouts();
             EnsureInteractiveTileOverlays();
             InitializeDialogueOverlay();
             InitializeBattleDispatcher();
             EnsurePuzzleHintButtonIfNeeded();
             EnsureTowerRelicStrip();
+            ApplyCombatTypographyScale();
 
             if (FloatingTextManager.Instance != null)
             {
@@ -529,19 +543,10 @@ namespace Antigravity.UI
                     txRt.offsetMax = new Vector2(-4f, 0f);
                     Text txt = txtObj.GetComponent<Text>();
                     txt.font = uiFont;
-                    txt.fontSize = 10;
-                    txt.fontStyle = FontStyle.Bold;
                     txt.alignment = TextAnchor.MiddleCenter;
                     txt.color = new Color(1.0f, 0.96f, 0.84f, 1f);
-                    txt.resizeTextForBestFit = true;
-                    txt.resizeTextMinSize = 7;
-                    txt.resizeTextMaxSize = 11;
-                    txt.horizontalOverflow = HorizontalWrapMode.Overflow;
-                    txt.verticalOverflow = VerticalWrapMode.Overflow;
+                    AureliaGraphicsUpgrader.ApplyTypographyRange(txt, 11, 13, FontStyle.Bold, true, 1.1f);
                     txt.raycastTarget = false;
-                    Outline outline = txtObj.GetComponent<Outline>();
-                    outline.effectColor = new Color(0f, 0f, 0f, 0.95f);
-                    outline.effectDistance = new Vector2(1f, -1f);
 
                     badgeBgObj.SetActive(false);
                     cell.TerrainBadgeBg = badgeBgObj;
@@ -573,20 +578,11 @@ namespace Antigravity.UI
                     txRt.offsetMax = new Vector2(-4f, 0f);
                     Text txt = txtObj.GetComponent<Text>();
                     txt.font = uiFont;
-                    txt.fontSize = 11;
-                    txt.fontStyle = FontStyle.Bold;
                     txt.alignment = TextAnchor.MiddleCenter;
                     txt.color = Color.white;
                     txt.text = "NGUY HIỂM!";
-                    txt.resizeTextForBestFit = true;
-                    txt.resizeTextMinSize = 8;
-                    txt.resizeTextMaxSize = 12;
-                    txt.horizontalOverflow = HorizontalWrapMode.Overflow;
-                    txt.verticalOverflow = VerticalWrapMode.Overflow;
+                    AureliaGraphicsUpgrader.ApplyTypographyTier(txt, TypographyTier.Tier5_CellMicroLabel, true);
                     txt.raycastTarget = false;
-                    Outline outline = txtObj.GetComponent<Outline>();
-                    outline.effectColor = new Color(0f, 0f, 0f, 0.95f);
-                    outline.effectDistance = new Vector2(1.2f, -1.2f);
 
                     teleBadgeObj.SetActive(false);
                     cell.TelegraphBadgeBg = teleBadgeObj;
@@ -2323,11 +2319,11 @@ namespace Antigravity.UI
             GameObject strip = new GameObject("TowerRelicsStrip", typeof(RectTransform), typeof(Image));
             strip.transform.SetParent(safeRoot, false);
             RectTransform rt = strip.GetComponent<RectTransform>();
-            rt.anchorMin = new Vector2(0.32f, 1f);
-            rt.anchorMax = new Vector2(0.68f, 1f);
+            rt.anchorMin = new Vector2(0.365f, 1f);
+            rt.anchorMax = new Vector2(0.635f, 1f);
             rt.pivot = new Vector2(0.5f, 1f);
-            rt.offsetMin = new Vector2(0f, -162f);
-            rt.offsetMax = new Vector2(0f, -128f);
+            rt.offsetMin = new Vector2(0f, -142f);
+            rt.offsetMax = new Vector2(0f, -110f);
 
             Image bg = strip.GetComponent<Image>();
             bg.color = new Color(0.14f, 0.10f, 0.22f, 0.88f);
@@ -2343,17 +2339,10 @@ namespace Antigravity.UI
 
             Text txt = txtObj.GetComponent<Text>();
             txt.font = ResolvePreferredFont();
-            txt.fontSize = 12;
-            txt.fontStyle = FontStyle.Bold;
             txt.alignment = TextAnchor.MiddleCenter;
             txt.color = new Color(1.0f, 0.88f, 0.42f, 1f);
-            txt.resizeTextForBestFit = true;
-            txt.resizeTextMinSize = 9;
-            txt.resizeTextMaxSize = 13;
+            AureliaGraphicsUpgrader.ApplyTypographyRange(txt, 13, 15, FontStyle.Bold, true, 1.1f);
             txt.raycastTarget = false;
-            Outline outline = txtObj.GetComponent<Outline>();
-            outline.effectColor = new Color(0f, 0f, 0f, 0.92f);
-            outline.effectDistance = new Vector2(1f, -1f);
 
             strip.SetActive(false);
             towerRelicStripRoot = strip;
@@ -2400,16 +2389,23 @@ namespace Antigravity.UI
             }
 
             if (HeroCardsHintText != null) HeroCardsHintText.gameObject.SetActive(false);
+            bool heroGridChanged = false;
             for (int i = 0; i < HeroCardSlots.Length; i++)
             {
                 if (i < hero.CardIds.Count)
                 {
+                    bool wasInactive = HeroCardSlots[i] != null && HeroCardSlots[i].CardButton != null && !HeroCardSlots[i].CardButton.gameObject.activeSelf;
                     BindCardSlot(HeroCardSlots[i], hero.CardIds[i], hero.UnitId, false);
+                    if (wasInactive) heroGridChanged = true;
                 }
                 else
                 {
                     ClearCardSlot(HeroCardSlots[i]);
                 }
+            }
+            if (heroGridChanged)
+            {
+                RebuildCardDockLayoutAndResetBasePos(HeroCardSlots);
             }
         }
 
@@ -2442,11 +2438,64 @@ namespace Antigravity.UI
         private void ClearCardSlot(CombatCardSlot slot)
         {
             if (slot == null) return;
+            ResetCardSlotElevation(slot);
+            slot.HasCapturedBasePos = false;
             slot.Card = null;
             slot.DomainCardId = string.Empty;
             slot.DomainOwnerUnitId = string.Empty;
             slot.IsTactical = false;
             if (slot.CardButton != null) slot.CardButton.gameObject.SetActive(false);
+        }
+
+        private static void ResetCardSlotElevation(CombatCardSlot slot)
+        {
+            if (slot == null) return;
+            RectTransform cardRt = slot.CardButton != null
+                ? slot.CardButton.GetComponent<RectTransform>()
+                : (slot.BackgroundImage != null ? slot.BackgroundImage.rectTransform : null);
+            if (cardRt != null)
+            {
+                if (slot.IsVisuallyElevated && slot.HasCapturedBasePos)
+                {
+                    cardRt.anchoredPosition = slot.BaseAnchoredPos;
+                }
+                cardRt.localScale = Vector3.one;
+            }
+            slot.IsVisuallyElevated = false;
+        }
+
+        private static void ApplyCardSlotSelectionElevation(CombatCardSlot slot, bool isSelected)
+        {
+            if (slot == null) return;
+            RectTransform cardRt = slot.CardButton != null
+                ? slot.CardButton.GetComponent<RectTransform>()
+                : (slot.BackgroundImage != null ? slot.BackgroundImage.rectTransform : null);
+            if (cardRt == null) return;
+
+            if (isSelected)
+            {
+                if (!slot.IsVisuallyElevated)
+                {
+                    slot.BaseAnchoredPos = cardRt.anchoredPosition;
+                    slot.HasCapturedBasePos = true;
+                    slot.IsVisuallyElevated = true;
+                }
+                cardRt.anchoredPosition = slot.BaseAnchoredPos + new Vector2(0f, 10f);
+                cardRt.localScale = new Vector3(1.03f, 1.03f, 1f);
+            }
+            else if (slot.IsVisuallyElevated)
+            {
+                if (slot.HasCapturedBasePos)
+                {
+                    cardRt.anchoredPosition = slot.BaseAnchoredPos;
+                }
+                cardRt.localScale = Vector3.one;
+                slot.IsVisuallyElevated = false;
+            }
+            else if (cardRt.localScale != Vector3.one)
+            {
+                cardRt.localScale = Vector3.one;
+            }
         }
 
         private void RefreshGridSlots(CombatCellSlot[] cells, TeamSide boardSide)
@@ -2520,6 +2569,23 @@ namespace Antigravity.UI
                     }
                     RectTransform rt = cell.StandRectTransform != null ? cell.StandRectTransform : cell.PortraitImage.rectTransform;
                     cell.StandRectTransform = rt;
+
+                    // Cộng bù nhẹ chiều cao hiển thị cho Sniper (ảnh gốc có ~12% khoảng trống đỉnh)
+                    if (!vfxController.HasActiveAttackForCell(cell) && cell.HitReactionCoroutine == null)
+                    {
+                        bool isSniper = string.Equals(unit.TemplateId, "Sniper", StringComparison.OrdinalIgnoreCase);
+                        RectTransform prt = cell.PortraitImage.rectTransform;
+                        Vector2 targetMin = new Vector2(0.08f, 0.265f);
+                        Vector2 targetMax = new Vector2(0.92f, isSniper ? 0.96f : 0.915f);
+                        if (prt.anchorMin != targetMin || prt.anchorMax != targetMax)
+                        {
+                            prt.anchorMin = targetMin;
+                            prt.anchorMax = targetMax;
+                            prt.offsetMin = Vector2.zero;
+                            prt.offsetMax = Vector2.zero;
+                        }
+                    }
+
                     if (!cell.HasCachedStandTransform)
                     {
                         cell.BaseStandAnchoredPos = rt.anchoredPosition;
@@ -2544,9 +2610,10 @@ namespace Antigravity.UI
                 // Reuse PassiveBadgeText for Cross-Grid Invasion Badge OR Enemy Intent Prediction!
                 if (cell.PassiveBadgeText != null)
                 {
+                    bool showBadge = false;
                     if (unit.IsInvading)
                     {
-                        cell.PassiveBadgeText.gameObject.SetActive(true);
+                        showBadge = true;
                         cell.PassiveBadgeText.color = ColorHighlightInvade;
                         cell.PassiveBadgeText.text = "ĐỘT KÍCH +25%";
                     }
@@ -2555,18 +2622,20 @@ namespace Antigravity.UI
                         EnemyIntentDto intent = FindIntentForUnit(unit.UnitId);
                         if (intent != null)
                         {
-                            cell.PassiveBadgeText.gameObject.SetActive(true);
-                            cell.PassiveBadgeText.color = intent.IsBlast ? new Color(1f, 0.52f, 0.20f) : new Color(1f, 0.85f, 0.35f);
+                            showBadge = true;
+                            cell.PassiveBadgeText.color = intent.IsBlast ? new Color(1f, 0.56f, 0.24f) : new Color(0.98f, 0.86f, 0.42f);
                             cell.PassiveBadgeText.text = intent.SummaryText;
                         }
-                        else
-                        {
-                            cell.PassiveBadgeText.gameObject.SetActive(false);
-                        }
+                    }
+
+                    if (cell.PassiveBadgeBg != null)
+                    {
+                        cell.PassiveBadgeBg.SetActive(showBadge);
+                        cell.PassiveBadgeText.gameObject.SetActive(showBadge);
                     }
                     else
                     {
-                        cell.PassiveBadgeText.gameObject.SetActive(false);
+                        cell.PassiveBadgeText.gameObject.SetActive(showBadge);
                     }
                 }
 
@@ -2686,7 +2755,9 @@ namespace Antigravity.UI
 
             while (cell.SpawnedStatusIcons.Count < list.Count)
             {
-                cell.SpawnedStatusIcons.Add(Instantiate(StatusIconPrefab, cell.StatusIconsContainer));
+                StatusIconUI spawned = Instantiate(StatusIconPrefab, cell.StatusIconsContainer);
+                ApplyStatusIconTypography(spawned);
+                cell.SpawnedStatusIcons.Add(spawned);
             }
             for (int i = 0; i < cell.SpawnedStatusIcons.Count; i++)
             {
@@ -2835,6 +2906,7 @@ namespace Antigravity.UI
             {
                 CombatCardSlot slot = slots[i];
                 if (slot == null || string.IsNullOrEmpty(slot.DomainCardId)) continue;
+                if (!slot.HasInitializedMinimalLayout) EnsureSingleMinimalCombatCardLayout(slot, slot.IsTactical);
                 CardDefinition def = GameCatalog.GetCard(slot.DomainCardId);
                 if (def == null) continue;
 
@@ -2843,7 +2915,6 @@ namespace Antigravity.UI
 
                 UnitState owner = Engine.Grid.FindUnitById(slot.DomainOwnerUnitId);
                 string displayName = def.CardName;
-                string displayDesc = def.Description;
                 string stanceTag = string.Empty;
                 bool hasStanceAccent = false;
                 Color stanceAccentColor = ColorCardHeaderDefault;
@@ -2852,7 +2923,6 @@ namespace Antigravity.UI
                 {
                     var dyn = CardDefinitions.GetDynamicCardDisplay(def.CardId, owner, activeRules);
                     if (!string.IsNullOrEmpty(dyn.DisplayName)) displayName = dyn.DisplayName;
-                    if (!string.IsNullOrEmpty(dyn.DisplayDescription)) displayDesc = dyn.DisplayDescription;
                     stanceTag = dyn.StanceTag ?? string.Empty;
                     if (!string.IsNullOrEmpty(stanceTag))
                     {
@@ -2891,47 +2961,42 @@ namespace Antigravity.UI
                     if (showBorder)
                     {
                         slot.BorderHighlightImage.color = isSelected
-                            ? new Color(1.0f, 0.88f, 0.30f, 0.96f)
-                            : new Color(stanceAccentColor.r, stanceAccentColor.g, stanceAccentColor.b, 0.56f);
+                            ? AureliaGraphicsUpgrader.ColorTextAccentGold
+                            : new Color(stanceAccentColor.r, stanceAccentColor.g, stanceAccentColor.b, 0.88f);
                     }
                 }
-
-                if (slot.HeaderTagText != null)
+                if (slot.TitleBarOutline != null)
                 {
-                    if (slot.IsTactical)
-                    {
-                        slot.HeaderTagText.text = "CHIẾN THUẬT • BỔ TRỢ";
-                        slot.HeaderTagText.color = ColorCardHeaderDefault;
-                    }
-                    else if (!string.IsNullOrEmpty(stanceTag))
-                    {
-                        slot.HeaderTagText.text = $"{GetShortName(owner?.UnitName)} • {stanceTag}";
-                        slot.HeaderTagText.color = hasStanceAccent ? stanceAccentColor : ColorCardHeaderDefault;
-                    }
-                    else
-                    {
-                        slot.HeaderTagText.text = $"{GetShortName(owner?.UnitName)} • {def.CardType}";
-                        slot.HeaderTagText.color = ColorCardHeaderDefault;
-                    }
+                    slot.TitleBarOutline.effectColor = isSelected
+                        ? new Color(0.949f, 0.816f, 0.478f, 0.90f)
+                        : (hasStanceAccent
+                            ? new Color(stanceAccentColor.r, stanceAccentColor.g, stanceAccentColor.b, 0.82f)
+                            : new Color(0.290f, 0.384f, 0.522f, 0.55f));
                 }
+                ApplyCardSlotSelectionElevation(slot, isSelected);
+
                 if (slot.CostText != null)
                 {
                     slot.CostText.text = $"{def.Cost} AP";
-                    slot.CostText.color = Engine.CurrentAP >= def.Cost ? new Color(1f, 0.9f, 0.25f) : new Color(1f, 0.35f, 0.35f);
+                    slot.CostText.color = Engine.CurrentAP >= def.Cost
+                        ? AureliaGraphicsUpgrader.ColorTextAccentGold
+                        : AureliaGraphicsUpgrader.ColorTextWarningRed;
                 }
 
                 int curCd = slot.IsTactical ? Engine.GetTacticalCooldown(LocalSide, def.CardId) : (owner != null ? owner.GetCooldown(def.CardId) : 0);
-                if (slot.CooldownText != null) slot.CooldownText.text = curCd > 0 ? $"HỒI {curCd}L" : $"CD {def.Cooldown}L";
+                if (slot.CdBadgeObject != null)
+                {
+                    slot.CdBadgeObject.SetActive(curCd > 0);
+                }
+                if (slot.CooldownText != null)
+                {
+                    slot.CooldownText.text = curCd > 0 ? $"HỒI {curCd}L" : string.Empty;
+                }
                 if (slot.TitleText != null)
                 {
                     slot.TitleText.text = displayName;
-                    slot.TitleText.color = hasStanceAccent ? Color.Lerp(Color.white, stanceAccentColor, 0.32f) : Color.white;
+                    slot.TitleText.color = AureliaGraphicsUpgrader.ColorTextPrimary;
                 }
-                if (slot.StatsLineText != null)
-                {
-                    slot.StatsLineText.text = $"{def.TargetRange} | {(def.DamageMultiplier > 0 ? $"{Mathf.RoundToInt(def.DamageMultiplier * 100f)}% ATK" : "Hỗ Trợ")}";
-                }
-                if (slot.DescriptionText != null) slot.DescriptionText.text = displayDesc;
                 if (slot.ArtworkImage != null)
                 {
                     Sprite art = (slot.Card != null && slot.Card.CardArtwork != null)
@@ -3189,7 +3254,7 @@ namespace Antigravity.UI
             rootRt.offsetMin = Vector2.zero;
             rootRt.offsetMax = Vector2.zero;
             Image dimImg = towerRelicModalRoot.GetComponent<Image>();
-            dimImg.color = new Color(0.02f, 0.03f, 0.07f, 0.90f);
+            dimImg.color = AureliaGraphicsUpgrader.ColorBackdropModal;
             dimImg.raycastTarget = true;
 
             GameObject window = new GameObject("RelicWindow", typeof(RectTransform), typeof(Image));
@@ -3272,7 +3337,7 @@ namespace Antigravity.UI
 
                 Button pickBtn = CreateSimpleButton($"Pick_{relic.Id}", card.transform, font, $"CHỌN & LÊN TẦNG {nextFloor}",
                     new Color(0.76f, 0.50f, 0.14f), new Vector2(0.08f, 0.05f), new Vector2(0.92f, 0.20f));
-                AureliaGraphicsUpgrader.ApplyBeveledFrame(pickBtn.GetComponent<Image>(), DarkFantasyFrameStyle.GoldActionButton, false, true);
+                AureliaGraphicsUpgrader.ApplyButtonTheme(pickBtn, ButtonTone.Primary, true);
                 Text btnLbl = pickBtn.GetComponentInChildren<Text>();
                 if (btnLbl != null)
                 {
@@ -3394,21 +3459,22 @@ namespace Antigravity.UI
                 branchOverlayRoot.transform.SetParent(safeRoot, false);
                 RectTransform rt = branchOverlayRoot.GetComponent<RectTransform>();
                 rt.anchorMin = Vector2.zero; rt.anchorMax = Vector2.one; rt.offsetMin = Vector2.zero; rt.offsetMax = Vector2.zero;
-                branchOverlayRoot.GetComponent<Image>().color = new Color(0.02f, 0.04f, 0.08f, 0.90f);
+                branchOverlayRoot.GetComponent<Image>().color = AureliaGraphicsUpgrader.ColorBackdropModal;
 
                 GameObject card = new GameObject("Panel", typeof(RectTransform), typeof(Image));
                 card.transform.SetParent(branchOverlayRoot.transform, false);
                 RectTransform crt = card.GetComponent<RectTransform>();
                 crt.anchorMin = new Vector2(0.12f, 0.20f); crt.anchorMax = new Vector2(0.88f, 0.80f);
                 crt.offsetMin = Vector2.zero; crt.offsetMax = Vector2.zero;
-                card.GetComponent<Image>().color = new Color(0.10f, 0.14f, 0.22f, 0.98f);
+                AureliaGraphicsUpgrader.ApplyBeveledFrame(card.GetComponent<Image>(), DarkFantasyFrameStyle.ObsidianPanel);
 
-                CreateSimpleText("Title", card.transform, font, 30, new Color(1f, 0.82f, 0.25f), new Vector2(0.05f, 0.78f), new Vector2(0.95f, 0.94f))
+                CreateSimpleText("Title", card.transform, font, 30, AureliaGraphicsUpgrader.ColorTextAccentGold, new Vector2(0.05f, 0.78f), new Vector2(0.95f, 0.94f))
                     .text = "NGÃ RẼ ĐỊNH MỆNH — CHỌN NHÁNH CHƯƠNG 3";
-                CreateSimpleText("Desc", card.transform, font, 21, Color.white, new Vector2(0.05f, 0.42f), new Vector2(0.95f, 0.76f))
+                CreateSimpleText("Desc", card.transform, font, 21, AureliaGraphicsUpgrader.ColorTextPrimary, new Vector2(0.05f, 0.42f), new Vector2(0.95f, 0.76f))
                     .text = "Sự thật về Lò Thái Dương đã phơi bày! Bạn sẽ nghe lệnh Tổng Giám Mục Solarius để giữ ánh sáng cho thủ đô, hay liên minh với Vua Krag'thar (mở khóa Vua Goblin vào đội hình!) để lật đổ Giáo Hội?";
 
-                Button btnA = CreateSimpleButton("BranchA", card.transform, font, "NHÁNH 3A: PHỤC TÙNG GIÁO HỘI", new Color(0.60f, 0.24f, 0.24f), new Vector2(0.06f, 0.10f), new Vector2(0.48f, 0.34f));
+                Button btnA = CreateSimpleButton("BranchA", card.transform, font, "NHÁNH 3A: PHỤC TÙNG GIÁO HỘI", new Color(0.56f, 0.18f, 0.21f), new Vector2(0.06f, 0.10f), new Vector2(0.48f, 0.34f));
+                AureliaGraphicsUpgrader.ApplyButtonTheme(btnA, ButtonTone.Danger);
                 btnA.onClick.AddListener(() =>
                 {
                     JsonSaveService.ChooseAct3Branch(Act3BranchKind.SubmitToChurch);
@@ -3416,7 +3482,8 @@ namespace Antigravity.UI
                     onChosen?.Invoke();
                 });
 
-                Button btnB = CreateSimpleButton("BranchB", card.transform, font, "NHÁNH 3B: LIÊN MINH ASH-KIN (+VUA GOBLIN)", new Color(0.18f, 0.56f, 0.36f), new Vector2(0.52f, 0.10f), new Vector2(0.94f, 0.34f));
+                Button btnB = CreateSimpleButton("BranchB", card.transform, font, "NHÁNH 3B: LIÊN MINH ASH-KIN (+VUA GOBLIN)", new Color(0.14f, 0.42f, 0.37f), new Vector2(0.52f, 0.10f), new Vector2(0.94f, 0.34f));
+                AureliaGraphicsUpgrader.ApplyButtonTheme(btnB, ButtonTone.Positive);
                 btnB.onClick.AddListener(() =>
                 {
                     JsonSaveService.ChooseAct3Branch(Act3BranchKind.AllyWithAshKin);
@@ -3433,7 +3500,8 @@ namespace Antigravity.UI
             if (BattleSessionData.CurrentGameMode != GameModeKind.Puzzle || BattleSessionData.ActivePuzzle == null || puzzleHintButton != null) return;
             Font font = ResolvePreferredFont();
             Transform safeRoot = ResolveSafeAreaRoot();
-            puzzleHintButton = CreateSimpleButton("PuzzleHintBtn", safeRoot, font, "GỢI Ý (-1 VÉ)", new Color(0.70f, 0.48f, 0.14f), new Vector2(0.38f, 0.84f), new Vector2(0.56f, 0.90f));
+            puzzleHintButton = CreateSimpleButton("PuzzleHintBtn", safeRoot, font, "GỢI Ý (-1 VÉ)", new Color(0.83f, 0.64f, 0.30f), new Vector2(0.38f, 0.84f), new Vector2(0.56f, 0.90f));
+            AureliaGraphicsUpgrader.ApplyButtonTheme(puzzleHintButton, ButtonTone.Primary);
             puzzleHintButton.onClick.AddListener(() =>
             {
                 PlayerSaveDataDto save = JsonSaveService.Load();
@@ -3514,27 +3582,72 @@ namespace Antigravity.UI
             StylePanelByPath("SafeAreaRoot/BottomCardsPanel/TacticalCardsPanel", DarkFantasyFrameStyle.ObsidianPanel, false);
             StylePanelByPath("SafeAreaRoot/CombatBannerStrip", DarkFantasyFrameStyle.ObsidianPanel, false);
 
-            if (TacticalMoveButton != null)
+            AureliaGraphicsUpgrader.ApplyButtonTheme(TacticalMoveButton, ButtonTone.Secondary);
+            AureliaGraphicsUpgrader.ApplyButtonTheme(EndTurnButton, ButtonTone.Primary, true);
+            AureliaGraphicsUpgrader.ApplyButtonTheme(PauseButton, ButtonTone.Secondary);
+
+            // Chữ HUD dịu mắt trên TopHudBar & CombatBannerStrip
+            if (StageTitleText != null) StageTitleText.color = AureliaGraphicsUpgrader.ColorTextAccentGold;
+            if (EnvironmentText != null) EnvironmentText.color = AureliaGraphicsUpgrader.ColorTextSecondary;
+            if (TurnPhaseText != null) TurnPhaseText.color = AureliaGraphicsUpgrader.ColorTextPrimary;
+            if (ApValueText != null) ApValueText.color = AureliaGraphicsUpgrader.ColorTextAccentBlue;
+            if (ActionBannerText != null) ActionBannerText.color = AureliaGraphicsUpgrader.ColorTextPrimary;
+            if (CombatLogHistoryText != null) CombatLogHistoryText.color = AureliaGraphicsUpgrader.ColorTextSecondary;
+            if (HeroCardsHintText != null) HeroCardsHintText.color = AureliaGraphicsUpgrader.ColorTextSecondary;
+
+            // Tăng độ rõ & thêm viền tối mỏng cho FrontlineLockHint / VsText trên nền sàn đấu
+            Transform lockHintTr = transform.Find("SafeAreaRoot/BattlefieldPanel/CenterVsDivider/FrontlineLockHint");
+            if (lockHintTr != null)
             {
-                AureliaGraphicsUpgrader.ApplyBeveledFrame(TacticalMoveButton.GetComponent<Image>(), DarkFantasyFrameStyle.ArcaneBlueButton);
+                Text hintTxt = lockHintTr.GetComponent<Text>();
+                if (hintTxt != null)
+                {
+                    hintTxt.color = new Color(0.84f, 0.90f, 0.96f, 0.84f);
+                    AureliaGraphicsUpgrader.EnsureSubtleOutline(hintTxt.gameObject, new Color(0f, 0f, 0f, 0.90f), 1.2f);
+                }
             }
-            if (EndTurnButton != null)
+            Transform vsTr = transform.Find("SafeAreaRoot/BattlefieldPanel/CenterVsDivider/VsText");
+            if (vsTr != null)
             {
-                AureliaGraphicsUpgrader.ApplyBeveledFrame(EndTurnButton.GetComponent<Image>(), DarkFantasyFrameStyle.GoldActionButton, false, true);
+                Text vsTxt = vsTr.GetComponent<Text>();
+                if (vsTxt != null)
+                {
+                    vsTxt.color = new Color(0.949f, 0.816f, 0.478f, 0.72f);
+                    AureliaGraphicsUpgrader.EnsureSubtleOutline(vsTxt.gameObject, new Color(0f, 0f, 0f, 0.90f), 1.2f);
+                }
             }
-            if (PauseButton != null)
-            {
-                AureliaGraphicsUpgrader.ApplyBeveledFrame(PauseButton.GetComponent<Image>(), DarkFantasyFrameStyle.ObsidianPanel);
-            }
+
             if (ResultModal != null)
             {
+                Image modalDim = ResultModal.GetComponent<Image>();
+                if (modalDim != null) modalDim.color = AureliaGraphicsUpgrader.ColorBackdropModal;
                 Transform rc = ResultModal.transform.Find("ResultCard");
                 if (rc != null) AureliaGraphicsUpgrader.ApplyBeveledFrame(rc.GetComponent<Image>(), DarkFantasyFrameStyle.ObsidianPanel);
+                if (ResultTitleText != null) ResultTitleText.color = AureliaGraphicsUpgrader.ColorTextAccentGold;
+                if (ResultDescText != null) ResultDescText.color = AureliaGraphicsUpgrader.ColorTextPrimary;
+                AureliaGraphicsUpgrader.ApplyButtonTheme(NextStageButton, ButtonTone.Primary, true);
+                AureliaGraphicsUpgrader.ApplyButtonTheme(RetryButton, ButtonTone.Positive);
+                AureliaGraphicsUpgrader.ApplyButtonTheme(ReturnPrepButton, ButtonTone.Secondary);
+                AureliaGraphicsUpgrader.ApplyButtonTheme(ReturnLobbyButton, ButtonTone.Secondary);
             }
             if (PauseModal != null)
             {
+                Image modalDim = PauseModal.GetComponent<Image>();
+                if (modalDim != null) modalDim.color = AureliaGraphicsUpgrader.ColorBackdropModal;
                 Transform pc = PauseModal.transform.Find("PauseCard");
-                if (pc != null) AureliaGraphicsUpgrader.ApplyBeveledFrame(pc.GetComponent<Image>(), DarkFantasyFrameStyle.ObsidianPanel);
+                if (pc != null)
+                {
+                    AureliaGraphicsUpgrader.ApplyBeveledFrame(pc.GetComponent<Image>(), DarkFantasyFrameStyle.ObsidianPanel);
+                    Transform pt = pc.Find("PauseTitleText");
+                    if (pt != null && pt.GetComponent<Text>() != null) pt.GetComponent<Text>().color = AureliaGraphicsUpgrader.ColorTextAccentGold;
+                    Transform ps = pc.Find("PauseSubtitleText");
+                    if (ps != null && ps.GetComponent<Text>() != null) ps.GetComponent<Text>().color = AureliaGraphicsUpgrader.ColorTextSecondary;
+                }
+                AureliaGraphicsUpgrader.ApplyButtonTheme(PauseResumeButton, ButtonTone.Positive);
+                AureliaGraphicsUpgrader.ApplyButtonTheme(PauseMuteButton, ButtonTone.Secondary);
+                AureliaGraphicsUpgrader.ApplyButtonTheme(PauseRetryButton, ButtonTone.Secondary);
+                AureliaGraphicsUpgrader.ApplyButtonTheme(PauseReturnPrepButton, ButtonTone.Secondary);
+                AureliaGraphicsUpgrader.ApplyButtonTheme(PauseReturnLobbyButton, ButtonTone.Danger);
             }
 
             UpgradeCardSlotFrames(HeroCardSlots, DarkFantasyFrameStyle.HeroCardFrame);
@@ -3554,6 +3667,7 @@ namespace Antigravity.UI
         private static void UpgradeCardSlotFrames(CombatCardSlot[] slots, DarkFantasyFrameStyle style)
         {
             if (slots == null) return;
+            Sprite hollowBorder = AureliaGraphicsUpgrader.GetHollowSelectionBorderSprite();
             for (int i = 0; i < slots.Length; i++)
             {
                 if (slots[i] == null) continue;
@@ -3563,9 +3677,567 @@ namespace Antigravity.UI
                 }
                 if (slots[i].BorderHighlightImage != null)
                 {
-                    AureliaGraphicsUpgrader.ApplyGoldSheenMaterial(slots[i].BorderHighlightImage, 0.35f);
+                    // Dùng khung viền rỗng ruột 9-slice (fillCenter = false) và gỡ GoldSheen để KHÔNG BAO GIỜ che hình Artwork
+                    slots[i].BorderHighlightImage.sprite = hollowBorder;
+                    slots[i].BorderHighlightImage.type = Image.Type.Sliced;
+                    slots[i].BorderHighlightImage.fillCenter = false;
+                    slots[i].BorderHighlightImage.material = null;
+                    slots[i].BorderHighlightImage.raycastTarget = false;
+                }
+                if (slots[i].CardButton != null)
+                {
+                    ColorBlock cb = slots[i].CardButton.colors;
+                    cb.normalColor = Color.white;
+                    cb.highlightedColor = Color.white;
+                    cb.pressedColor = new Color(0.92f, 0.92f, 0.92f, 1f);
+                    cb.selectedColor = Color.white;
+                    cb.disabledColor = new Color(0.75f, 0.77f, 0.82f, 0.90f);
+                    cb.colorMultiplier = 1f;
+                    slots[i].CardButton.colors = cb;
                 }
             }
+        }
+
+        private void EnsureMinimalCombatCardLayouts()
+        {
+            if (HeroCardSlots != null)
+            {
+                for (int i = 0; i < HeroCardSlots.Length; i++)
+                {
+                    EnsureSingleMinimalCombatCardLayout(HeroCardSlots[i], false);
+                }
+            }
+            if (TacticalCardSlots != null)
+            {
+                for (int i = 0; i < TacticalCardSlots.Length; i++)
+                {
+                    EnsureSingleMinimalCombatCardLayout(TacticalCardSlots[i], true);
+                }
+            }
+        }
+
+        private static void EnsureSingleMinimalCombatCardLayout(CombatCardSlot slot, bool isTactical)
+        {
+            if (slot == null || slot.HasInitializedMinimalLayout) return;
+
+            Transform cardRoot = slot.CardButton != null
+                ? slot.CardButton.transform
+                : (slot.BackgroundImage != null ? slot.BackgroundImage.transform : null);
+            if (cardRoot == null) return;
+
+            slot.HasInitializedMinimalLayout = true;
+
+            // 1. Ẩn hoàn toàn các thành phần mô tả / thông số dài dòng trên mặt thẻ (Phương án A)
+            if (slot.HeaderTagText != null) slot.HeaderTagText.gameObject.SetActive(false);
+            Transform headerTagTr = cardRoot.Find("HeaderTag");
+            if (headerTagTr != null) headerTagTr.gameObject.SetActive(false);
+
+            if (slot.StatsLineText != null) slot.StatsLineText.gameObject.SetActive(false);
+            if (slot.DescriptionText != null)
+            {
+                slot.DescriptionText.gameObject.SetActive(false);
+                if (slot.DescriptionText.transform.parent != null && slot.DescriptionText.transform.parent != cardRoot)
+                {
+                    slot.DescriptionText.transform.parent.gameObject.SetActive(false);
+                }
+            }
+            Transform descBgTr = cardRoot.Find("DescriptionBg");
+            if (descBgTr != null) descBgTr.gameObject.SetActive(false);
+
+            // 2. Phóng rộng khung ArtworkImage sắc nét (khớp cả HeroCard 224x168 và TacticalCard 182x168)
+            if (slot.ArtworkImage != null)
+            {
+                RectTransform artRt = slot.ArtworkImage.rectTransform;
+                artRt.anchorMin = new Vector2(0.03f, 0.25f);
+                artRt.anchorMax = new Vector2(0.97f, 0.96f);
+                artRt.offsetMin = Vector2.zero;
+                artRt.offsetMax = Vector2.zero;
+                slot.ArtworkImage.preserveAspect = true;
+                slot.ArtworkImage.color = Color.white;
+                slot.ArtworkImage.raycastTarget = false;
+            }
+
+            // 3. Tạo (hoặc tái sử dụng idempotent) dải nền tối TitleBarBg ở cạnh dưới
+            Transform existingBar = cardRoot.Find("TitleBarBg");
+            GameObject titleBarObj;
+            if (existingBar != null)
+            {
+                titleBarObj = existingBar.gameObject;
+            }
+            else
+            {
+                titleBarObj = new GameObject("TitleBarBg", typeof(RectTransform), typeof(Image), typeof(Outline));
+                titleBarObj.transform.SetParent(cardRoot, false);
+            }
+
+            RectTransform barRt = titleBarObj.GetComponent<RectTransform>();
+            barRt.anchorMin = new Vector2(0.02f, 0.02f);
+            barRt.anchorMax = new Vector2(0.98f, 0.24f);
+            barRt.offsetMin = Vector2.zero;
+            barRt.offsetMax = Vector2.zero;
+
+            Image barImg = titleBarObj.GetComponent<Image>() ?? titleBarObj.AddComponent<Image>();
+            barImg.color = new Color(0.03f, 0.05f, 0.10f, 0.92f);
+            barImg.raycastTarget = false;
+
+            Outline barOutline = titleBarObj.GetComponent<Outline>() ?? titleBarObj.AddComponent<Outline>();
+            barOutline.effectColor = new Color(0.86f, 0.72f, 0.34f, 0.45f);
+            barOutline.effectDistance = new Vector2(1f, -1f);
+
+            slot.TitleBarBg = titleBarObj;
+            slot.TitleBarOutline = barOutline;
+            titleBarObj.SetActive(true);
+
+            // 4. Đưa TitleText căn giữa gọn bên trong TitleBarBg (Tier 3, trắng dịu + Outline đen)
+            if (slot.TitleText != null)
+            {
+                slot.TitleText.transform.SetParent(titleBarObj.transform, false);
+                RectTransform titleRt = slot.TitleText.rectTransform;
+                titleRt.anchorMin = new Vector2(0.04f, 0.04f);
+                titleRt.anchorMax = new Vector2(0.96f, 0.96f);
+                titleRt.offsetMin = Vector2.zero;
+                titleRt.offsetMax = Vector2.zero;
+
+                slot.TitleText.alignment = TextAnchor.MiddleCenter;
+                slot.TitleText.color = AureliaGraphicsUpgrader.ColorTextPrimary;
+                AureliaGraphicsUpgrader.ApplyTypographyRange(
+                    slot.TitleText,
+                    isTactical ? 13 : 14,
+                    isTactical ? 17 : 18,
+                    FontStyle.Bold,
+                    true,
+                    1.3f);
+                slot.TitleText.raycastTarget = false;
+            }
+
+            // 5. Tinh chỉnh 2 huy hiệu góc trên (CostBadge & CdBadge) rõ nét trên nền Artwork
+            Transform costBadgeTr = null;
+            if (slot.CostText != null)
+            {
+                slot.CostText.alignment = TextAnchor.MiddleCenter;
+                AureliaGraphicsUpgrader.ApplyTypographyRange(slot.CostText, 13, 17, FontStyle.Bold, true, 1.1f);
+                slot.CostText.raycastTarget = false;
+
+                if (slot.CostText.transform.parent != null && slot.CostText.transform.parent != cardRoot)
+                {
+                    costBadgeTr = slot.CostText.transform.parent;
+                    RectTransform cbRt = costBadgeTr.GetComponent<RectTransform>();
+                    if (cbRt != null)
+                    {
+                        cbRt.anchorMin = isTactical ? new Vector2(0.71f, 0.78f) : new Vector2(0.74f, 0.78f);
+                        cbRt.anchorMax = new Vector2(0.97f, 0.96f);
+                        cbRt.offsetMin = Vector2.zero;
+                        cbRt.offsetMax = Vector2.zero;
+                    }
+                    Outline cbOutline = costBadgeTr.GetComponent<Outline>() ?? costBadgeTr.gameObject.AddComponent<Outline>();
+                    cbOutline.effectColor = new Color(0.95f, 0.80f, 0.28f, 0.60f);
+                    cbOutline.effectDistance = new Vector2(1f, -1f);
+                }
+            }
+
+            Transform cdBadgeTr = null;
+            if (slot.CooldownText != null)
+            {
+                slot.CooldownText.alignment = TextAnchor.MiddleCenter;
+                slot.CooldownText.color = new Color(0.86f, 0.95f, 1.0f, 1f);
+                AureliaGraphicsUpgrader.ApplyTypographyRange(slot.CooldownText, 12, 16, FontStyle.Bold, true, 1.1f);
+                slot.CooldownText.raycastTarget = false;
+
+                if (slot.CooldownText.transform.parent != null && slot.CooldownText.transform.parent != cardRoot)
+                {
+                    cdBadgeTr = slot.CooldownText.transform.parent;
+                    slot.CdBadgeObject = cdBadgeTr.gameObject;
+                    RectTransform cdRt = cdBadgeTr.GetComponent<RectTransform>();
+                    if (cdRt != null)
+                    {
+                        cdRt.anchorMin = new Vector2(0.03f, 0.78f);
+                        cdRt.anchorMax = new Vector2(0.32f, 0.96f);
+                        cdRt.offsetMin = Vector2.zero;
+                        cdRt.offsetMax = Vector2.zero;
+                    }
+                    Outline cdOutline = cdBadgeTr.GetComponent<Outline>() ?? cdBadgeTr.gameObject.AddComponent<Outline>();
+                    cdOutline.effectColor = new Color(0.42f, 0.78f, 1.0f, 0.60f);
+                    cdOutline.effectDistance = new Vector2(1f, -1f);
+                    slot.CdBadgeObject.SetActive(false);
+                }
+                else
+                {
+                    slot.CdBadgeObject = slot.CooldownText.gameObject;
+                    slot.CdBadgeObject.SetActive(false);
+                }
+            }
+
+            if (slot.OverlayText != null)
+            {
+                AureliaGraphicsUpgrader.ApplyTypographyRange(slot.OverlayText, 13, 18, FontStyle.Bold, true, 1.2f);
+            }
+
+            // 6. Thứ tự lớp hiển thị: Artwork dưới cùng -> TitleBarBg -> Cost/CD -> Viền rỗng BorderHighlight -> LockOverlay trên cùng
+            titleBarObj.transform.SetAsLastSibling();
+            if (costBadgeTr != null) costBadgeTr.SetAsLastSibling();
+            if (cdBadgeTr != null) cdBadgeTr.SetAsLastSibling();
+            if (slot.BorderHighlightImage != null)
+            {
+                slot.BorderHighlightImage.sprite = AureliaGraphicsUpgrader.GetHollowSelectionBorderSprite();
+                slot.BorderHighlightImage.type = Image.Type.Sliced;
+                slot.BorderHighlightImage.fillCenter = false;
+                slot.BorderHighlightImage.material = null;
+                slot.BorderHighlightImage.raycastTarget = false;
+                slot.BorderHighlightImage.transform.SetAsLastSibling();
+            }
+            if (slot.OverlayObject != null) slot.OverlayObject.transform.SetAsLastSibling();
+        }
+
+        private void EnsureCompactArenaAndCardDockLayout()
+        {
+            if (hasAppliedCompactArenaLayout) return;
+            hasAppliedCompactArenaLayout = true;
+
+            Transform safeRoot = transform.Find("SafeAreaRoot") ?? transform;
+
+            // 1. Tái phân bổ chiều cao 4 tầng màn hình (thu gọn khay thẻ + mở rộng sân đấu +92px)
+            SetOffsetYIfPresent(safeRoot.Find("TopHudBar"), -64f, -4f);
+            SetOffsetYIfPresent(safeRoot.Find("CombatBannerStrip"), -106f, -68f);
+            SetOffsetYIfPresent(safeRoot.Find("BottomCardsPanel"), 6f, 214f);
+            SetOffsetYIfPresent(safeRoot.Find("BattlefieldPanel"), 220f, -114f);
+
+            // 2. Gom gọn Khay 3 Thẻ Tướng (47.5%) & 4 Thẻ Chiến Thuật 1 hàng x 4 (49.5%)
+            Transform bottomDock = safeRoot.Find("BottomCardsPanel");
+            if (bottomDock != null)
+            {
+                Transform heroPanel = bottomDock.Find("HeroCardsPanel");
+                if (heroPanel != null)
+                {
+                    SetAnchorsZeroOffset(heroPanel as RectTransform, new Vector2(0.01f, 0f), new Vector2(0.485f, 1f));
+                    Transform heroHdr = heroPanel.Find("HeroCardsHeader");
+                    if (heroHdr != null)
+                    {
+                        SetAnchorsZeroOffset(heroHdr as RectTransform, new Vector2(0.015f, 0.855f), new Vector2(0.985f, 0.99f));
+                    }
+                    Transform heroGridTr = heroPanel.Find("HeroCardsGrid");
+                    if (heroGridTr != null)
+                    {
+                        RectTransform hgRt = heroGridTr as RectTransform;
+                        if (hgRt != null)
+                        {
+                            hgRt.offsetMin = new Vector2(8f, 4f);
+                            hgRt.offsetMax = new Vector2(-8f, -30f);
+                        }
+                        GridLayoutGroup hGrid = heroGridTr.GetComponent<GridLayoutGroup>();
+                        if (hGrid != null)
+                        {
+                            hGrid.constraint = GridLayoutGroup.Constraint.FixedRowCount;
+                            hGrid.constraintCount = 1;
+                            hGrid.childAlignment = TextAnchor.MiddleCenter;
+                            hGrid.cellSize = new Vector2(224f, 168f);
+                            hGrid.spacing = new Vector2(14f, 0f);
+                        }
+                    }
+                }
+
+                Transform tacPanel = bottomDock.Find("TacticalCardsPanel");
+                if (tacPanel != null)
+                {
+                    SetAnchorsZeroOffset(tacPanel as RectTransform, new Vector2(0.495f, 0f), new Vector2(0.99f, 1f));
+                    Transform tacHdr = tacPanel.Find("TacticalCardsHeader");
+                    if (tacHdr != null)
+                    {
+                        SetAnchorsZeroOffset(tacHdr as RectTransform, new Vector2(0.02f, 0.855f), new Vector2(0.98f, 0.99f));
+                    }
+                    Transform tacGridTr = tacPanel.Find("TacticalCardsGrid");
+                    if (tacGridTr != null)
+                    {
+                        RectTransform tgRt = tacGridTr as RectTransform;
+                        if (tgRt != null)
+                        {
+                            tgRt.offsetMin = new Vector2(8f, 4f);
+                            tgRt.offsetMax = new Vector2(-8f, -30f);
+                        }
+                        GridLayoutGroup tGrid = tacGridTr.GetComponent<GridLayoutGroup>();
+                        if (tGrid != null)
+                        {
+                            tGrid.constraint = GridLayoutGroup.Constraint.FixedRowCount;
+                            tGrid.constraintCount = 1;
+                            tGrid.childAlignment = TextAnchor.MiddleCenter;
+                            tGrid.cellSize = new Vector2(182f, 168f);
+                            tGrid.spacing = new Vector2(12f, 0f);
+                        }
+                    }
+                }
+            }
+
+            // 3. Mở rộng lưới 2x3 hai bên (36.5% mỗi bên, giữ 27% sân giữa thoáng cho đường lao chém & VS)
+            Transform arena = safeRoot.Find("BattlefieldPanel");
+            if (arena != null)
+            {
+                SetAnchorsZeroOffset(arena.Find("PlayerGridSide") as RectTransform, new Vector2(0.00f, 0f), new Vector2(0.365f, 1f));
+                SetAnchorsZeroOffset(arena.Find("EnemyGridSide") as RectTransform, new Vector2(0.635f, 0f), new Vector2(1.00f, 1f));
+                SetAnchorsZeroOffset(arena.Find("CenterVsDivider") as RectTransform, new Vector2(0.365f, 0f), new Vector2(0.635f, 1f));
+            }
+
+            // 4. Nới rộng Sprite nhân vật & gom gọn thanh chỉ số trong 12 ô lưới
+            ApplyCompactCellLayout(PlayerCells);
+            ApplyCompactCellLayout(EnemyCells);
+
+            RebuildCardDockLayoutAndResetBasePos(HeroCardSlots);
+            RebuildCardDockLayoutAndResetBasePos(TacticalCardSlots);
+        }
+
+        private static void ApplyCompactCellLayout(CombatCellSlot[] cells)
+        {
+            if (cells == null) return;
+            for (int i = 0; i < cells.Length; i++)
+            {
+                CombatCellSlot cell = cells[i];
+                if (cell == null || cell.HasAppliedCompactCellLayout) continue;
+                cell.HasAppliedCompactCellLayout = true;
+
+                // Cụm chỉ số đáy gom gọn trong y: 0.005..0.265 để không đè chân nhân vật
+                if (cell.StatusIconsContainer != null)
+                {
+                    SetAnchorsZeroOffset(cell.StatusIconsContainer as RectTransform, new Vector2(0.04f, 0.005f), new Vector2(0.96f, 0.088f));
+                }
+                if (cell.StatusBadgesText != null)
+                {
+                    SetAnchorsZeroOffset(cell.StatusBadgesText.rectTransform, new Vector2(0.04f, 0.005f), new Vector2(0.96f, 0.088f));
+                }
+                if (cell.ResourceSlider != null)
+                {
+                    SetAnchorsZeroOffset(cell.ResourceSlider.GetComponent<RectTransform>(), new Vector2(0.10f, 0.090f), new Vector2(0.90f, 0.146f));
+                }
+                if (cell.BossPhaseBarRoot != null)
+                {
+                    SetAnchorsZeroOffset(cell.BossPhaseBarRoot.GetComponent<RectTransform>(), new Vector2(0.06f, 0.090f), new Vector2(0.94f, 0.150f));
+                }
+                if (cell.ShieldSlider != null)
+                {
+                    SetAnchorsZeroOffset(cell.ShieldSlider.GetComponent<RectTransform>(), new Vector2(0.10f, 0.148f), new Vector2(0.90f, 0.198f));
+                }
+                if (cell.HpSlider != null)
+                {
+                    SetAnchorsZeroOffset(cell.HpSlider.GetComponent<RectTransform>(), new Vector2(0.10f, 0.200f), new Vector2(0.90f, 0.265f));
+                }
+
+                // Phóng rộng nhân vật & căn hài hòa bệ đứng / vòng chọn / bóng đổ dưới chân
+                if (cell.PortraitImage != null)
+                {
+                    SetAnchorsZeroOffset(cell.PortraitImage.rectTransform, new Vector2(0.08f, 0.265f), new Vector2(0.92f, 0.915f));
+                    cell.PortraitImage.preserveAspect = true;
+                }
+                if (cell.PedestalDisc != null)
+                {
+                    SetAnchorsZeroOffset(cell.PedestalDisc.rectTransform, new Vector2(0.08f, 0.19f), new Vector2(0.92f, 0.36f));
+                }
+                if (cell.GroundShadow != null)
+                {
+                    SetAnchorsZeroOffset(cell.GroundShadow.rectTransform, new Vector2(0.16f, 0.23f), new Vector2(0.84f, 0.34f));
+                }
+                if (cell.SelectedHeroBorder != null)
+                {
+                    SetAnchorsZeroOffset(cell.SelectedHeroBorder.GetComponent<RectTransform>(), new Vector2(0.12f, 0.18f), new Vector2(0.88f, 0.44f));
+                }
+
+                // Mở rộng khung Tên (0.02..0.62) & Chỉ số (0.62..0.98) để chấm dứt cắt cụt tên tướng/quái
+                if (cell.NameText != null)
+                {
+                    SetAnchorsZeroOffset(cell.NameText.rectTransform, new Vector2(0.02f, 0.910f), new Vector2(0.62f, 1.025f));
+                    cell.NameText.alignment = TextAnchor.MiddleLeft;
+                }
+                if (cell.StatsText != null)
+                {
+                    SetAnchorsZeroOffset(cell.StatsText.rectTransform, new Vector2(0.62f, 0.910f), new Vector2(0.98f, 1.025f));
+                    cell.StatsText.alignment = TextAnchor.MiddleRight;
+                }
+
+                // Bọc PassiveBadgeText (Ý định địch / Đột kích) trong dải nền tối bán trong suốt gọn 1 dòng ngay dưới tên
+                if (cell.PassiveBadgeText != null)
+                {
+                    Transform badgeParent = cell.UnitVisualRoot != null ? cell.UnitVisualRoot : cell.PassiveBadgeText.transform.parent;
+                    if (badgeParent != null)
+                    {
+                        Transform existingPill = badgeParent.Find("PassiveBadgeBg");
+                        GameObject pillObj;
+                        if (existingPill != null)
+                        {
+                            pillObj = existingPill.gameObject;
+                        }
+                        else
+                        {
+                            pillObj = new GameObject("PassiveBadgeBg", typeof(RectTransform), typeof(Image));
+                            pillObj.transform.SetParent(badgeParent, false);
+                        }
+
+                        SetAnchorsZeroOffset(pillObj.GetComponent<RectTransform>(), new Vector2(0.04f, 0.79f), new Vector2(0.96f, 0.895f));
+                        Image pillImg = pillObj.GetComponent<Image>() ?? pillObj.AddComponent<Image>();
+                        pillImg.color = new Color(0.05f, 0.08f, 0.14f, 0.80f);
+                        pillImg.raycastTarget = false;
+
+                        cell.PassiveBadgeText.transform.SetParent(pillObj.transform, false);
+                        SetAnchorsZeroOffset(cell.PassiveBadgeText.rectTransform, new Vector2(0.03f, 0.04f), new Vector2(0.97f, 0.96f));
+                        cell.PassiveBadgeText.alignment = TextAnchor.MiddleCenter;
+                        cell.PassiveBadgeText.raycastTarget = false;
+
+                        pillObj.transform.SetAsLastSibling();
+                        pillObj.SetActive(false);
+                        cell.PassiveBadgeBg = pillObj;
+                    }
+                }
+            }
+        }
+
+        private void RebuildCardDockLayoutAndResetBasePos(CombatCardSlot[] slots)
+        {
+            if (slots == null) return;
+            RectTransform gridRt = null;
+            for (int i = 0; i < slots.Length; i++)
+            {
+                CombatCardSlot slot = slots[i];
+                if (slot == null) continue;
+                ResetCardSlotElevation(slot);
+                slot.HasCapturedBasePos = false;
+                if (gridRt == null && slot.CardButton != null && slot.CardButton.transform.parent != null)
+                {
+                    gridRt = slot.CardButton.transform.parent as RectTransform;
+                }
+            }
+            if (gridRt != null)
+            {
+                LayoutRebuilder.ForceRebuildLayoutImmediate(gridRt);
+            }
+            Canvas.ForceUpdateCanvases();
+        }
+
+        private void ApplyCombatTypographyScale()
+        {
+            Transform safeRoot = transform.Find("SafeAreaRoot") ?? transform;
+
+            // Top HUD Bar
+            AureliaGraphicsUpgrader.ApplyTypographyTier(StageTitleText, TypographyTier.Tier2_SubHeaderMetric, true);
+            AureliaGraphicsUpgrader.ApplyTypographyTier(TurnPhaseText, TypographyTier.Tier2_SubHeaderMetric, true);
+            AureliaGraphicsUpgrader.ApplyTypographyTier(ApValueText, TypographyTier.Tier2_SubHeaderMetric, true);
+            AureliaGraphicsUpgrader.ApplyTypographyRange(EnvironmentText, 13, 15, FontStyle.Normal, false);
+            AureliaGraphicsUpgrader.ApplyTypographyRange(TacticalMoveButtonText, 14, 17, FontStyle.Bold, false);
+            AureliaGraphicsUpgrader.ApplyTypographyRange(EndTurnButtonText, 14, 17, FontStyle.Bold, false);
+            if (PauseButton != null)
+            {
+                Text pauseLbl = PauseButton.GetComponentInChildren<Text>(true);
+                AureliaGraphicsUpgrader.ApplyTypographyRange(pauseLbl, 14, 17, FontStyle.Bold, false);
+            }
+
+            // Banner, Log & Headers khay thẻ
+            AureliaGraphicsUpgrader.ApplyTypographyRange(ActionBannerText, 14, 17, FontStyle.Bold, false);
+            AureliaGraphicsUpgrader.ApplyTypographyRange(CombatLogHistoryText, 13, 15, FontStyle.Normal, false);
+            AureliaGraphicsUpgrader.ApplyTypographyRange(HeroCardsHintText, 16, 20, FontStyle.Bold, false);
+
+            Text heroHdrTxt = FindTextByPath(safeRoot, "BottomCardsPanel/HeroCardsPanel/HeroCardsHeader");
+            AureliaGraphicsUpgrader.ApplyTypographyRange(heroHdrTxt, 14, 17, FontStyle.Bold, false);
+            Text tacHdrTxt = FindTextByPath(safeRoot, "BottomCardsPanel/TacticalCardsPanel/TacticalCardsHeader");
+            AureliaGraphicsUpgrader.ApplyTypographyRange(tacHdrTxt, 14, 17, FontStyle.Bold, false);
+
+            // Nhãn trên sân đấu (có Outline đen chống chìm)
+            string[] arenaMicroPaths =
+            {
+                "BattlefieldPanel/PlayerGridSide/LeftColumnLabel",
+                "BattlefieldPanel/PlayerGridSide/RightColumnLabel",
+                "BattlefieldPanel/EnemyGridSide/LeftColumnLabel",
+                "BattlefieldPanel/EnemyGridSide/RightColumnLabel",
+                "BattlefieldPanel/CenterVsDivider/FrontlineLockHint"
+            };
+            for (int i = 0; i < arenaMicroPaths.Length; i++)
+            {
+                Text t = FindTextByPath(safeRoot, arenaMicroPaths[i]);
+                AureliaGraphicsUpgrader.ApplyTypographyTier(t, TypographyTier.Tier5_CellMicroLabel, true);
+            }
+            Text vsTxt = FindTextByPath(safeRoot, "BattlefieldPanel/CenterVsDivider/VsText");
+            AureliaGraphicsUpgrader.ApplyTypographyTier(vsTxt, TypographyTier.Tier2_SubHeaderMetric, true);
+
+            // 12 ô Tướng / Quái
+            ApplyCellTypography(PlayerCells);
+            ApplyCellTypography(EnemyCells);
+
+            // ResultModal & PauseModal (hạ ResultTitleText từ 38pt xuống [24..30])
+            if (ResultTitleText != null)
+            {
+                AureliaGraphicsUpgrader.ApplyTypographyRange(ResultTitleText, 24, 30, FontStyle.Bold, true, 1.4f);
+            }
+            if (ResultDescText != null)
+            {
+                AureliaGraphicsUpgrader.ApplyTypographyRange(ResultDescText, 15, 20, FontStyle.Normal, false);
+            }
+            if (PauseModal != null)
+            {
+                Text pauseTitle = FindTextByPath(PauseModal.transform, "PauseCard/PauseTitleText");
+                AureliaGraphicsUpgrader.ApplyTypographyTier(pauseTitle, TypographyTier.Tier1_ModalHeader, true);
+                Text pauseSub = FindTextByPath(PauseModal.transform, "PauseCard/PauseSubtitleText");
+                AureliaGraphicsUpgrader.ApplyTypographyTier(pauseSub, TypographyTier.Tier4_BodyAndLog, false);
+            }
+        }
+
+        private static void ApplyCellTypography(CombatCellSlot[] cells)
+        {
+            if (cells == null) return;
+            for (int i = 0; i < cells.Length; i++)
+            {
+                CombatCellSlot cell = cells[i];
+                if (cell == null) continue;
+
+                AureliaGraphicsUpgrader.ApplyTypographyRange(cell.NameText, 12, 14, FontStyle.Bold, true, 1.1f);
+                AureliaGraphicsUpgrader.ApplyTypographyRange(cell.StatsText, 11, 13, FontStyle.Bold, true, 1.1f);
+                AureliaGraphicsUpgrader.ApplyTypographyRange(cell.PassiveBadgeText, 11, 13, FontStyle.Bold, true, 1.1f);
+                AureliaGraphicsUpgrader.ApplyTypographyTier(cell.HpText, TypographyTier.Tier5_CellMicroLabel, true);
+                AureliaGraphicsUpgrader.ApplyTypographyTier(cell.ShieldText, TypographyTier.Tier5_CellMicroLabel, true);
+                AureliaGraphicsUpgrader.ApplyTypographyTier(cell.ResourceText, TypographyTier.Tier5_CellMicroLabel, true);
+                AureliaGraphicsUpgrader.ApplyTypographyTier(cell.StatusBadgesText, TypographyTier.Tier5_CellMicroLabel, true);
+                AureliaGraphicsUpgrader.ApplyTypographyTier(cell.BossPhaseBadgeText, TypographyTier.Tier5_CellMicroLabel, true);
+                AureliaGraphicsUpgrader.ApplyTypographyTier(cell.RoyalAuthorityBadgeText, TypographyTier.Tier5_CellMicroLabel, true);
+                AureliaGraphicsUpgrader.ApplyTypographyTier(cell.EmptyLabelText, TypographyTier.Tier5_CellMicroLabel, true);
+
+                for (int s = 0; s < cell.SpawnedStatusIcons.Count; s++)
+                {
+                    ApplyStatusIconTypography(cell.SpawnedStatusIcons[s]);
+                }
+            }
+        }
+
+        private static void ApplyStatusIconTypography(StatusIconUI icon)
+        {
+            if (icon == null) return;
+            LayoutElement le = icon.GetComponent<LayoutElement>();
+            if (le != null)
+            {
+                le.minWidth = 74f;
+                le.preferredWidth = 84f;
+                le.minHeight = 18f;
+                le.preferredHeight = 19f;
+            }
+            AureliaGraphicsUpgrader.ApplyTypographyRange(icon.CodeText, 11, 12, FontStyle.Bold, true, 1.0f);
+            AureliaGraphicsUpgrader.ApplyTypographyRange(icon.StackText, 11, 12, FontStyle.Bold, true, 1.0f);
+            AureliaGraphicsUpgrader.ApplyTypographyRange(icon.DurationText, 11, 12, FontStyle.Bold, true, 1.0f);
+        }
+
+        private static void SetOffsetYIfPresent(Transform tr, float offsetMinY, float offsetMaxY)
+        {
+            if (tr == null) return;
+            RectTransform rt = tr as RectTransform;
+            if (rt == null) return;
+            rt.offsetMin = new Vector2(rt.offsetMin.x, offsetMinY);
+            rt.offsetMax = new Vector2(rt.offsetMax.x, offsetMaxY);
+        }
+
+        private static void SetAnchorsZeroOffset(RectTransform rt, Vector2 aMin, Vector2 aMax)
+        {
+            if (rt == null) return;
+            rt.anchorMin = aMin;
+            rt.anchorMax = aMax;
+            rt.offsetMin = Vector2.zero;
+            rt.offsetMax = Vector2.zero;
+        }
+
+        private static Text FindTextByPath(Transform root, string path)
+        {
+            if (root == null || string.IsNullOrEmpty(path)) return null;
+            Transform tr = root.Find(path);
+            return tr != null ? tr.GetComponent<Text>() : null;
         }
 
         private static void UpgradeCellBarVisuals(CombatCellSlot[] cells)
@@ -3579,6 +4251,11 @@ namespace Antigravity.UI
                 AureliaGraphicsUpgrader.EnhanceSliderVisuals(cell.ShieldSlider);
                 AureliaGraphicsUpgrader.EnhanceSliderVisuals(cell.ResourceSlider);
                 AureliaGraphicsUpgrader.EnhanceSliderVisuals(cell.BossSecondHpBarSlider);
+                if (cell.EmptyLabelText != null)
+                {
+                    cell.EmptyLabelText.color = new Color(0.84f, 0.90f, 0.96f, 0.85f);
+                    AureliaGraphicsUpgrader.EnsureSubtleOutline(cell.EmptyLabelText.gameObject, new Color(0f, 0f, 0f, 0.90f), 1.2f);
+                }
             }
         }
 
@@ -3724,8 +4401,11 @@ namespace Antigravity.UI
         {
             if (string.IsNullOrEmpty(fullName)) return "Đơn vị";
             int idx = fullName.IndexOf('(');
-            if (idx > 0) return fullName.Substring(0, idx).Trim();
-            return fullName.Length > 14 ? fullName.Substring(0, 14) : fullName;
+            string trimmed = idx > 0 ? fullName.Substring(0, idx).Trim() : fullName.Trim();
+            if (trimmed.Length <= 20) return trimmed;
+            int lastSpace = trimmed.LastIndexOf(' ', 20);
+            if (lastSpace >= 10) return trimmed.Substring(0, lastSpace).TrimEnd();
+            return trimmed.Substring(0, 20).TrimEnd();
         }
 
         private void ResetPendingInteractionOnly()
