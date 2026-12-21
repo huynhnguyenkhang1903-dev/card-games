@@ -46,7 +46,9 @@ public static class BattleSessionData
     public static PuzzleDefinitionDto ActivePuzzle = null;
     public static TeamSide LocalPvpSide = TeamSide.Player;
     public static PvpFaction LocalPvpFaction = PvpFaction.Light;
+    public static PvpFaction OpponentPvpFaction = PvpFaction.Shadow;
     public static bool IsLightAndShadowMatch = false;
+    public static bool IsPvpBotMatch = false;
     public static string PvpRoomCode = string.Empty;
     public static string PvpOpponentName = string.Empty;
     public static string PvpOpponentTitle = string.Empty;
@@ -235,6 +237,11 @@ public static class BattleSessionData
         ResetTowerRun();
     }
 
+    public static void ClearAllBattleSession()
+    {
+        ResetToDefault();
+    }
+
     public static void ConfigureCampaignStage(StageDefinitionDto stage, EnemyStats goblinStats, EnemyStats goblinKingStats)
     {
         if (stage == null) return;
@@ -293,7 +300,9 @@ public static class BattleSessionData
         ActivePuzzle = null;
         LocalPvpSide = localSide;
         LocalPvpFaction = localFaction;
+        OpponentPvpFaction = localFaction == PvpFaction.Light ? PvpFaction.Shadow : PvpFaction.Light;
         IsLightAndShadowMatch = isLightAndShadow;
+        IsPvpBotMatch = false;
         PvpRoomCode = roomCode ?? string.Empty;
         PvpOpponentName = string.IsNullOrWhiteSpace(opponentName) ? "Đối thủ PvP" : opponentName.Trim();
         PvpOpponentTitle = opponentTitle ?? string.Empty;
@@ -311,11 +320,86 @@ public static class BattleSessionData
             : "Đấu trường 1v1 thời gian thực: Đột kích sân địch, Va chạm, Địa hình & Thẻ biến hình!";
     }
 
+    public static void ConfigurePvpBotBattle(
+        PvpFaction localFaction,
+        PvpFaction botFaction,
+        List<UnitSetupSlotDto> playerSlots,
+        List<UnitSetupSlotDto> botSlots)
+    {
+        GameCatalog.EnsureInitialized();
+        ResetTowerRun();
+        ClearPhotonPvpSession();
+
+        CurrentGameMode = GameModeKind.AsyncArena;
+        CurrentStageId = "PVP_BOT_FACTION";
+        CurrentPuzzleId = string.Empty;
+        ActivePuzzle = null;
+
+        LocalPvpSide = TeamSide.Player;
+        LocalPvpFaction = localFaction;
+        OpponentPvpFaction = botFaction;
+        IsLightAndShadowMatch = true;
+        IsPvpBotMatch = true;
+        PvpRoomCode = "VS_BOT";
+        PvpOpponentName = $"Máy ({GameCatalog.GetFactionDisplayName(botFaction)})";
+        PvpOpponentTitle = "Bot Chiến Thuật";
+
+        string localLabel = localFaction == PvpFaction.Light ? "ÁNH SÁNG" : "BÓNG TỐI";
+        string botLabel = botFaction == PvpFaction.Light ? "ÁNH SÁNG" : "BÓNG TỐI";
+
+        BattleStartConfigDto cfg = new BattleStartConfigDto
+        {
+            MatchId = $"BOT_{Guid.NewGuid().ToString("N").Substring(0, 8)}",
+            MatchSeed = Environment.TickCount ^ Guid.NewGuid().GetHashCode(),
+            GameMode = GameModeKind.AsyncArena,
+            StageId = "PVP_BOT_FACTION",
+            StageName = $"ĐẤU VỚI MÁY | {localLabel} vs {botLabel}",
+            EnvironmentName = $"Bị động: {GameCatalog.GetFactionPassiveName(localFaction)}",
+            IsPvpMode = false,
+            HasFireEnvironment = false,
+            MaxTurnsLimit = 0,
+            OverrideStartingAP = -1,
+            PlayerFaction = localFaction,
+            EnemyFaction = botFaction,
+            EnableFactionPassives = true,
+            EnableCardAiForEnemy = true,
+            Rules = BattleRulesConfig.CreateEnhanced()
+        };
+
+        if (playerSlots != null)
+        {
+            for (int i = 0; i < playerSlots.Count; i++)
+            {
+                if (playerSlots[i] != null) cfg.Units.Add(playerSlots[i]);
+            }
+        }
+        if (botSlots != null)
+        {
+            for (int i = 0; i < botSlots.Count; i++)
+            {
+                if (botSlots[i] != null) cfg.Units.Add(botSlots[i]);
+            }
+        }
+
+        cfg.PlayerTacticalCardIds.AddRange(GameCatalog.GetFactionTacticalCardIds(localFaction));
+        cfg.EnemyTacticalCardIds.AddRange(GameCatalog.GetFactionTacticalCardIds(botFaction));
+
+        PvpStartConfig = cfg;
+        PvpInitialSnapshot = null;
+
+        StageIndex = 0;
+        StageName = cfg.StageName;
+        EnvironmentEffectName = cfg.EnvironmentName;
+        EnvironmentEffectDescription = GameCatalog.GetFactionPassiveDescription(localFaction);
+    }
+
     public static void ClearPhotonPvpSession()
     {
         LocalPvpSide = TeamSide.Player;
         LocalPvpFaction = PvpFaction.Light;
+        OpponentPvpFaction = PvpFaction.Shadow;
         IsLightAndShadowMatch = false;
+        IsPvpBotMatch = false;
         PvpRoomCode = string.Empty;
         PvpOpponentName = string.Empty;
         PvpOpponentTitle = string.Empty;

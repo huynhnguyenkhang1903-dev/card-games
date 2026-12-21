@@ -14,6 +14,7 @@ namespace Aurelia.Core
         public bool PrimaryTargetLostHp;
         public bool IsFirstStrikeRelicActive;
         public bool DealtDamageToEnemy;
+        public bool ShadowPassiveDotHitTriggered;
     }
 
     public interface ICardEffect
@@ -37,7 +38,11 @@ namespace Aurelia.Core
             { CardEffectKind.DetonateDoTs, new DetonateDoTEffect() },
             { CardEffectKind.ForcePush, new ForcePushCardEffect() },
             { CardEffectKind.ForcePull, new ForcePullCardEffect() },
-            { CardEffectKind.TurnDamageBuff, new TurnDamageBuffEffect() }
+            { CardEffectKind.TurnDamageBuff, new TurnDamageBuffEffect() },
+            { CardEffectKind.LifestealDamage, new LifestealDamageEffect() },
+            { CardEffectKind.AllEnemiesLifestealDamage, new AllEnemiesLifestealDamageEffect() },
+            { CardEffectKind.ShadowFrenzy, new ShadowFrenzyEffect() },
+            { CardEffectKind.LifeSiphon, new LifeSiphonEffect() }
         };
 
         public static void ExecuteEffect(CardEffectContext ctx)
@@ -99,6 +104,26 @@ namespace Aurelia.Core
             if (ctx.Caster.PassiveId == "PASSIVE_ASSASSIN_TOXIC_BLADE" &&
                 evalTarget != null &&
                 evalTarget.Statuses.HasAnyDoT())
+            {
+                bonusBuff += 0.20f;
+            }
+
+            // Shadow Faction Passive (Lời Nguyền Tro Tàn): +12% damage vs DoT-afflicted enemies (tối đa 1 lần/đơn vị/lượt)
+            if (ctx.Engine != null &&
+                ctx.Card != null &&
+                ctx.Card.CardType != DomainCardType.Tactical &&
+                ctx.Engine.CanTriggerShadowFactionPassive(ctx.Caster) &&
+                evalTarget != null &&
+                evalTarget.OwnerSide != ctx.Caster.OwnerSide &&
+                evalTarget.Statuses.HasAnyDoT())
+            {
+                bonusBuff += 0.12f;
+            }
+
+            // ShadowAshScout Ult bonus: +20% extra damage when invading enemy board
+            if (ctx.Card != null &&
+                string.Equals(ctx.Card.CardId, "CARD_SHADOW_SCOUT_ULT", StringComparison.OrdinalIgnoreCase) &&
+                ctx.Caster.IsInvading)
             {
                 bonusBuff += 0.20f;
             }
@@ -170,6 +195,10 @@ namespace Aurelia.Core
             }
             int raw = CardDamageMath.ComputeRawDamage(ctx, -1f, ctx.PrimaryTarget);
             int pen = CardDamageMath.ComputeArmorPenetration(ctx, ctx.PrimaryTarget);
+            if (ctx.PrimaryTarget.OwnerSide != ctx.Caster.OwnerSide && ctx.PrimaryTarget.Statuses.HasAnyDoT())
+            {
+                ctx.ShadowPassiveDotHitTriggered = true;
+            }
             ctx.Engine.ApplyDamage(ctx.Caster, ctx.PrimaryTarget, raw, false, 1.0f, pen);
             if (ctx.PrimaryTarget.OwnerSide != ctx.Caster.OwnerSide) ctx.DealtDamageToEnemy = true;
             ctx.PrimaryTargetLostHp = ctx.PrimaryTarget.CurrentHP < hpBefore;
@@ -193,6 +222,10 @@ namespace Aurelia.Core
             }
             int raw = CardDamageMath.ComputeRawDamage(ctx, -1f, ctx.PrimaryTarget);
             int pen = CardDamageMath.ComputeArmorPenetration(ctx, ctx.PrimaryTarget);
+            if (ctx.PrimaryTarget.OwnerSide != ctx.Caster.OwnerSide && ctx.PrimaryTarget.Statuses.HasAnyDoT())
+            {
+                ctx.ShadowPassiveDotHitTriggered = true;
+            }
             ctx.Engine.ApplyDamage(ctx.Caster, ctx.PrimaryTarget, raw, false, 1.0f, pen);
             if (ctx.PrimaryTarget.OwnerSide != ctx.Caster.OwnerSide) ctx.DealtDamageToEnemy = true;
             if (!ctx.PrimaryTarget.IsDead && ctx.PrimaryTarget.CurrentHP < hpBefore)
@@ -208,7 +241,6 @@ namespace Aurelia.Core
         {
             if (ctx.PrimaryTarget == null || ctx.PrimaryTarget.IsDead) return;
             float secondaryRatio = ctx.Spec.FloatParam > 0f ? ctx.Spec.FloatParam : 0.5f;
-            int raw = CardDamageMath.ComputeRawDamage(ctx);
             int pen = CardDamageMath.ComputeArmorPenetration(ctx);
 
             List<UnitState> targets = ctx.Engine.Grid.GetBlastTargets(ctx.PrimaryTarget.BoardSide, ctx.PrimaryTarget.Row, ctx.PrimaryTarget.Col);
@@ -217,7 +249,12 @@ namespace Aurelia.Core
                 UnitState t = targets[i];
                 if (t == null || t.IsDead || t == ctx.Caster) continue;
                 bool isCenter = t.Col == ctx.PrimaryTarget.Col;
-                int hitDmg = isCenter ? raw : (int)Math.Round(raw * secondaryRatio, MidpointRounding.AwayFromZero);
+                int rawForTarget = CardDamageMath.ComputeRawDamage(ctx, -1f, t);
+                int hitDmg = isCenter ? rawForTarget : (int)Math.Round(rawForTarget * secondaryRatio, MidpointRounding.AwayFromZero);
+                if (t.OwnerSide != ctx.Caster.OwnerSide && t.Statuses.HasAnyDoT())
+                {
+                    ctx.ShadowPassiveDotHitTriggered = true;
+                }
                 ctx.Engine.ApplyDamage(ctx.Caster, t, hitDmg, false, 1.0f, pen);
                 if (t.OwnerSide != ctx.Caster.OwnerSide) ctx.DealtDamageToEnemy = true;
             }
@@ -250,6 +287,10 @@ namespace Aurelia.Core
                 int pen = CardDamageMath.ComputeArmorPenetration(ctx, t);
                 float ratio = t.Row == 0 ? frontRatio : backRatio;
                 int hitDmg = (int)Math.Round(raw * ratio, MidpointRounding.AwayFromZero);
+                if (t.OwnerSide != ctx.Caster.OwnerSide && t.Statuses.HasAnyDoT())
+                {
+                    ctx.ShadowPassiveDotHitTriggered = true;
+                }
                 ctx.Engine.ApplyDamage(ctx.Caster, t, hitDmg, false, 1.0f, pen);
                 if (t.OwnerSide != ctx.Caster.OwnerSide) ctx.DealtDamageToEnemy = true;
             }
@@ -260,7 +301,6 @@ namespace Aurelia.Core
     {
         public void Execute(CardEffectContext ctx)
         {
-            int raw = CardDamageMath.ComputeRawDamage(ctx);
             int pen = CardDamageMath.ComputeArmorPenetration(ctx);
             TeamSide targetOwner = ctx.Caster.OwnerSide == TeamSide.Player ? TeamSide.Enemy : TeamSide.Player;
             List<UnitState> targets = ctx.Engine.Grid.GetLivingUnitsByOwner(targetOwner);
@@ -268,7 +308,12 @@ namespace Aurelia.Core
             {
                 if (!targets[i].IsDead)
                 {
-                    ctx.Engine.ApplyDamage(ctx.Caster, targets[i], raw, false, 1.0f, pen);
+                    if (targets[i].Statuses.HasAnyDoT())
+                    {
+                        ctx.ShadowPassiveDotHitTriggered = true;
+                    }
+                    int rawEach = CardDamageMath.ComputeRawDamage(ctx, -1f, targets[i]);
+                    ctx.Engine.ApplyDamage(ctx.Caster, targets[i], rawEach, false, 1.0f, pen);
                     ctx.DealtDamageToEnemy = true;
                 }
             }
@@ -430,6 +475,126 @@ namespace Aurelia.Core
         {
             float bonus = ctx.Spec.FloatParam > 0f ? ctx.Spec.FloatParam : 0.25f;
             ctx.Engine.AddTurnDamageBuff(ctx.Caster.OwnerSide, bonus);
+        }
+    }
+
+    public class LifestealDamageEffect : ICardEffect
+    {
+        public void Execute(CardEffectContext ctx)
+        {
+            if (ctx.PrimaryTarget == null || ctx.PrimaryTarget.IsDead) return;
+            int hpBefore = ctx.PrimaryTarget.CurrentHP;
+            int shieldBefore = ctx.PrimaryTarget.CurrentShield;
+            int raw = CardDamageMath.ComputeRawDamage(ctx, -1f, ctx.PrimaryTarget);
+            int pen = CardDamageMath.ComputeArmorPenetration(ctx, ctx.PrimaryTarget);
+            if (ctx.PrimaryTarget.OwnerSide != ctx.Caster.OwnerSide && ctx.PrimaryTarget.Statuses.HasAnyDoT())
+            {
+                ctx.ShadowPassiveDotHitTriggered = true;
+            }
+            ctx.Engine.ApplyDamage(ctx.Caster, ctx.PrimaryTarget, raw, false, 1.0f, pen);
+            if (ctx.PrimaryTarget.OwnerSide != ctx.Caster.OwnerSide) ctx.DealtDamageToEnemy = true;
+            ctx.PrimaryTargetLostHp = ctx.PrimaryTarget.CurrentHP < hpBefore;
+
+            int actualDealt = Math.Max(0, (hpBefore - ctx.PrimaryTarget.CurrentHP) + (shieldBefore - ctx.PrimaryTarget.CurrentShield));
+            float ratio = ctx.Spec.FloatParam > 0f ? ctx.Spec.FloatParam : 0.35f;
+            int healAmt = (int)Math.Round(actualDealt * ratio, MidpointRounding.AwayFromZero);
+            if (healAmt > 0 && !ctx.Caster.IsDead)
+            {
+                ctx.Engine.HealUnit(ctx.Caster, ctx.Caster, healAmt);
+            }
+        }
+    }
+
+    public class AllEnemiesLifestealDamageEffect : ICardEffect
+    {
+        public void Execute(CardEffectContext ctx)
+        {
+            int pen = CardDamageMath.ComputeArmorPenetration(ctx);
+            TeamSide targetOwner = ctx.Caster.OwnerSide == TeamSide.Player ? TeamSide.Enemy : TeamSide.Player;
+            List<UnitState> targets = ctx.Engine.Grid.GetLivingUnitsByOwner(targetOwner);
+            int totalDealt = 0;
+
+            for (int i = 0; i < targets.Count; i++)
+            {
+                UnitState t = targets[i];
+                if (t == null || t.IsDead) continue;
+                int hpBefore = t.CurrentHP;
+                int shieldBefore = t.CurrentShield;
+                if (t.Statuses.HasAnyDoT())
+                {
+                    ctx.ShadowPassiveDotHitTriggered = true;
+                }
+                int rawEach = CardDamageMath.ComputeRawDamage(ctx, -1f, t);
+                ctx.Engine.ApplyDamage(ctx.Caster, t, rawEach, false, 1.0f, pen);
+                ctx.DealtDamageToEnemy = true;
+                totalDealt += Math.Max(0, (hpBefore - t.CurrentHP) + (shieldBefore - t.CurrentShield));
+            }
+
+            float ratio = ctx.Spec.FloatParam > 0f ? ctx.Spec.FloatParam : 0.25f;
+            int healAmt = (int)Math.Round(totalDealt * ratio, MidpointRounding.AwayFromZero);
+            if (healAmt > 0 && !ctx.Caster.IsDead)
+            {
+                ctx.Engine.HealUnit(ctx.Caster, ctx.Caster, healAmt);
+            }
+        }
+    }
+
+    public class ShadowFrenzyEffect : ICardEffect
+    {
+        public void Execute(CardEffectContext ctx)
+        {
+            float bonus = ctx.Spec.FloatParam > 0f ? ctx.Spec.FloatParam : 0.35f;
+            int hpCost = ctx.Spec.IntParam > 0 ? ctx.Spec.IntParam : 50;
+            ctx.Engine.AddTurnDamageBuff(ctx.Caster.OwnerSide, bonus);
+
+            List<UnitState> allies = ctx.Engine.Grid.GetLivingUnitsByOwner(ctx.Caster.OwnerSide);
+            for (int i = 0; i < allies.Count; i++)
+            {
+                UnitState ally = allies[i];
+                if (ally == null || ally.IsDead) continue;
+                int maxRemovable = Math.Max(0, ally.CurrentHP - 1);
+                int actualLoss = Math.Min(hpCost, maxRemovable);
+                if (actualLoss > 0)
+                {
+                    ally.CurrentHP -= actualLoss;
+                    ctx.Engine.EmitEvent(CombatEventKind.TrueDamage, ctx.Caster.UnitId, ally.UnitId,
+                        ally.BoardSide, ally.Row, ally.Col, actualLoss, $"-{actualLoss}");
+                }
+            }
+        }
+    }
+
+    public class LifeSiphonEffect : ICardEffect
+    {
+        public void Execute(CardEffectContext ctx)
+        {
+            int trueDmg = ctx.Spec.IntParam > 0 ? ctx.Spec.IntParam : 75;
+            int healAmt = ctx.Spec.FloatParam > 0f ? (int)Math.Round(ctx.Spec.FloatParam, MidpointRounding.AwayFromZero) : 150;
+
+            if (ctx.PrimaryTarget != null && !ctx.PrimaryTarget.IsDead && ctx.PrimaryTarget.OwnerSide != ctx.Caster.OwnerSide)
+            {
+                ctx.Engine.ApplyDamage(ctx.Caster, ctx.PrimaryTarget, trueDmg, true, 1.0f, 0);
+                ctx.DealtDamageToEnemy = true;
+            }
+
+            List<UnitState> allies = ctx.Engine.Grid.GetLivingUnitsByOwner(ctx.Caster.OwnerSide);
+            UnitState lowest = null;
+            float minRatio = 2.0f;
+            for (int i = 0; i < allies.Count; i++)
+            {
+                UnitState a = allies[i];
+                if (a == null || a.IsDead) continue;
+                float ratio = a.MaxHP > 0 ? (float)a.CurrentHP / a.MaxHP : 1f;
+                if (lowest == null || ratio < minRatio || (Math.Abs(ratio - minRatio) < 0.0001f && a.CurrentHP < lowest.CurrentHP))
+                {
+                    minRatio = ratio;
+                    lowest = a;
+                }
+            }
+            if (lowest != null && healAmt > 0)
+            {
+                ctx.Engine.HealUnit(ctx.Caster, lowest, healAmt);
+            }
         }
     }
 }

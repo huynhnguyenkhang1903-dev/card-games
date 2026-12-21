@@ -169,19 +169,43 @@ namespace Aurelia.UnityClient
 
         private static string ResolveFallbackArtworkCardId(string cardId)
         {
-            if (string.Equals(cardId, "CARD_GOBLINKING_BASIC", StringComparison.OrdinalIgnoreCase))
+            if (string.IsNullOrEmpty(cardId)) return null;
+            string upper = cardId.ToUpperInvariant();
+            switch (upper)
             {
-                return "CARD_GOLEM_BASIC";
+                // GoblinKingAlly / ShadowKragthar
+                case "CARD_GOBLINKING_BASIC": return "CARD_GOLEM_BASIC";
+                case "CARD_GOBLINKING_SKILL": return "CARD_TACTICAL_ATTACK_UP";
+                case "CARD_GOBLINKING_ULT": return "CARD_GOLEM_ULT";
+
+                // ShadowAshGuard
+                case "CARD_SHADOW_GUARD_BASIC": return "CARD_GOLEM_BASIC";
+                case "CARD_SHADOW_GUARD_SKILL": return "CARD_PALADIN_SKILL";
+                case "CARD_SHADOW_GUARD_ULT": return "CARD_GOLEM_ULT";
+
+                // ShadowAshScout
+                case "CARD_SHADOW_SCOUT_BASIC": return "CARD_ASSASSIN_BASIC";
+                case "CARD_SHADOW_SCOUT_SKILL": return "CARD_ASSASSIN_SKILL";
+                case "CARD_SHADOW_SCOUT_ULT": return "CARD_ASSASSIN_ULT";
+
+                // ShadowAshShaman
+                case "CARD_SHADOW_SHAMAN_BASIC": return "CARD_MAGE_BASIC";
+                case "CARD_SHADOW_SHAMAN_SKILL": return "CARD_MAGE_SKILL";
+                case "CARD_SHADOW_SHAMAN_ULT": return "CARD_MAGE_ULT";
+
+                // ShadowEclipseLord
+                case "CARD_SHADOW_ECLIPSE_BASIC": return "CARD_MAGE_BASIC";
+                case "CARD_SHADOW_ECLIPSE_SKILL": return "CARD_SNIPER_ULT";
+                case "CARD_SHADOW_ECLIPSE_ULT": return "CARD_MAGE_ULT";
+
+                // Shadow Faction 4 Tactical Cards
+                case "CARD_SHADOW_CURSE": return "CARD_ASSASSIN_SKILL";
+                case "CARD_SHADOW_FRENZY": return "CARD_TACTICAL_ATTACK_UP";
+                case "CARD_SHADOW_PLAGUE": return "CARD_MAGE_SKILL";
+                case "CARD_SHADOW_SIPHON": return "CARD_TACTICAL_HEAL";
+
+                default: return null;
             }
-            if (string.Equals(cardId, "CARD_GOBLINKING_SKILL", StringComparison.OrdinalIgnoreCase))
-            {
-                return "CARD_TACTICAL_ATTACK_UP";
-            }
-            if (string.Equals(cardId, "CARD_GOBLINKING_ULT", StringComparison.OrdinalIgnoreCase))
-            {
-                return "CARD_GOLEM_ULT";
-            }
-            return null;
         }
 
         private static void ScanLoadedHeroes()
@@ -254,6 +278,7 @@ namespace Aurelia.UnityClient
             }
 
             if (string.Equals(templateId, "GoblinKingAlly", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(templateId, "ShadowKragthar", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(templateId, "GoblinKing", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(templateId, "BOSS_GOBLIN_KING", StringComparison.OrdinalIgnoreCase))
             {
@@ -262,6 +287,9 @@ namespace Aurelia.UnityClient
             }
 
             if (string.Equals(templateId, "Goblin", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(templateId, "ShadowAshGuard", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(templateId, "ShadowAshScout", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(templateId, "ShadowAshShaman", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(templateId, "ENEMY_GOBLIN", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(templateId, "ENEMY_GOBLIN_GUARD", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(templateId, "ENEMY_GOBLIN_SHAMAN", StringComparison.OrdinalIgnoreCase))
@@ -277,7 +305,8 @@ namespace Aurelia.UnityClient
                 if (paladin != null) return paladin.FullBody != null ? paladin.FullBody : paladin.Portrait;
             }
 
-            if (string.Equals(templateId, "BOSS_HUNGRY_SUN", StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(templateId, "BOSS_HUNGRY_SUN", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(templateId, "ShadowEclipseLord", StringComparison.OrdinalIgnoreCase))
             {
                 CharacterStats mage = GetHero("Mage");
                 if (mage != null) return mage.FullBody != null ? mage.FullBody : mage.Portrait;

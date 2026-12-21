@@ -367,6 +367,10 @@ namespace Aurelia.Core
         public bool HasFireEnvironment;
         public int MaxTurnsLimit;
         public int OverrideStartingAP = -1;
+        public PvpFaction PlayerFaction = PvpFaction.Light;
+        public PvpFaction EnemyFaction = PvpFaction.Shadow;
+        public bool EnableFactionPassives;
+        public bool EnableCardAiForEnemy;
         public BattleRulesConfig Rules;
         public List<string> ActiveRelicIds = new List<string>();
         public List<GridCoordDto> InitialEnemyLavaCells = new List<GridCoordDto>();
@@ -442,6 +446,10 @@ namespace Aurelia.Core
         public bool IsPvpMode;
         public bool HasFireEnvironment;
         public int MaxTurnsLimit;
+        public PvpFaction PlayerFaction = PvpFaction.Light;
+        public PvpFaction EnemyFaction = PvpFaction.Shadow;
+        public bool EnableFactionPassives;
+        public bool EnableCardAiForEnemy;
         public bool IsBattleEnded;
         public bool HasWinner;
         public TeamSide WinnerSide;

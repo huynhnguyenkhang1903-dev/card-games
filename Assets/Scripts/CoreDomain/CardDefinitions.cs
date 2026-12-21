@@ -17,7 +17,11 @@ namespace Aurelia.Core
         DetonateDoTs = 9,
         ForcePush = 10,
         ForcePull = 11,
-        TurnDamageBuff = 12
+        TurnDamageBuff = 12,
+        LifestealDamage = 13,
+        AllEnemiesLifestealDamage = 14,
+        ShadowFrenzy = 15,
+        LifeSiphon = 16
     }
 
     [Serializable]
@@ -61,6 +65,7 @@ namespace Aurelia.Core
         public int BaseATK;
         public int BaseDEF;
         public int APContribution;
+        public bool IgnoreFrontlineLock;
         public string PassiveId = string.Empty;
         public string PassiveName = string.Empty;
         public string PassiveDescription = string.Empty;
@@ -130,6 +135,105 @@ namespace Aurelia.Core
         {
             EnsureInitialized();
             return cards.Values;
+        }
+
+        public static List<string> GetFactionHeroIds(PvpFaction faction)
+        {
+            EnsureInitialized();
+            if (faction == PvpFaction.Shadow)
+            {
+                return new List<string>
+                {
+                    "ShadowKragthar",
+                    "ShadowAshGuard",
+                    "ShadowAshScout",
+                    "ShadowAshShaman",
+                    "ShadowEclipseLord"
+                };
+            }
+            return new List<string>
+            {
+                "Paladin",
+                "Sniper",
+                "Assassin",
+                "Mage",
+                "MagmaGolem"
+            };
+        }
+
+        public static List<string> GetFactionDefaultTeam(PvpFaction faction)
+        {
+            EnsureInitialized();
+            if (faction == PvpFaction.Shadow)
+            {
+                return new List<string>
+                {
+                    "ShadowKragthar",
+                    "ShadowAshGuard",
+                    "ShadowAshScout",
+                    "ShadowAshShaman"
+                };
+            }
+            return new List<string>
+            {
+                "Paladin",
+                "Assassin",
+                "Sniper",
+                "Mage"
+            };
+        }
+
+        public static List<string> GetFactionTacticalCardIds(PvpFaction faction)
+        {
+            EnsureInitialized();
+            if (faction == PvpFaction.Shadow)
+            {
+                return new List<string>
+                {
+                    "CARD_SHADOW_CURSE",
+                    "CARD_SHADOW_FRENZY",
+                    "CARD_SHADOW_PLAGUE",
+                    "CARD_SHADOW_SIPHON"
+                };
+            }
+            return new List<string>
+            {
+                "CARD_TACTICAL_SHIELD",
+                "CARD_TACTICAL_ATTACK_UP",
+                "CARD_TACTICAL_CLEANSE",
+                "CARD_TACTICAL_HEAL"
+            };
+        }
+
+        public static bool IsHeroValidForFaction(string heroId, PvpFaction faction)
+        {
+            if (string.IsNullOrWhiteSpace(heroId)) return false;
+            List<string> allowed = GetFactionHeroIds(faction);
+            for (int i = 0; i < allowed.Count; i++)
+            {
+                if (string.Equals(allowed[i], heroId.Trim(), StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        public static string GetFactionDisplayName(PvpFaction faction)
+        {
+            return faction == PvpFaction.Shadow ? "PHE BÓNG TỐI" : "PHE ÁNH SÁNG";
+        }
+
+        public static string GetFactionPassiveName(PvpFaction faction)
+        {
+            return faction == PvpFaction.Shadow ? "Lời Nguyền Tro Tàn" : "Thánh Quang Bảo Hộ";
+        }
+
+        public static string GetFactionPassiveDescription(PvpFaction faction)
+        {
+            return faction == PvpFaction.Shadow
+                ? "Đánh bằng thẻ lên địch đang dính DoT tăng +12% sát thương và hồi +15 HP (tối đa 1 lần/đơn vị/lượt)."
+                : "Đầu lượt, đồng minh % HP thấp nhất nhận +50 Khiên, đồng minh khác +20 Khiên (+15 Khiên nếu đứng trên ô Thánh Quang).";
         }
 
         private static void RegisterCards()
@@ -496,6 +600,271 @@ namespace Aurelia.Core
                     new CardEffectSpec { Kind = CardEffectKind.Heal, IntParam = 250 }
                 }
             });
+
+            // ==================== SHADOW FACTION PLAYABLE UNIT CARDS ====================
+            // ShadowAshGuard
+            AddCard(new CardDefinition
+            {
+                CardId = "CARD_SHADOW_GUARD_BASIC",
+                CardName = "Chùy Hắc Thiết",
+                CardType = DomainCardType.BasicAttack,
+                TargetRange = DomainTargetRange.SingleFrontline,
+                Cost = 1,
+                Cooldown = 0,
+                DamageMultiplier = 1.0f,
+                Description = "Gây 100% ATK (Tiền tuyến) và tự nhận 55 Khiên.",
+                Effects = new List<CardEffectSpec>
+                {
+                    new CardEffectSpec { Kind = CardEffectKind.Damage },
+                    new CardEffectSpec { Kind = CardEffectKind.Shield, IntParam = 55, FloatParam = 0f, ApplyToSelf = true }
+                }
+            });
+            AddCard(new CardDefinition
+            {
+                CardId = "CARD_SHADOW_GUARD_SKILL",
+                CardName = "Chiến Khiên Tro Tàn",
+                CardType = DomainCardType.Skill,
+                TargetRange = DomainTargetRange.Self,
+                Cost = 2,
+                Cooldown = 2,
+                DamageMultiplier = 0f,
+                Description = "Tự kích hoạt Khiêu khích 2 lượt và nhận 110 Khiên.",
+                Effects = new List<CardEffectSpec>
+                {
+                    new CardEffectSpec { Kind = CardEffectKind.ApplyStatus, StatusType = DomainStatusType.Taunt, Duration = 2, Stack = 1, ApplyToSelf = true },
+                    new CardEffectSpec { Kind = CardEffectKind.Shield, IntParam = 110, FloatParam = 0f, ApplyToSelf = true }
+                }
+            });
+            AddCard(new CardDefinition
+            {
+                CardId = "CARD_SHADOW_GUARD_ULT",
+                CardName = "Xung Kích Phá Trận",
+                CardType = DomainCardType.Ultimate,
+                TargetRange = DomainTargetRange.SingleFrontline,
+                Cost = 4,
+                Cooldown = 4,
+                DamageMultiplier = 1.3f,
+                Description = "Gây 130% ATK, đẩy lùi mục tiêu, gắn Trói chân 1 lượt và nhận 140 Khiên.",
+                Effects = new List<CardEffectSpec>
+                {
+                    new CardEffectSpec { Kind = CardEffectKind.Damage },
+                    new CardEffectSpec { Kind = CardEffectKind.ForcePush },
+                    new CardEffectSpec { Kind = CardEffectKind.ApplyStatus, StatusType = DomainStatusType.Root, Duration = 1, Stack = 1 },
+                    new CardEffectSpec { Kind = CardEffectKind.Shield, IntParam = 140, FloatParam = 0f, ApplyToSelf = true }
+                }
+            });
+
+            // ShadowAshScout
+            AddCard(new CardDefinition
+            {
+                CardId = "CARD_SHADOW_SCOUT_BASIC",
+                CardName = "Dao Găm Tro Lạnh",
+                CardType = DomainCardType.BasicAttack,
+                TargetRange = DomainTargetRange.SingleFrontline,
+                Cost = 1,
+                Cooldown = 0,
+                DamageMultiplier = 1.0f,
+                Description = "Đánh đơn 100% ATK (bỏ khóa tiền tuyến) và gắn 1 tầng Chảy máu (2 lượt).",
+                Effects = new List<CardEffectSpec>
+                {
+                    new CardEffectSpec { Kind = CardEffectKind.Damage },
+                    new CardEffectSpec { Kind = CardEffectKind.ApplyStatus, StatusType = DomainStatusType.Bleed, Duration = 2, Stack = 1 }
+                }
+            });
+            AddCard(new CardDefinition
+            {
+                CardId = "CARD_SHADOW_SCOUT_SKILL",
+                CardName = "Mũi Tên Độc Tro",
+                CardType = DomainCardType.Skill,
+                TargetRange = DomainTargetRange.SingleFrontline,
+                Cost = 2,
+                Cooldown = 2,
+                DamageMultiplier = 0.9f,
+                Description = "Gây 90% ATK, gắn 2 tầng Độc (3 lượt) và Dễ tổn thương (+50%, 2 lượt).",
+                Effects = new List<CardEffectSpec>
+                {
+                    new CardEffectSpec { Kind = CardEffectKind.Damage },
+                    new CardEffectSpec { Kind = CardEffectKind.ApplyStatus, StatusType = DomainStatusType.Poison, Duration = 3, Stack = 2 },
+                    new CardEffectSpec { Kind = CardEffectKind.ApplyStatus, StatusType = DomainStatusType.Vulnerability, Duration = 2, Stack = 1, FloatParam = 0.5f }
+                }
+            });
+            AddCard(new CardDefinition
+            {
+                CardId = "CARD_SHADOW_SCOUT_ULT",
+                CardName = "Đoạt Mệnh Tro Tàn",
+                CardType = DomainCardType.Ultimate,
+                TargetRange = DomainTargetRange.SingleFrontline,
+                Cost = 4,
+                Cooldown = 4,
+                DamageMultiplier = 1.25f,
+                ArmorPenetration = 20,
+                Description = "Gây 125% ATK (+20 Xuyên giáp, +20% nếu Đột kích) và kích nổ toàn bộ DoT thành sát thương chuẩn.",
+                Effects = new List<CardEffectSpec>
+                {
+                    new CardEffectSpec { Kind = CardEffectKind.Damage },
+                    new CardEffectSpec { Kind = CardEffectKind.DetonateDoTs }
+                }
+            });
+
+            // ShadowAshShaman
+            AddCard(new CardDefinition
+            {
+                CardId = "CARD_SHADOW_SHAMAN_BASIC",
+                CardName = "Hắc Hỏa Địa Tâm",
+                CardType = DomainCardType.BasicAttack,
+                TargetRange = DomainTargetRange.SingleFrontline,
+                Cost = 2,
+                Cooldown = 0,
+                DamageMultiplier = 1.0f,
+                Description = "Gây 100% ATK, gắn 1 tầng Thiêu đốt (2 lượt) và tạo ô Dung Nham dưới chân mục tiêu.",
+                Effects = new List<CardEffectSpec>
+                {
+                    new CardEffectSpec { Kind = CardEffectKind.Damage },
+                    new CardEffectSpec { Kind = CardEffectKind.ApplyStatus, StatusType = DomainStatusType.Burn, Duration = 2, Stack = 1 }
+                }
+            });
+            AddCard(new CardDefinition
+            {
+                CardId = "CARD_SHADOW_SHAMAN_SKILL",
+                CardName = "Lời Nguyền Câm Lặng",
+                CardType = DomainCardType.Skill,
+                TargetRange = DomainTargetRange.BlastRow,
+                Cost = 2,
+                Cooldown = 2,
+                DamageMultiplier = 0.85f,
+                Description = "Nổ lan hàng ngang (85% ATK chính, 45% kề) và gắn Câm lặng 1 lượt lên mục tiêu chính.",
+                Effects = new List<CardEffectSpec>
+                {
+                    new CardEffectSpec { Kind = CardEffectKind.BlastDamage, FloatParam = 0.45f / 0.85f },
+                    new CardEffectSpec { Kind = CardEffectKind.ApplyStatus, StatusType = DomainStatusType.Silence, Duration = 1, Stack = 1 }
+                }
+            });
+            AddCard(new CardDefinition
+            {
+                CardId = "CARD_SHADOW_SHAMAN_ULT",
+                CardName = "Bão Tro Tàn Hút Hồn",
+                CardType = DomainCardType.Ultimate,
+                TargetRange = DomainTargetRange.AllEnemies,
+                Cost = 4,
+                Cooldown = 4,
+                DamageMultiplier = 0.8f,
+                Description = "Gây 80% ATK toàn địch, gắn 1 Thiêu đốt (2 lượt) và hồi 25% tổng sát thương gây ra.",
+                Effects = new List<CardEffectSpec>
+                {
+                    new CardEffectSpec { Kind = CardEffectKind.AllEnemiesLifestealDamage, FloatParam = 0.25f },
+                    new CardEffectSpec { Kind = CardEffectKind.ApplyStatus, StatusType = DomainStatusType.Burn, Duration = 2, Stack = 1, ApplyToAllEnemies = true }
+                }
+            });
+
+            // ShadowEclipseLord
+            AddCard(new CardDefinition
+            {
+                CardId = "CARD_SHADOW_ECLIPSE_BASIC",
+                CardName = "Tia Nhật Thực",
+                CardType = DomainCardType.BasicAttack,
+                TargetRange = DomainTargetRange.SingleFrontline,
+                Cost = 2,
+                Cooldown = 0,
+                DamageMultiplier = 1.0f,
+                Description = "Gây 100% ATK và hút máu bằng 35% sát thương thực gây ra.",
+                Effects = new List<CardEffectSpec>
+                {
+                    new CardEffectSpec { Kind = CardEffectKind.LifestealDamage, FloatParam = 0.35f }
+                }
+            });
+            AddCard(new CardDefinition
+            {
+                CardId = "CARD_SHADOW_ECLIPSE_SKILL",
+                CardName = "Thương Bóng Đêm",
+                CardType = DomainCardType.Skill,
+                TargetRange = DomainTargetRange.PierceColumn,
+                Cost = 3,
+                Cooldown = 3,
+                DamageMultiplier = 1.0f,
+                Description = "Bắn xuyên dọc cột (120% ATK trước, 85% ATK sau) và gắn Dễ tổn thương (+50%, 2 lượt).",
+                Effects = new List<CardEffectSpec>
+                {
+                    new CardEffectSpec { Kind = CardEffectKind.PierceDamage, FloatParam = 1.2f, IntParam = 85 },
+                    new CardEffectSpec { Kind = CardEffectKind.ApplyStatus, StatusType = DomainStatusType.Vulnerability, Duration = 2, Stack = 1, FloatParam = 0.5f }
+                }
+            });
+            AddCard(new CardDefinition
+            {
+                CardId = "CARD_SHADOW_ECLIPSE_ULT",
+                CardName = "Nguyền Rủa Nhật Thực",
+                CardType = DomainCardType.Ultimate,
+                TargetRange = DomainTargetRange.AllEnemies,
+                Cost = 4,
+                Cooldown = 4,
+                DamageMultiplier = 0.85f,
+                Description = "Gây 85% ATK toàn bộ địch, gắn 1 Thiêu đốt và 1 Chảy máu (2 lượt).",
+                Effects = new List<CardEffectSpec>
+                {
+                    new CardEffectSpec { Kind = CardEffectKind.AllEnemiesDamage },
+                    new CardEffectSpec { Kind = CardEffectKind.ApplyStatus, StatusType = DomainStatusType.Burn, Duration = 2, Stack = 1, ApplyToAllEnemies = true },
+                    new CardEffectSpec { Kind = CardEffectKind.ApplyStatus, StatusType = DomainStatusType.Bleed, Duration = 2, Stack = 1, ApplyToAllEnemies = true }
+                }
+            });
+
+            // ==================== SHADOW FACTION TACTICAL CARDS ====================
+            AddCard(new CardDefinition
+            {
+                CardId = "CARD_SHADOW_CURSE",
+                CardName = "Ấn Ký Suy Yếu",
+                CardType = DomainCardType.Tactical,
+                TargetRange = DomainTargetRange.SingleFrontline,
+                Cost = 2,
+                Cooldown = 2,
+                Description = "Gắn Dễ tổn thương (+50%, 2 lượt) và 1 tầng Độc (2 lượt) lên 1 kẻ địch.",
+                Effects = new List<CardEffectSpec>
+                {
+                    new CardEffectSpec { Kind = CardEffectKind.ApplyStatus, StatusType = DomainStatusType.Vulnerability, Duration = 2, Stack = 1, FloatParam = 0.5f },
+                    new CardEffectSpec { Kind = CardEffectKind.ApplyStatus, StatusType = DomainStatusType.Poison, Duration = 2, Stack = 1 }
+                }
+            });
+            AddCard(new CardDefinition
+            {
+                CardId = "CARD_SHADOW_FRENZY",
+                CardName = "Cuồng Nộ Hắc Ám",
+                CardType = DomainCardType.Tactical,
+                TargetRange = DomainTargetRange.AllAllies,
+                Cost = 2,
+                Cooldown = 2,
+                Description = "+35% ATK toàn đội lượt này; mỗi đồng minh mất 50 HP (giữ tối thiểu 1 HP).",
+                Effects = new List<CardEffectSpec>
+                {
+                    new CardEffectSpec { Kind = CardEffectKind.ShadowFrenzy, FloatParam = 0.35f, IntParam = 50 }
+                }
+            });
+            AddCard(new CardDefinition
+            {
+                CardId = "CARD_SHADOW_PLAGUE",
+                CardName = "Dịch Bệnh Tro Tàn",
+                CardType = DomainCardType.Tactical,
+                TargetRange = DomainTargetRange.BlastRow,
+                Cost = 2,
+                Cooldown = 3,
+                Description = "Gắn 1 Chảy máu và 1 Thiêu đốt (2 lượt) lên 1 kẻ địch và tối đa 2 ô kề cùng hàng.",
+                Effects = new List<CardEffectSpec>
+                {
+                    new CardEffectSpec { Kind = CardEffectKind.ApplyStatus, StatusType = DomainStatusType.Bleed, Duration = 2, Stack = 1, ApplyToBlastNeighbors = true },
+                    new CardEffectSpec { Kind = CardEffectKind.ApplyStatus, StatusType = DomainStatusType.Burn, Duration = 2, Stack = 1, ApplyToBlastNeighbors = true }
+                }
+            });
+            AddCard(new CardDefinition
+            {
+                CardId = "CARD_SHADOW_SIPHON",
+                CardName = "Hút Huyết Địa Tâm",
+                CardType = DomainCardType.Tactical,
+                TargetRange = DomainTargetRange.SingleFrontline,
+                Cost = 3,
+                Cooldown = 3,
+                Description = "Gây 75 Sát thương chuẩn lên 1 kẻ địch và hồi 150 HP cho đồng minh % HP thấp nhất.",
+                Effects = new List<CardEffectSpec>
+                {
+                    new CardEffectSpec { Kind = CardEffectKind.LifeSiphon, IntParam = 75, FloatParam = 150f }
+                }
+            });
         }
 
         private static void RegisterHeroes()
@@ -583,6 +952,79 @@ namespace Aurelia.Core
                 PassiveDescription = "Khi Đột kích hoặc đứng Tiền tuyến, nhận +25 DEF và hồi 40 HP đầu lượt.",
                 Backstory = "Vị vua kiêu hãnh của tộc Ash-Kin, người suốt một thập kỷ qua đã giữ Mảnh Lõi Lửa cuối cùng trước những đường ống hút sinh khí của Giáo Hội. Khi nhận ra Đội Sunsworn cũng là nạn nhân của Solarius, ông lập lời thề liên minh đòi lại bình minh cho cả hai tộc.",
                 CardIds = new List<string> { "CARD_GOBLINKING_BASIC", "CARD_GOBLINKING_SKILL", "CARD_GOBLINKING_ULT" }
+            });
+
+            // ==================== SHADOW FACTION PLAYABLE HEROES (PVP) ====================
+            AddHero(new HeroDefinition
+            {
+                HeroId = "ShadowKragthar",
+                HeroName = "Vua Krag'thar (Bạo Chúa Tro Tàn)",
+                BaseHP = 1200,
+                BaseATK = 75,
+                BaseDEF = 35,
+                APContribution = 3,
+                PassiveId = "PASSIVE_GOBLIN_ROYAL_VOW",
+                PassiveName = "Lời Thề Tro Tàn",
+                PassiveDescription = "Đầu lượt khi đứng Tiền tuyến hoặc đang Đột kích, hồi 40 HP.",
+                Backstory = "Bạo Chúa Địa Tâm chỉ huy đội quân Bóng Tối Ash-Kin trong đấu trường bất đối xứng, nghiền nát tuyến đầu bằng Chùy Địa Đạo và Uy Quyền Địa Tâm.",
+                CardIds = new List<string> { "CARD_GOBLINKING_BASIC", "CARD_GOBLINKING_SKILL", "CARD_GOBLINKING_ULT" }
+            });
+            AddHero(new HeroDefinition
+            {
+                HeroId = "ShadowAshGuard",
+                HeroName = "Vệ Binh Hắc Thiết",
+                BaseHP = 1250,
+                BaseATK = 35,
+                BaseDEF = 48,
+                APContribution = 4,
+                PassiveId = "PASSIVE_SHADOW_IRON_BULWARK",
+                PassiveName = "Giáp Tro Bất Hoại",
+                PassiveDescription = "Tấm khiên kiên cố nhất của Phe Bóng Tối, giữ chân địch bằng Khiêu khích, Đẩy lùi và Trói chân.",
+                Backstory = "Hộ vệ tiên phong rèn giáp từ quặng hắc thiết dưới đáy hầm lửa, luôn đứng chắn trước mũi tên Ánh Sáng để bảo vệ các pháp sư hắc ám.",
+                CardIds = new List<string> { "CARD_SHADOW_GUARD_BASIC", "CARD_SHADOW_GUARD_SKILL", "CARD_SHADOW_GUARD_ULT" }
+            });
+            AddHero(new HeroDefinition
+            {
+                HeroId = "ShadowAshScout",
+                HeroName = "Sát Thủ Đột Kích Ash-Kin",
+                BaseHP = 820,
+                BaseATK = 105,
+                BaseDEF = 15,
+                APContribution = 2,
+                IgnoreFrontlineLock = true,
+                PassiveId = "PASSIVE_SHADOW_AMBUSH",
+                PassiveName = "Bóng Ma Phá Tuyến",
+                PassiveDescription = "Bỏ qua Khóa tiền tuyến (vẫn tôn trọng Khiêu khích) và kích nổ DoT cực mạnh khi Đột kích.",
+                Backstory = "Bậc thầy tập kích bóng đêm của tộc Ash-Kin, chuyên lẻn qua tuyến phòng thủ để tẩm độc và kết liễu xạ thủ hậu phương.",
+                CardIds = new List<string> { "CARD_SHADOW_SCOUT_BASIC", "CARD_SHADOW_SCOUT_SKILL", "CARD_SHADOW_SCOUT_ULT" }
+            });
+            AddHero(new HeroDefinition
+            {
+                HeroId = "ShadowAshShaman",
+                HeroName = "Thầy Cúng Hắc Hỏa",
+                BaseHP = 820,
+                BaseATK = 95,
+                BaseDEF = 12,
+                APContribution = 2,
+                PassiveId = "PASSIVE_SHADOW_EMBER_CURSE",
+                PassiveName = "Nghi Thức Hắc Hỏa",
+                PassiveDescription = "Thao túng Dung Nham, Câm lặng kẻ địch và hút sinh lực từ biển lửa Tro Tàn.",
+                Backstory = "Tư tế giữ ngọn lửa đen của lòng đất, triệu gọi bão tro tàn thiêu rụi toàn bộ đội hình Ánh Sáng.",
+                CardIds = new List<string> { "CARD_SHADOW_SHAMAN_BASIC", "CARD_SHADOW_SHAMAN_SKILL", "CARD_SHADOW_SHAMAN_ULT" }
+            });
+            AddHero(new HeroDefinition
+            {
+                HeroId = "ShadowEclipseLord",
+                HeroName = "Hiện Thân Nhật Thực",
+                BaseHP = 920,
+                BaseATK = 95,
+                BaseDEF = 16,
+                APContribution = 3,
+                PassiveId = "PASSIVE_SHADOW_ECLIPSE_DRAIN",
+                PassiveName = "Hút Hồn Nhật Thực",
+                PassiveDescription = "Chuyên xuyên cột, hút máu bền bỉ và phủ Thiêu đốt cùng Chảy máu khắp chiến trường.",
+                Backstory = "Thực thể sinh ra từ Đêm Nhật Thực mười năm trước, hấp thụ sinh lực chiến binh để gieo rắc bóng tối vĩnh hằng.",
+                CardIds = new List<string> { "CARD_SHADOW_ECLIPSE_BASIC", "CARD_SHADOW_ECLIPSE_SKILL", "CARD_SHADOW_ECLIPSE_ULT" }
             });
         }
 

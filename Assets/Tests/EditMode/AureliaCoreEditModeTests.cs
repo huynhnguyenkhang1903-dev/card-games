@@ -904,6 +904,453 @@ namespace Aurelia.Tests
             return string.Empty;
         }
 
+        [Test]
+        public void FactionCatalog_LightAndShadow_HaveFiveHeroesFourTacticalsAndNoOverlap()
+        {
+            GameCatalog.EnsureInitialized();
+
+            List<string> lightHeroes = GameCatalog.GetFactionHeroIds(PvpFaction.Light);
+            List<string> shadowHeroes = GameCatalog.GetFactionHeroIds(PvpFaction.Shadow);
+            List<string> lightDefault = GameCatalog.GetFactionDefaultTeam(PvpFaction.Light);
+            List<string> shadowDefault = GameCatalog.GetFactionDefaultTeam(PvpFaction.Shadow);
+            List<string> lightTacticals = GameCatalog.GetFactionTacticalCardIds(PvpFaction.Light);
+            List<string> shadowTacticals = GameCatalog.GetFactionTacticalCardIds(PvpFaction.Shadow);
+
+            Assert.AreEqual(5, lightHeroes.Count, "Phe Ánh Sáng phải có đúng 5 tướng.");
+            Assert.AreEqual(5, shadowHeroes.Count, "Phe Bóng Tối phải có đúng 5 đơn vị playable.");
+            Assert.AreEqual(4, lightDefault.Count, "Đội mặc định Phe Ánh Sáng phải có 4 tướng.");
+            Assert.AreEqual(4, shadowDefault.Count, "Đội mặc định Phe Bóng Tối phải có 4 đơn vị.");
+            Assert.AreEqual(4, lightTacticals.Count, "Phe Ánh Sáng phải có đúng 4 thẻ chiến thuật.");
+            Assert.AreEqual(4, shadowTacticals.Count, "Phe Bóng Tối phải có đúng 4 thẻ chiến thuật.");
+
+            HashSet<string> heroUnion = new HashSet<string>(System.StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < lightHeroes.Count; i++)
+            {
+                string id = lightHeroes[i];
+                HeroDefinition def = GameCatalog.GetHero(id);
+                Assert.IsNotNull(def, $"Thiếu HeroDefinition Ánh Sáng: {id}");
+                Assert.AreEqual(3, def.CardIds.Count);
+                Assert.IsTrue(GameCatalog.IsHeroValidForFaction(id, PvpFaction.Light));
+                Assert.IsFalse(GameCatalog.IsHeroValidForFaction(id, PvpFaction.Shadow));
+                Assert.IsTrue(heroUnion.Add(id));
+            }
+            for (int i = 0; i < shadowHeroes.Count; i++)
+            {
+                string id = shadowHeroes[i];
+                HeroDefinition def = GameCatalog.GetHero(id);
+                Assert.IsNotNull(def, $"Thiếu HeroDefinition Bóng Tối: {id}");
+                Assert.AreEqual(3, def.CardIds.Count);
+                for (int c = 0; c < def.CardIds.Count; c++)
+                {
+                    Assert.IsNotNull(GameCatalog.GetCard(def.CardIds[c]), $"Thiếu thẻ '{def.CardIds[c]}' của {id}");
+                }
+                Assert.IsTrue(GameCatalog.IsHeroValidForFaction(id, PvpFaction.Shadow));
+                Assert.IsFalse(GameCatalog.IsHeroValidForFaction(id, PvpFaction.Light));
+                Assert.IsTrue(heroUnion.Add(id), $"Không được trùng chéo đơn vị giữa 2 phe: {id}");
+            }
+
+            Assert.IsTrue(GameCatalog.GetHero("ShadowAshScout").IgnoreFrontlineLock);
+
+            HashSet<string> tacUnion = new HashSet<string>(System.StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < lightTacticals.Count; i++)
+            {
+                CardDefinition c = GameCatalog.GetCard(lightTacticals[i]);
+                Assert.IsNotNull(c);
+                Assert.AreEqual(DomainCardType.Tactical, c.CardType);
+                Assert.IsTrue(tacUnion.Add(c.CardId));
+            }
+            for (int i = 0; i < shadowTacticals.Count; i++)
+            {
+                CardDefinition c = GameCatalog.GetCard(shadowTacticals[i]);
+                Assert.IsNotNull(c);
+                Assert.AreEqual(DomainCardType.Tactical, c.CardType);
+                Assert.IsTrue(tacUnion.Add(c.CardId), $"Không được trùng thẻ chiến thuật giữa 2 phe: {c.CardId}");
+            }
+        }
+
+        [Test]
+        public void FactionPassives_AndShadowFrenzyClamp_WorkCorrectly()
+        {
+            // Part A: Light Passive ("Thánh Quang Bảo Hộ") -> +50 Shield thấp nhất, +20 Shield đồng minh khác (+15 nếu trên Thánh Quang)
+            BattleEngine lightEng = new BattleEngine();
+            UnitSetupSlotDto palSlot = StoryCatalog.CreateHeroSlot("P_PAL", "Paladin", TeamSide.Player, TeamSide.Player, 0, 1);
+            UnitSetupSlotDto sniperSlot = StoryCatalog.CreateHeroSlot("P_SNIPER", "Sniper", TeamSide.Player, TeamSide.Player, 1, 1);
+            sniperSlot.CurrentHP = 350; // 50% HP -> thấp nhất
+            lightEng.Initialize(new BattleStartConfigDto
+            {
+                MatchSeed = 801,
+                Rules = BattleRulesConfig.CreateEnhanced(),
+                PlayerFaction = PvpFaction.Light,
+                EnemyFaction = PvpFaction.Shadow,
+                EnableFactionPassives = true,
+                Units = new List<UnitSetupSlotDto>
+                {
+                    palSlot,
+                    sniperSlot,
+                    StoryCatalog.CreateHeroSlot("E_GUARD", "ShadowAshGuard", TeamSide.Enemy, TeamSide.Enemy, 0, 1)
+                }
+            });
+            UnitState pSniper = lightEng.Grid.FindUnitById("P_SNIPER");
+            UnitState pPal = lightEng.Grid.FindUnitById("P_PAL");
+            // Turn 1 start: Sniper nhận +20 (Paladin passive) + 50 (Thánh Quang Bảo Hộ) = 70 Shield; Paladin nhận +20 Shield
+            Assert.AreEqual(70, pSniper.CurrentShield, "Đầu lượt Phe Ánh Sáng, Sniper thấp máu nhất phải nhận +50 Khiên từ Thánh Quang Bảo Hộ (+20 từ Paladin).");
+            Assert.AreEqual(20, pPal.CurrentShield, "Các đồng minh Phe Ánh Sáng còn lại phải nhận +20 Khiên từ Thánh Quang Bảo Hộ.");
+
+            // Đặt Thánh Quang dưới chân Sniper, đặt HP Paladin < 80% để cô lập đúng bị động Phe Ánh Sáng + ô Thánh Quang
+            pPal.CurrentHP = 900; // 66.7% HP (< 80% nên không kích hoạt Paladin passive)
+            pSniper.CurrentHP = 300; // 42.8% HP -> vẫn thấp nhất
+            lightEng.SetTileTerrain(pPal, TeamSide.Player, 1, 1, TileTerrainKind.HolyGround, 3);
+            Assert.IsTrue(lightEng.ExecuteCommand(new CombatCommandDto { CommandType = CombatCommandType.EndTurn, ActorSide = TeamSide.Player }).Success);
+            // Turn 2 start trên Thánh Quang: Khiên cũ tự xóa rồi nhận +30 (Ô Thánh Quang) + 65 (Thánh Quang Bảo Hộ: 50 + 15) = 95 Shield
+            Assert.AreEqual(95, pSniper.CurrentShield, "Đứng trên ô Thánh Quang phải nhận +30 (ô) + 50 (thấp nhất) + 15 (bonus Thánh Quang) = 95 Khiên.");
+            Assert.AreEqual(20, pPal.CurrentShield, "Paladin sang lượt 2 phải xóa khiên cũ và nhận đúng +20 Khiên mới từ Thánh Quang Bảo Hộ.");
+
+            // Part B: Shadow Passive ("Lời Nguyền Tro Tàn": +12% dmg, +15 HP, max 1 lần/đơn vị/lượt) + CARD_SHADOW_FRENZY clamp HP >= 1
+            BattleEngine shadowEng = new BattleEngine();
+            UnitSetupSlotDto scoutSlot = StoryCatalog.CreateHeroSlot("P_SCOUT", "ShadowAshScout", TeamSide.Player, TeamSide.Player, 0, 0);
+            scoutSlot.CurrentHP = 500;
+            UnitSetupSlotDto lowHpAlly = StoryCatalog.CreateHeroSlot("P_SHAMAN", "ShadowAshShaman", TeamSide.Player, TeamSide.Player, 1, 0);
+            lowHpAlly.CurrentHP = 30; // < 50 HP để kiểm tra clamp giữ tối thiểu 1 HP
+            UnitSetupSlotDto targetLight = StoryCatalog.CreateHeroSlot("E_TARGET", "Paladin", TeamSide.Enemy, TeamSide.Enemy, 0, 0);
+            targetLight.DEF = 15;
+            shadowEng.Initialize(new BattleStartConfigDto
+            {
+                MatchSeed = 802,
+                OverrideStartingAP = 10,
+                Rules = BattleRulesConfig.CreateEnhanced(),
+                PlayerFaction = PvpFaction.Shadow,
+                EnemyFaction = PvpFaction.Light,
+                EnableFactionPassives = true,
+                PlayerTacticalCardIds = GameCatalog.GetFactionTacticalCardIds(PvpFaction.Shadow),
+                EnemyTacticalCardIds = GameCatalog.GetFactionTacticalCardIds(PvpFaction.Light),
+                Units = new List<UnitSetupSlotDto> { scoutSlot, lowHpAlly, targetLight }
+            });
+
+            UnitState scout = shadowEng.Grid.FindUnitById("P_SCOUT");
+            UnitState shaman = shadowEng.Grid.FindUnitById("P_SHAMAN");
+            UnitState enemyPal = shadowEng.Grid.FindUnitById("E_TARGET");
+            enemyPal.CurrentShield = 0;
+
+            // Gắn 1 tầng Poison lên địch -> ShadowAshScout (ATK 105) đánh CARD_SHADOW_SCOUT_BASIC:
+            // raw = Round(105 * 1.12) = 118, -15 DEF = 103 dmg, và tự hồi +15 HP (khóa tối đa 1 lần/lượt)
+            shadowEng.ApplyStatus(scout, enemyPal, DomainStatusType.Poison, 2, 1, 0f);
+            int enemyHpBefore = enemyPal.CurrentHP;
+            int scoutHpBefore = scout.CurrentHP;
+            Assert.IsTrue(shadowEng.CanTriggerShadowFactionPassive(scout));
+            CombatCommandResultDto dotHitRes = shadowEng.ExecuteCommand(new CombatCommandDto
+            {
+                CommandType = CombatCommandType.PlayCard,
+                ActorSide = TeamSide.Player,
+                CasterUnitId = "P_SCOUT",
+                CardId = "CARD_SHADOW_SCOUT_BASIC",
+                TargetUnitId = "E_TARGET"
+            });
+            Assert.IsTrue(dotHitRes.Success);
+            Assert.AreEqual(enemyHpBefore - 103, enemyPal.CurrentHP, "Bị động Lời Nguyền Tro Tàn phải tăng +12% sát thương lên địch dính DoT.");
+            Assert.AreEqual(scoutHpBefore + 15, scout.CurrentHP, "Bị động Lời Nguyền Tro Tàn phải hồi +15 HP cho người đánh.");
+            Assert.IsFalse(shadowEng.CanTriggerShadowFactionPassive(scout), "Mỗi đơn vị Bóng Tối chỉ được kích hoạt Lời Nguyền Tro Tàn tối đa 1 lần mỗi lượt.");
+
+            // Dùng CARD_SHADOW_FRENZY: +35% ATK toàn đội, shaman (30 HP) phải bị clamp về đúng 1 HP và KHÔNG tử trận
+            CombatCommandResultDto frenzyRes = shadowEng.ExecuteCommand(new CombatCommandDto
+            {
+                CommandType = CombatCommandType.PlayCard,
+                ActorSide = TeamSide.Player,
+                CasterUnitId = "P_SCOUT",
+                CardId = "CARD_SHADOW_FRENZY",
+                TargetUnitId = "P_SCOUT"
+            });
+            Assert.IsTrue(frenzyRes.Success);
+            Assert.GreaterOrEqual(shadowEng.PlayerTurnDamageBuff, 0.34f);
+            Assert.IsFalse(shaman.IsDead, "Cuồng Nộ Hắc Ám tuyệt đối không được tự giết đồng minh.");
+            Assert.AreEqual(1, shaman.CurrentHP, "Đồng minh 30 HP khi chịu mất 50 HP từ Cuồng Nộ Hắc Ám phải clamp còn đúng 1 HP.");
+        }
+
+        [Test]
+        public void CardBotAi_ShadowBotVsLightPlayer_ExecutesCardsAndDoesNotStuckOverThreeTurns()
+        {
+            BattleEngine engine = new BattleEngine();
+            engine.Initialize(new BattleStartConfigDto
+            {
+                MatchSeed = 901,
+                GameMode = GameModeKind.AsyncArena,
+                IsPvpMode = false,
+                PlayerFaction = PvpFaction.Light,
+                EnemyFaction = PvpFaction.Shadow,
+                EnableFactionPassives = true,
+                EnableCardAiForEnemy = true,
+                Rules = BattleRulesConfig.CreateEnhanced(),
+                PlayerTacticalCardIds = GameCatalog.GetFactionTacticalCardIds(PvpFaction.Light),
+                EnemyTacticalCardIds = GameCatalog.GetFactionTacticalCardIds(PvpFaction.Shadow),
+                Units = new List<UnitSetupSlotDto>
+                {
+                    StoryCatalog.CreateHeroSlot("P_PAL", "Paladin", TeamSide.Player, TeamSide.Player, 0, 1),
+                    StoryCatalog.CreateHeroSlot("P_ASS", "Assassin", TeamSide.Player, TeamSide.Player, 0, 0),
+                    StoryCatalog.CreateHeroSlot("P_SNIPER", "Sniper", TeamSide.Player, TeamSide.Player, 1, 1),
+                    StoryCatalog.CreateHeroSlot("P_MAGE", "Mage", TeamSide.Player, TeamSide.Player, 1, 2),
+                    StoryCatalog.CreateHeroSlot("E_KRAG", "ShadowKragthar", TeamSide.Enemy, TeamSide.Enemy, 0, 1),
+                    StoryCatalog.CreateHeroSlot("E_GUARD", "ShadowAshGuard", TeamSide.Enemy, TeamSide.Enemy, 0, 0),
+                    StoryCatalog.CreateHeroSlot("E_SCOUT", "ShadowAshScout", TeamSide.Enemy, TeamSide.Enemy, 0, 2),
+                    StoryCatalog.CreateHeroSlot("E_SHAMAN", "ShadowAshShaman", TeamSide.Enemy, TeamSide.Enemy, 1, 1)
+                }
+            });
+
+            Assert.AreEqual(0, engine.CurrentIntents.Count, "Bot dùng thẻ không được sinh EnemyIntent kiểu PvE.");
+            int totalBotCardLogs = 0;
+
+            for (int turn = 1; turn <= 3 && !engine.IsBattleEnded; turn++)
+            {
+                CombatCommandResultDto res = engine.ExecuteCommand(new CombatCommandDto
+                {
+                    CommandType = CombatCommandType.EndTurn,
+                    ActorSide = TeamSide.Player
+                });
+                Assert.IsTrue(res.Success, $"Lượt {turn} của Bot Bóng Tối phải kết thúc trơn tru.");
+                for (int i = 0; i < res.Events.Count; i++)
+                {
+                    CombatEventDto ev = res.Events[i];
+                    if (ev != null && ev.Kind == CombatEventKind.Log &&
+                        !string.IsNullOrEmpty(ev.SourceUnitId) &&
+                        ev.SourceUnitId.StartsWith("E_") &&
+                        ev.Text.Contains("sử dụng ["))
+                    {
+                        totalBotCardLogs++;
+                    }
+                }
+            }
+
+            Assert.GreaterOrEqual(totalBotCardLogs, 4, "Bot Bóng Tối phải tung được nhiều thẻ bài hợp lệ qua 3 lượt liên tiếp.");
+            Assert.IsTrue(engine.IsBattleEnded || engine.ActiveSide == TeamSide.Player, "Sau lượt Bot phải trả quyền điều khiển về cho người chơi.");
+        }
+
+        [Test]
+        public void CardBotAi_LightBotVsShadowPlayer_ExecutesCardsAndDoesNotStuckOverThreeTurns()
+        {
+            BattleEngine engine = new BattleEngine();
+            UnitSetupSlotDto botSniper = StoryCatalog.CreateHeroSlot("E_SNIPER", "Sniper", TeamSide.Enemy, TeamSide.Enemy, 1, 1);
+            botSniper.CurrentHP = 360; // < 75% HP để kích thích Bot Ánh Sáng dùng hồi máu / bảo kê
+            engine.Initialize(new BattleStartConfigDto
+            {
+                MatchSeed = 902,
+                GameMode = GameModeKind.AsyncArena,
+                IsPvpMode = false,
+                PlayerFaction = PvpFaction.Shadow,
+                EnemyFaction = PvpFaction.Light,
+                EnableFactionPassives = true,
+                EnableCardAiForEnemy = true,
+                Rules = BattleRulesConfig.CreateEnhanced(),
+                PlayerTacticalCardIds = GameCatalog.GetFactionTacticalCardIds(PvpFaction.Shadow),
+                EnemyTacticalCardIds = GameCatalog.GetFactionTacticalCardIds(PvpFaction.Light),
+                Units = new List<UnitSetupSlotDto>
+                {
+                    StoryCatalog.CreateHeroSlot("P_KRAG", "ShadowKragthar", TeamSide.Player, TeamSide.Player, 0, 1),
+                    StoryCatalog.CreateHeroSlot("P_GUARD", "ShadowAshGuard", TeamSide.Player, TeamSide.Player, 0, 0),
+                    StoryCatalog.CreateHeroSlot("P_SCOUT", "ShadowAshScout", TeamSide.Player, TeamSide.Player, 0, 2),
+                    StoryCatalog.CreateHeroSlot("P_ECLIPSE", "ShadowEclipseLord", TeamSide.Player, TeamSide.Player, 1, 1),
+                    StoryCatalog.CreateHeroSlot("E_PAL", "Paladin", TeamSide.Enemy, TeamSide.Enemy, 0, 1),
+                    StoryCatalog.CreateHeroSlot("E_ASS", "Assassin", TeamSide.Enemy, TeamSide.Enemy, 0, 0),
+                    botSniper,
+                    StoryCatalog.CreateHeroSlot("E_MAGE", "Mage", TeamSide.Enemy, TeamSide.Enemy, 1, 2)
+                }
+            });
+
+            // Gắn Debuff lên E_MAGE để Bot Ánh Sáng có tình huống dùng Thanh Tẩy / Hỗ trợ
+            UnitState botMage = engine.Grid.FindUnitById("E_MAGE");
+            engine.ApplyStatus(null, botMage, DomainStatusType.Silence, 2, 1, 0f);
+
+            int totalBotCardLogs = 0;
+            for (int turn = 1; turn <= 3 && !engine.IsBattleEnded; turn++)
+            {
+                CombatCommandResultDto res = engine.ExecuteCommand(new CombatCommandDto
+                {
+                    CommandType = CombatCommandType.EndTurn,
+                    ActorSide = TeamSide.Player
+                });
+                Assert.IsTrue(res.Success, $"Lượt {turn} của Bot Ánh Sáng phải kết thúc trơn tru.");
+                for (int i = 0; i < res.Events.Count; i++)
+                {
+                    CombatEventDto ev = res.Events[i];
+                    if (ev != null && ev.Kind == CombatEventKind.Log &&
+                        !string.IsNullOrEmpty(ev.SourceUnitId) &&
+                        ev.SourceUnitId.StartsWith("E_") &&
+                        ev.Text.Contains("sử dụng ["))
+                    {
+                        totalBotCardLogs++;
+                    }
+                }
+            }
+
+            Assert.GreaterOrEqual(totalBotCardLogs, 4, "Bot Ánh Sáng phải tung được nhiều thẻ kỹ năng & chiến thuật hợp lệ qua 3 lượt liên tiếp.");
+            Assert.IsTrue(engine.IsBattleEnded || engine.ActiveSide == TeamSide.Player, "Sau lượt Bot phải trả quyền điều khiển về cho người chơi.");
+        }
+
+        [Test]
+        public void ShieldLifecycle_PersistsThroughOpponentTurn_AndClearsAtOwnNextTurnStart()
+        {
+            BattleEngine engine = new BattleEngine();
+            UnitSetupSlotDto palSlot = StoryCatalog.CreateHeroSlot("P_PAL", "Paladin", TeamSide.Player, TeamSide.Player, 0, 1);
+            palSlot.CurrentHP = 900; // < 80% để không tự cộng thêm +20 từ passive Paladin
+            UnitSetupSlotDto oppSniper = StoryCatalog.CreateHeroSlot("E_SNIPER", "Sniper", TeamSide.Enemy, TeamSide.Enemy, 0, 1);
+            oppSniper.APContribution = 4; // Đủ AP cho CARD_SNIPER_BASIC (2 AP) trong lượt đối thủ
+            engine.Initialize(new BattleStartConfigDto
+            {
+                MatchSeed = 951,
+                IsPvpMode = true,
+                OverrideStartingAP = 6,
+                Rules = BattleRulesConfig.CreateClassic(),
+                PlayerTacticalCardIds = new List<string> { "CARD_TACTICAL_SHIELD" },
+                EnemyTacticalCardIds = new List<string>(),
+                Units = new List<UnitSetupSlotDto> { palSlot, oppSniper }
+            });
+
+            UnitState pal = engine.Grid.FindUnitById("P_PAL");
+            Assert.AreEqual(0, pal.CurrentShield);
+
+            // 1. Player dùng Khiên Chiến Thuật (+120 Shield) rồi bấm EndTurn
+            Assert.IsTrue(engine.ExecuteCommand(new CombatCommandDto
+            {
+                CommandType = CombatCommandType.PlayCard,
+                ActorSide = TeamSide.Player,
+                CasterUnitId = "P_PAL",
+                CardId = "CARD_TACTICAL_SHIELD",
+                TargetUnitId = "P_PAL"
+            }).Success);
+            Assert.AreEqual(120, pal.CurrentShield);
+
+            Assert.IsTrue(engine.ExecuteCommand(new CombatCommandDto
+            {
+                CommandType = CombatCommandType.EndTurn,
+                ActorSide = TeamSide.Player
+            }).Success);
+            Assert.AreEqual(TeamSide.Enemy, engine.ActiveSide);
+            Assert.AreEqual(120, pal.CurrentShield, "Khiên phải tồn tại sau khi kết thúc lượt mình để đỡ đòn trong lượt đối thủ.");
+
+            // 2. Đối thủ Sniper bắn Paladin (140 ATK - 45 DEF = 95 DMG) -> Khiên chặn sạch 95 DMG, còn 25 Khiên và 0 mất HP
+            Assert.IsTrue(engine.ExecuteCommand(new CombatCommandDto
+            {
+                CommandType = CombatCommandType.PlayCard,
+                ActorSide = TeamSide.Enemy,
+                CasterUnitId = "E_SNIPER",
+                CardId = "CARD_SNIPER_BASIC",
+                TargetUnitId = "P_PAL"
+            }).Success);
+            Assert.AreEqual(900, pal.CurrentHP, "Khiên còn hiệu lực phải chặn hoàn toàn 95 sát thương không làm mất HP.");
+            Assert.AreEqual(25, pal.CurrentShield, "Khiên còn lại phải đúng 120 - 95 = 25.");
+
+            // 3. Đối thủ kết thúc lượt -> Đầu lượt 2 của Player phải tự xóa sạch 25 Khiên thừa cũ
+            Assert.IsTrue(engine.ExecuteCommand(new CombatCommandDto
+            {
+                CommandType = CombatCommandType.EndTurn,
+                ActorSide = TeamSide.Enemy
+            }).Success);
+            Assert.AreEqual(TeamSide.Player, engine.ActiveSide);
+            Assert.AreEqual(0, pal.CurrentShield, "Đầu lượt kế tiếp của chính mình phải xóa Khiên thừa từ lượt trước.");
+        }
+
+        [Test]
+        public void Vulnerability_CapsAtSingleStack_RefreshesDurationOnly()
+        {
+            BattleEngine engine = new BattleEngine();
+            UnitSetupSlotDto targetSlot = StoryCatalog.CreateHeroSlot("E_PAL", "Paladin", TeamSide.Enemy, TeamSide.Enemy, 0, 1);
+            targetSlot.DEF = 0;
+            engine.Initialize(new BattleStartConfigDto
+            {
+                MatchSeed = 952,
+                OverrideStartingAP = 10,
+                Rules = BattleRulesConfig.CreateClassic(),
+                Units = new List<UnitSetupSlotDto>
+                {
+                    StoryCatalog.CreateHeroSlot("P_SCOUT", "ShadowAshScout", TeamSide.Player, TeamSide.Player, 0, 1),
+                    targetSlot
+                }
+            });
+
+            UnitState scout = engine.Grid.FindUnitById("P_SCOUT");
+            UnitState target = engine.Grid.FindUnitById("E_PAL");
+
+            // Gắn Vulnerability 3 lần liên tiếp từ các nguồn khác nhau (Duration 1 -> 2 -> 4)
+            engine.ApplyStatus(scout, target, DomainStatusType.Vulnerability, 1, 1, 0.5f);
+            engine.ApplyStatus(scout, target, DomainStatusType.Vulnerability, 2, 1, 0.5f);
+            engine.ApplyStatus(scout, target, DomainStatusType.Vulnerability, 4, 2, 0.5f);
+
+            ActiveStatusState vuln = target.Statuses.Find(DomainStatusType.Vulnerability);
+            Assert.IsNotNull(vuln);
+            Assert.AreEqual(1, vuln.Stack, "Vulnerability phải bị khóa tối đa 1 stack.");
+            Assert.AreEqual(4, vuln.Duration, "Gắn lại Vulnerability chỉ được làm mới Duration lên mốc lớn nhất.");
+            Assert.AreEqual(1.5f, target.Statuses.GetVulnerabilityMultiplier(), 0.0001f, "Hệ số Vulnerability phải khóa chặt ở 1.5x (+50%).");
+
+            // Kiểm chứng sát thương thực tế: 100 raw, 0 DEF, 0 Shield * 1.5x = đúng 150 HP (không bị 2.0x/2.5x)
+            int hpBefore = target.CurrentHP;
+            engine.ApplyDamage(scout, target, 100, false, 1.0f, 0);
+            Assert.AreEqual(hpBefore - 150, target.CurrentHP);
+        }
+
+        [Test]
+        public void FactionPvp_Turn1AntiOtk_AppliesApPenaltyAndSecondPlayerShield()
+        {
+            BattleEngine engine = new BattleEngine();
+            engine.Initialize(new BattleStartConfigDto
+            {
+                MatchSeed = 953,
+                IsPvpMode = true,
+                OverrideStartingAP = -1,
+                PlayerFaction = PvpFaction.Light,
+                EnemyFaction = PvpFaction.Shadow,
+                EnableFactionPassives = true,
+                Rules = BattleRulesConfig.CreateEnhanced(),
+                PlayerTacticalCardIds = GameCatalog.GetFactionTacticalCardIds(PvpFaction.Light),
+                EnemyTacticalCardIds = GameCatalog.GetFactionTacticalCardIds(PvpFaction.Shadow),
+                Units = new List<UnitSetupSlotDto>
+                {
+                    StoryCatalog.CreateHeroSlot("P_PAL", "Paladin", TeamSide.Player, TeamSide.Player, 0, 1),
+                    StoryCatalog.CreateHeroSlot("P_ASS", "Assassin", TeamSide.Player, TeamSide.Player, 0, 0),
+                    StoryCatalog.CreateHeroSlot("P_SNIPER", "Sniper", TeamSide.Player, TeamSide.Player, 1, 1),
+                    StoryCatalog.CreateHeroSlot("P_MAGE", "Mage", TeamSide.Player, TeamSide.Player, 1, 2),
+                    StoryCatalog.CreateHeroSlot("E_KRAG", "ShadowKragthar", TeamSide.Enemy, TeamSide.Enemy, 0, 1),
+                    StoryCatalog.CreateHeroSlot("E_GUARD", "ShadowAshGuard", TeamSide.Enemy, TeamSide.Enemy, 0, 0),
+                    StoryCatalog.CreateHeroSlot("E_SCOUT", "ShadowAshScout", TeamSide.Enemy, TeamSide.Enemy, 0, 2),
+                    StoryCatalog.CreateHeroSlot("E_SHAMAN", "ShadowAshShaman", TeamSide.Enemy, TeamSide.Enemy, 1, 1)
+                }
+            });
+
+            // 1. Phe đi trước (Light chuẩn: 5+3+1+2 = 11 AP) bị giảm -2 AP ở Lượt 1 => 9 AP
+            Assert.AreEqual(9, engine.MaxAP, "Phe đi trước ở Lượt 1 chế độ 2 phe phải bị -2 AP (11 -> 9 AP).");
+            Assert.AreEqual(9, engine.CurrentAP);
+
+            // 2. Toàn bộ 4 đơn vị phe đi sau (Shadow) có sẵn +80 Shield chống OTK Lượt 1
+            List<UnitState> shadowUnits = engine.Grid.GetLivingUnitsByOwner(TeamSide.Enemy);
+            Assert.AreEqual(4, shadowUnits.Count);
+            for (int i = 0; i < shadowUnits.Count; i++)
+            {
+                Assert.AreEqual(80, shadowUnits[i].CurrentShield, $"Đơn vị đi sau {shadowUnits[i].UnitId} phải có sẵn +80 Khiên đầu trận.");
+            }
+
+            // 3. Kiểm tra sàn sát thương tối thiểu 20% (Paladin 20 ATK đánh ShadowAshGuard 48 DEF -> gây tối thiểu 4 DMG lên Khiên, không còn 1 DMG)
+            UnitState guard = engine.Grid.FindUnitById("E_GUARD");
+            CombatCommandResultDto palHit = engine.ExecuteCommand(new CombatCommandDto
+            {
+                CommandType = CombatCommandType.PlayCard,
+                ActorSide = TeamSide.Player,
+                CasterUnitId = "P_PAL",
+                CardId = "CARD_PALADIN_BASIC",
+                TargetUnitId = "E_GUARD"
+            });
+            Assert.IsTrue(palHit.Success);
+            Assert.AreEqual(76, guard.CurrentShield, "Sàn 20% của 20 raw = 4 DMG phải trừ Khiên của AshGuard từ 80 xuống 76 (thay vì 1 DMG).");
+
+            // 4. Khi kết thúc Lượt 1 sang lượt của phe đi sau: Khiên +80 mở màn tự xóa & phe đi sau có đủ 11 AP (3+4+2+2)
+            Assert.IsTrue(engine.ExecuteCommand(new CombatCommandDto
+            {
+                CommandType = CombatCommandType.EndTurn,
+                ActorSide = TeamSide.Player
+            }).Success);
+            Assert.AreEqual(TeamSide.Enemy, engine.ActiveSide);
+            Assert.AreEqual(11, engine.MaxAP, "Phe đi sau phải nhận đủ AP chuẩn (3+4+2+2 = 11 AP), không bị phạt -2 AP.");
+            for (int i = 0; i < shadowUnits.Count; i++)
+            {
+                Assert.AreEqual(0, shadowUnits[i].CurrentShield, "Khi sang đầu lượt của phe đi sau, Khiên +80 mở màn phải tự xóa sạch.");
+            }
+        }
+
         private static bool HasEvent(List<CombatEventDto> events, CombatEventKind kind, string textContains)
         {
             if (events == null) return false;

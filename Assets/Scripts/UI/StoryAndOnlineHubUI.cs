@@ -48,6 +48,7 @@ namespace Antigravity.UI
         private Button createRoomButton;
         private Button joinRoomButton;
         private Button quickMatchButton;
+        private Button playVsBotButton;
         private Button leaveRoomButton;
 
         private readonly List<GameObject> spawnedCampaignRows = new List<GameObject>();
@@ -704,9 +705,9 @@ namespace Antigravity.UI
                 new Vector2(0.10f, 0.06f), new Vector2(0.90f, 0.22f), DarkFantasyFrameStyle.GoldActionButton);
             lsBtn.onClick.AddListener(() => OpenPvpLobbyModal(true));
 
-            Text note = CreateText("PvpModeNote", body, 14, new Color(0.70f, 0.78f, 0.90f), new Vector2(0.04f, 0.03f), new Vector2(0.96f, 0.11f));
-            note.alignment = TextAnchor.MiddleCenter;
-            note.text = "Lưu ý: Hai chế độ ghép phòng riêng biệt trên Photon Cloud để đảm bảo công bằng.";
+            Button quickBotBtn = CreateBtn("BtnQuickPlayVsBot", body, "ĐẤU VỚI MÁY (QUAY PHE ÁNH SÁNG vs BÓNG TỐI)", Color.clear,
+                new Vector2(0.24f, 0.02f), new Vector2(0.76f, 0.11f), DarkFantasyFrameStyle.GoldActionButton);
+            quickBotBtn.onClick.AddListener(OnPlayVsBotClicked);
         }
 
         private void EnsureOnlineModal()
@@ -785,13 +786,17 @@ namespace Antigravity.UI
                 new Vector2(0.74f, 0.50f), new Vector2(0.98f, 0.62f), DarkFantasyFrameStyle.GoldActionButton);
             quickMatchButton.onClick.AddListener(OnQuickMatchClicked);
 
-            // Hàng 4: Thanh trạng thái chờ phòng & nút RỜI PHÒNG / HỦY CHỜ
-            waitingRoomHintText = CreateText("WaitingRoomHint", body, 16, new Color(1.0f, 0.92f, 0.55f), new Vector2(0.02f, 0.37f), new Vector2(0.68f, 0.47f));
-            AureliaGraphicsUpgrader.ApplyTypographyRange(waitingRoomHintText, 13, 16, FontStyle.Normal, false);
-            waitingRoomHintText.text = "Sẵn sàng ghép trận 1v1 trực tiếp trên máy chủ Photon Cloud (Asia).";
+            // Hàng 4: Nút Đấu với Máy (Quay Phe) + Thanh trạng thái chờ phòng + nút RỜI PHÒNG / HỦY CHỜ
+            playVsBotButton = CreateBtn("BtnPlayVsBot", body, "ĐẤU VỚI MÁY (QUAY PHE)", Color.clear,
+                new Vector2(0.02f, 0.36f), new Vector2(0.36f, 0.47f), DarkFantasyFrameStyle.GoldActionButton);
+            playVsBotButton.onClick.AddListener(OnPlayVsBotClicked);
+
+            waitingRoomHintText = CreateText("WaitingRoomHint", body, 15, new Color(1.0f, 0.92f, 0.55f), new Vector2(0.38f, 0.36f), new Vector2(0.72f, 0.47f));
+            AureliaGraphicsUpgrader.ApplyTypographyRange(waitingRoomHintText, 13, 15, FontStyle.Normal, false);
+            waitingRoomHintText.text = "Sẵn sàng ghép trận 1v1 trên Photon Cloud hoặc Đấu với Máy.";
 
             leaveRoomButton = CreateBtn("BtnLeaveRoom", body, "RỜI PHÒNG / HỦY CHỜ", new Color(0.68f, 0.22f, 0.24f),
-                new Vector2(0.70f, 0.37f), new Vector2(0.98f, 0.47f), DarkFantasyFrameStyle.CrimsonButton);
+                new Vector2(0.74f, 0.36f), new Vector2(0.98f, 0.47f), DarkFantasyFrameStyle.CrimsonButton);
             leaveRoomButton.onClick.AddListener(OnLeaveRoomClicked);
             leaveRoomButton.gameObject.SetActive(false);
 
@@ -800,7 +805,7 @@ namespace Antigravity.UI
             outBox.transform.SetParent(body, false);
             RectTransform ort = outBox.GetComponent<RectTransform>();
             ort.anchorMin = new Vector2(0.02f, 0.03f);
-            ort.anchorMax = new Vector2(0.98f, 0.34f);
+            ort.anchorMax = new Vector2(0.98f, 0.33f);
             ort.offsetMin = Vector2.zero;
             ort.offsetMax = Vector2.zero;
             outBox.GetComponent<Image>().color = new Color(0.05f, 0.08f, 0.14f, 0.96f);
@@ -979,6 +984,120 @@ namespace Antigravity.UI
             PhotonPvpClient.EnsureExists().QuickMatchPvp(squad, selectedLightAndShadowMode);
         }
 
+        private void OnPlayVsBotClicked()
+        {
+            PhotonPvpClient client = PhotonPvpClient.Instance;
+            if (client != null && client.IsInRoom)
+            {
+                SetOnlineLog("Hãy bấm RỜI PHÒNG trước khi tạo phòng Đấu với Máy.");
+                return;
+            }
+
+            SavePlayerNameFromInput();
+            ProceduralAudioManager.EnsureExists().PlaySfx(GameSfxKind.UiClick);
+
+            int seed = Environment.TickCount ^ Guid.NewGuid().GetHashCode();
+            DeterministicRng rng = new DeterministicRng(seed);
+            PvpFaction localFaction = (rng.NextUInt() & 1u) == 0u ? PvpFaction.Light : PvpFaction.Shadow;
+            PvpFaction botFaction = localFaction == PvpFaction.Light ? PvpFaction.Shadow : PvpFaction.Light;
+
+            if (pvpModeSelectModal != null) pvpModeSelectModal.SetActive(false);
+            if (onlineModal != null) onlineModal.SetActive(false);
+
+            FactionWheelOverlay.ShowAndSpin(
+                localFaction,
+                "Máy (Bot AI)",
+                onCompleted: () =>
+                {
+                    PvpFormationPrepOverlay.ShowLocalBotPrep(
+                        localFaction,
+                        onReady: playerSlots => LaunchPvpBotMatch(localFaction, botFaction, playerSlots),
+                        onCancel: () => OpenPvpLobbyModal(selectedLightAndShadowMode));
+                },
+                onCancelOptional: () => OpenPvpLobbyModal(selectedLightAndShadowMode),
+                spinSeed: seed);
+        }
+
+        private void LaunchPvpBotMatch(PvpFaction localFaction, PvpFaction botFaction, List<UnitSetupSlotDto> playerSlots)
+        {
+            List<UnitSetupSlotDto> botSlots = BuildBotTeamForFaction(botFaction);
+            BattleSessionData.ConfigurePvpBotBattle(localFaction, botFaction, playerSlots, botSlots);
+            SceneManager.LoadScene("CombatScene");
+        }
+
+        private static List<UnitSetupSlotDto> BuildBotTeamForFaction(PvpFaction botFaction)
+        {
+            GameCatalog.EnsureInitialized();
+            List<string> pool = GameCatalog.GetFactionHeroIds(botFaction);
+            List<string> picked = new List<string>(4);
+
+            // Đảm bảo có ít nhất 1 đơn vị tiền tuyến vững cho mỗi phe
+            string guaranteedFront = botFaction == PvpFaction.Light ? "Paladin" : "ShadowAshGuard";
+            if (pool.Contains(guaranteedFront))
+            {
+                picked.Add(guaranteedFront);
+                pool.Remove(guaranteedFront);
+            }
+
+            DeterministicRng rng = new DeterministicRng(Environment.TickCount ^ Guid.NewGuid().GetHashCode());
+            for (int i = pool.Count - 1; i > 0; i--)
+            {
+                int swapIdx = rng.NextInt(0, i + 1);
+                string tmp = pool[i];
+                pool[i] = pool[swapIdx];
+                pool[swapIdx] = tmp;
+            }
+
+            for (int i = 0; i < pool.Count && picked.Count < 4; i++)
+            {
+                picked.Add(pool[i]);
+            }
+
+            bool[,] occupied = new bool[GridBoardState.Rows, GridBoardState.Cols];
+            int[,] frontCoords = { { 0, 1 }, { 0, 0 }, { 0, 2 } };
+            int[,] backCoords = { { 1, 1 }, { 1, 2 }, { 1, 0 } };
+            List<UnitSetupSlotDto> slots = new List<UnitSetupSlotDto>(4);
+
+            for (int i = 0; i < picked.Count; i++)
+            {
+                string id = picked[i];
+                bool preferBack = string.Equals(id, "Sniper", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(id, "Mage", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(id, "ShadowAshShaman", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(id, "ShadowEclipseLord", StringComparison.OrdinalIgnoreCase);
+
+                int[,] primary = preferBack ? backCoords : frontCoords;
+                int[,] secondary = preferBack ? frontCoords : backCoords;
+                if (!TryPickEmptyBotCoord(occupied, primary, out int r, out int c))
+                {
+                    TryPickEmptyBotCoord(occupied, secondary, out r, out c);
+                }
+
+                slots.Add(StoryCatalog.CreateHeroSlot($"E_{id}_{i}", id, TeamSide.Enemy, TeamSide.Enemy, r, c));
+            }
+
+            return slots;
+        }
+
+        private static bool TryPickEmptyBotCoord(bool[,] occupied, int[,] order, out int row, out int col)
+        {
+            for (int i = 0; i < order.GetLength(0); i++)
+            {
+                int r = order[i, 0];
+                int c = order[i, 1];
+                if (!occupied[r, c])
+                {
+                    occupied[r, c] = true;
+                    row = r;
+                    col = c;
+                    return true;
+                }
+            }
+            row = 0;
+            col = 0;
+            return false;
+        }
+
         private void OnLeaveRoomClicked()
         {
             ProceduralAudioManager.EnsureExists().PlaySfx(GameSfxKind.UiClick);
@@ -1051,11 +1170,12 @@ namespace Antigravity.UI
             if (createRoomButton != null) createRoomButton.interactable = !inRoom;
             if (joinRoomButton != null) joinRoomButton.interactable = !inRoom;
             if (quickMatchButton != null) quickMatchButton.interactable = !inRoom;
+            if (playVsBotButton != null) playVsBotButton.interactable = !inRoom;
             if (waitingRoomHintText != null)
             {
                 waitingRoomHintText.text = inRoom
-                    ? $"Đang chờ đối thủ - Mã phòng: {roomCode} (bấm RỜI PHÒNG nếu muốn hủy)"
-                    : "Sẵn sàng ghép trận 1v1 trực tiếp trên Photon Cloud (Asia).";
+                    ? $"Đang chờ đối thủ - Mã phòng: {roomCode}"
+                    : "Sẵn sàng ghép trận 1v1 trên Photon Cloud hoặc Đấu với Máy.";
             }
         }
 

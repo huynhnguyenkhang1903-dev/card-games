@@ -443,6 +443,7 @@ namespace Aurelia.Core
                 ATK = def != null ? def.BaseATK : 50,
                 DEF = def != null ? def.BaseDEF : 20,
                 APContribution = def != null ? def.APContribution : 2,
+                IgnoreFrontlineLock = def != null && def.IgnoreFrontlineLock,
                 PassiveId = def != null ? def.PassiveId : string.Empty,
                 CardIds = def != null ? new List<string>(def.CardIds) : new List<string>()
             };

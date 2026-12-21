@@ -23,10 +23,19 @@ namespace Aurelia.Core
         public bool HasFireEnvironment;
         public int MaxTurnsLimit;
         public int OverrideStartingAP = -1;
+        public PvpFaction PlayerFaction = PvpFaction.Light;
+        public PvpFaction EnemyFaction = PvpFaction.Shadow;
+        public bool EnableFactionPassives;
+        public bool EnableCardAiForEnemy;
         public bool IsBattleEnded;
         public bool HasWinner;
         public TeamSide WinnerSide;
         public BattleRulesConfig Rules = BattleRulesConfig.CreateClassic();
+
+        public PvpFaction GetFactionForSide(TeamSide side)
+        {
+            return side == TeamSide.Player ? PlayerFaction : EnemyFaction;
+        }
 
         public readonly GridBoardState Grid = new GridBoardState();
         public readonly List<string> ActiveRelicIds = new List<string>();
@@ -37,7 +46,17 @@ namespace Aurelia.Core
         public readonly List<EnemyIntentDto> CurrentIntents = new List<EnemyIntentDto>();
 
         private readonly List<CombatEventDto> pendingEvents = new List<CombatEventDto>();
+        private readonly HashSet<string> shadowPassiveTriggeredUnitIdsThisTurn = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private int summonedCounter = 0;
+
+        public bool CanTriggerShadowFactionPassive(UnitState caster)
+        {
+            return EnableFactionPassives
+                && caster != null
+                && !caster.IsDead
+                && GetFactionForSide(caster.OwnerSide) == PvpFaction.Shadow
+                && !shadowPassiveTriggeredUnitIdsThisTurn.Contains(caster.UnitId);
+        }
         public bool HasTriggeredInvadeApRelicThisTurn;
         public bool HasTriggeredFirstStrikeThisTurn;
         private bool isMartyrNovaActive;
@@ -103,12 +122,17 @@ namespace Aurelia.Core
             HasFireEnvironment = config.HasFireEnvironment;
             MaxTurnsLimit = config.MaxTurnsLimit;
             OverrideStartingAP = config.OverrideStartingAP;
+            PlayerFaction = config.PlayerFaction;
+            EnemyFaction = config.EnemyFaction;
+            EnableFactionPassives = config.EnableFactionPassives;
+            EnableCardAiForEnemy = config.EnableCardAiForEnemy;
             IsBattleEnded = false;
             HasWinner = false;
             summonedCounter = 0;
             HasTriggeredInvadeApRelicThisTurn = false;
             HasTriggeredFirstStrikeThisTurn = false;
             isMartyrNovaActive = false;
+            shadowPassiveTriggeredUnitIdsThisTurn.Clear();
 
             PlayerTacticalCardIds.Clear();
             if (config.PlayerTacticalCardIds != null)
@@ -151,6 +175,21 @@ namespace Aurelia.Core
                 if (HasRelic(TowerAndRelicCatalog.RelicHolyBastion))
                 {
                     Grid.SetTerrain(TeamSide.Player, 0, 1, TileTerrainKind.HolyGround, 3);
+                }
+            }
+
+            // Luật cân bằng Lượt 1 (chỉ khi EnableFactionPassives): Phe đi sau nhận sẵn +80 Khiên toàn đội đỡ đòn mở màn
+            if (EnableFactionPassives)
+            {
+                List<UnitState> secondSideUnits = Grid.GetLivingUnitsByOwner(TeamSide.Enemy);
+                for (int i = 0; i < secondSideUnits.Count; i++)
+                {
+                    AddShield(null, secondSideUnits[i], 80);
+                }
+                if (secondSideUnits.Count > 0)
+                {
+                    EmitEvent(CombatEventKind.Log, string.Empty, string.Empty, TeamSide.Enemy, 0, 0, 80,
+                        "Luật cân bằng Lượt 1: Phe đi sau nhận +80 Khiên khởi đầu.");
                 }
             }
 
@@ -412,6 +451,15 @@ namespace Aurelia.Core
                 CardEffectRegistry.ExecuteEffect(ctx);
             }
 
+            // Shadow Faction Passive (Lời Nguyền Tro Tàn): hồi +15 HP cho người đánh khi gây sát thương bằng thẻ lên địch dính DoT (tối đa 1 lần/đơn vị/lượt)
+            if (!isTactical &&
+                ctx.ShadowPassiveDotHitTriggered &&
+                CanTriggerShadowFactionPassive(caster))
+            {
+                shadowPassiveTriggeredUnitIdsThisTurn.Add(caster.UnitId);
+                HealUnit(caster, caster, 15);
+            }
+
             // Relic #8: Dao Găm Hút Huyết (Tướng đang Đột kích sân địch gây sát thương kỹ năng tự hồi +35 HP)
             if (ctx.DealtDamageToEnemy &&
                 !caster.IsDead &&
@@ -463,6 +511,10 @@ namespace Aurelia.Core
                             SetTileTerrain(caster, primaryBoardSide, primaryRow, primaryCol + 1, TileTerrainKind.Lava, 2);
                         }
                     }
+                }
+                else if (string.Equals(card.CardId, "CARD_SHADOW_SHAMAN_BASIC", StringComparison.OrdinalIgnoreCase) && hasPrimaryTargetCoord)
+                {
+                    SetTileTerrain(caster, primaryBoardSide, primaryRow, primaryCol, TileTerrainKind.Lava, 2);
                 }
                 else if (capturedAllEnemyCoords != null)
                 {
@@ -634,6 +686,7 @@ namespace Aurelia.Core
         private void BeginTurnForSide(TeamSide side, bool isFirstTurn)
         {
             ActiveSide = side;
+            shadowPassiveTriggeredUnitIdsThisTurn.Clear();
             if (side == TeamSide.Player)
             {
                 PlayerTurnDamageBuff = 0f;
@@ -646,14 +699,35 @@ namespace Aurelia.Core
             }
 
             List<UnitState> living = Grid.GetLivingUnitsByOwner(side);
+
+            // Vòng đời Khiên chuẩn: xóa Khiên cũ của chính phe này ở ĐẦU lượt mới (sau khi đã đỡ đòn đối thủ)
+            // TRƯỚC khi cộng các nguồn Khiên mới đầu lượt (Paladin, Thánh Quang Bảo Hộ, ô Thánh Quang).
+            if (!isFirstTurn)
+            {
+                for (int i = 0; i < living.Count; i++)
+                {
+                    UnitState u = living[i];
+                    if (u != null && !u.IsDead && u.CurrentShield > 0)
+                    {
+                        u.CurrentShield = 0;
+                    }
+                }
+            }
+
             int sumAP = 0;
             for (int i = 0; i < living.Count; i++)
             {
                 sumAP += living[i].APContribution;
             }
+            bool appliedTurn1ApPenalty = false;
             if (isFirstTurn && OverrideStartingAP >= 0)
             {
                 sumAP = OverrideStartingAP;
+            }
+            else if (isFirstTurn && EnableFactionPassives && TurnNumber == 1 && side == TeamSide.Player)
+            {
+                sumAP = Math.Max(1, sumAP - 2);
+                appliedTurn1ApPenalty = true;
             }
             bool triggeredApOverdrive = side == TeamSide.Player && HasRelic(TowerAndRelicCatalog.RelicApOverdrive);
             if (triggeredApOverdrive)
@@ -662,6 +736,11 @@ namespace Aurelia.Core
             }
             MaxAP = sumAP;
             CurrentAP = sumAP;
+            if (appliedTurn1ApPenalty)
+            {
+                EmitEvent(CombatEventKind.Log, string.Empty, string.Empty, side, 0, 0, -2,
+                    "Luật cân bằng Lượt 1: Phe đi trước -2 AP.");
+            }
             if (triggeredApOverdrive)
             {
                 EmitRelicTriggered(TowerAndRelicCatalog.RelicApOverdrive, living.Count > 0 ? living[0] : null, TeamSide.Player, 0, 1, 1);
@@ -741,6 +820,46 @@ namespace Aurelia.Core
                 }
             }
 
+            // Light Faction Passive (Thánh Quang Bảo Hộ):
+            // Đồng minh % HP thấp nhất nhận +50 Khiên, đồng minh khác +20 Khiên (+15 Khiên nếu đứng trên ô Thánh Quang)
+            if (EnableFactionPassives && GetFactionForSide(side) == PvpFaction.Light && living.Count > 0)
+            {
+                UnitState lowestRatioUnit = null;
+                float minRatio = 2.0f;
+                for (int i = 0; i < living.Count; i++)
+                {
+                    UnitState u = living[i];
+                    if (u == null || u.IsDead) continue;
+                    float ratio = u.MaxHP > 0 ? (float)u.CurrentHP / u.MaxHP : 1f;
+                    if (lowestRatioUnit == null || ratio < minRatio || (Math.Abs(ratio - minRatio) < 0.0001f && u.CurrentHP < lowestRatioUnit.CurrentHP))
+                    {
+                        minRatio = ratio;
+                        lowestRatioUnit = u;
+                    }
+                }
+
+                for (int i = 0; i < living.Count; i++)
+                {
+                    UnitState u = living[i];
+                    if (u == null || u.IsDead) continue;
+                    int factionShield = (u == lowestRatioUnit) ? 50 : 20;
+                    if (Rules.EnableInteractiveBoard)
+                    {
+                        TileTerrainState standingTile = Grid.GetTerrain(u.BoardSide, u.Row, u.Col);
+                        if (standingTile.Terrain == TileTerrainKind.HolyGround && standingTile.RemainingTurns > 0)
+                        {
+                            factionShield += 15;
+                        }
+                    }
+                    AddShield(u, u, factionShield);
+                    if (u == lowestRatioUnit)
+                    {
+                        EmitEvent(CombatEventKind.StatusText, u.UnitId, u.UnitId,
+                            u.BoardSide, u.Row, u.Col, factionShield, "THÁNH QUANG BẢO HỘ");
+                    }
+                }
+            }
+
             if (Rules.EnableInteractiveBoard)
             {
                 bool hasHolyBastion = side == TeamSide.Player && HasRelic(TowerAndRelicCatalog.RelicHolyBastion);
@@ -795,10 +914,6 @@ namespace Aurelia.Core
                 if (IsBattleEnded) break;
                 UnitState u = living[i];
                 if (u.IsDead) continue;
-                if (u.CurrentShield > 0)
-                {
-                    u.CurrentShield = 0;
-                }
                 ProcessTurnEndStatuses(u);
                 if (Rules.EnableInteractiveBoard && !u.IsDead)
                 {
@@ -918,7 +1033,10 @@ namespace Aurelia.Core
             else
             {
                 int effDef = Math.Max(0, target.CurrentDEF - armorPenetration);
-                int actual = Math.Max(1, rawDamage - effDef);
+                int minFloor = EnableFactionPassives
+                    ? Math.Max(1, (int)Math.Round(rawDamage * 0.20f, MidpointRounding.AwayFromZero))
+                    : 1;
+                int actual = Math.Max(minFloor, rawDamage - effDef);
 
                 int shieldAbsorbed = 0;
                 if (target.CurrentShield > 0)
@@ -1190,14 +1308,22 @@ namespace Aurelia.Core
             }
 
             int safeDur = Math.Max(1, duration);
-            int safeStack = Math.Max(1, stack);
+            int safeStack = type == DomainStatusType.Vulnerability ? 1 : Math.Max(1, stack);
             bool opposingTurn = !ActiveStatusState.IsDoT(type) && target.OwnerSide != ActiveSide;
 
             ActiveStatusState existing = target.Statuses.Find(type);
             if (existing != null)
             {
                 existing.Duration = Math.Max(existing.Duration, safeDur);
-                existing.Stack += safeStack;
+                if (type == DomainStatusType.Vulnerability)
+                {
+                    // Khóa tối đa 1 tầng Vulnerability (+50%), chỉ làm mới Duration
+                    existing.Stack = 1;
+                }
+                else
+                {
+                    existing.Stack += safeStack;
+                }
                 if (value > 0f) existing.Value = value;
                 if (opposingTurn) existing.SkipNextStartTick = true;
                 if (skipNextEndDecay) existing.SkipNextEndDecay = true;
@@ -1524,7 +1650,7 @@ namespace Aurelia.Core
         public void RefreshEnemyIntents()
         {
             CurrentIntents.Clear();
-            if (IsPvpMode || IsBattleEnded) return;
+            if (IsPvpMode || EnableCardAiForEnemy || IsBattleEnded) return;
 
             List<UnitState> enemies = Grid.GetLivingUnitsByOwner(TeamSide.Enemy);
             for (int i = 0; i < enemies.Count; i++)
@@ -1842,6 +1968,12 @@ namespace Aurelia.Core
 
         private void ExecuteAiEnemyTurn()
         {
+            if (EnableCardAiForEnemy && !IsPvpMode)
+            {
+                ExecuteCardAiEnemyTurn();
+                return;
+            }
+
             HashSet<string> castersActedViaTelegraph = ProcessPendingTelegraphsAtEnemyTurnStart();
             if (IsBattleEnded) return;
 
@@ -1954,6 +2086,556 @@ namespace Aurelia.Core
             }
         }
 
+        private void ExecuteCardAiEnemyTurn()
+        {
+            const int maxCommandsPerTurn = 12;
+            HashSet<string> movedUnitIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            HashSet<string> rejectedKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            for (int step = 0; step < maxCommandsPerTurn && !IsBattleEnded; step++)
+            {
+                if (CurrentAP <= 0 && !HasAnyFreeBotMoveAvailable(movedUnitIds))
+                {
+                    break;
+                }
+
+                CombatCommandDto bestCmd = SelectBestBotCommand(movedUnitIds, rejectedKeys, out string cmdKey);
+                if (bestCmd == null)
+                {
+                    break;
+                }
+
+                bool ok;
+                if (bestCmd.CommandType == CombatCommandType.MoveOrInvade)
+                {
+                    ok = HandleMoveOrInvade(bestCmd, out _);
+                    if (ok && !string.IsNullOrEmpty(bestCmd.CasterUnitId))
+                    {
+                        movedUnitIds.Add(bestCmd.CasterUnitId);
+                    }
+                }
+                else if (bestCmd.CommandType == CombatCommandType.PlayCard)
+                {
+                    ok = HandlePlayCard(bestCmd, out _);
+                }
+                else
+                {
+                    break;
+                }
+
+                if (!ok)
+                {
+                    if (!string.IsNullOrEmpty(cmdKey))
+                    {
+                        rejectedKeys.Add(cmdKey);
+                    }
+                    else
+                    {
+                        break;
+                    }
+                    continue;
+                }
+
+                if (CheckBattleEnd())
+                {
+                    break;
+                }
+            }
+        }
+
+        private bool HasAnyFreeBotMoveAvailable(HashSet<string> movedUnitIds)
+        {
+            List<UnitState> allies = Grid.GetLivingUnitsByOwner(TeamSide.Enemy);
+            for (int i = 0; i < allies.Count; i++)
+            {
+                UnitState u = allies[i];
+                if (u == null || u.IsDead || movedUnitIds.Contains(u.UnitId)) continue;
+                if (u.PassiveId == "PASSIVE_SNIPER_LIGHT_STEP" && !u.HasUsedFreeMoveThisTurn && !u.Statuses.IsStunned() && !Grid.IsUnitRooted(u))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private CombatCommandDto SelectBestBotCommand(
+            HashSet<string> movedUnitIds,
+            HashSet<string> rejectedKeys,
+            out string bestKey)
+        {
+            bestKey = string.Empty;
+            CombatCommandDto bestCmd = null;
+            float bestScore = 0f;
+
+            List<UnitState> allies = Grid.GetLivingUnitsByOwner(TeamSide.Enemy);
+            List<UnitState> opponents = Grid.GetLivingUnitsByOwner(TeamSide.Player);
+            if (allies.Count == 0 || opponents.Count == 0) return null;
+
+            int unactedAttackCapableAllies = 0;
+            for (int i = 0; i < allies.Count; i++)
+            {
+                UnitState a = allies[i];
+                if (a != null && !a.IsDead && !a.HasActedSkillThisTurn && !a.Statuses.IsStunned())
+                {
+                    unactedAttackCapableAllies++;
+                }
+            }
+
+            // 1. Evaluate Tactical Cards in EnemyTacticalCardIds
+            UnitState defaultCaster = allies[0];
+            for (int i = 0; i < EnemyTacticalCardIds.Count; i++)
+            {
+                string cardId = EnemyTacticalCardIds[i];
+                CardDefinition card = GameCatalog.GetCard(cardId);
+                if (card == null || card.CardType != DomainCardType.Tactical) continue;
+                if (CurrentAP < card.Cost || GetTacticalCooldown(TeamSide.Enemy, cardId) > 0) continue;
+
+                List<UnitState> validTargets = Grid.GetValidTargetsForCard(defaultCaster, card);
+                if (validTargets.Count == 0) continue;
+
+                for (int t = 0; t < validTargets.Count; t++)
+                {
+                    UnitState target = validTargets[t];
+                    if (target == null || target.IsDead) continue;
+
+                    string key = $"TAC|{cardId}|{target.UnitId}";
+                    if (rejectedKeys.Contains(key)) continue;
+
+                    float score = EvaluateBotTacticalCard(card, target, allies, unactedAttackCapableAllies);
+                    if (score > bestScore)
+                    {
+                        bestScore = score;
+                        bestKey = key;
+                        bestCmd = new CombatCommandDto
+                        {
+                            CommandType = CombatCommandType.PlayCard,
+                            ActorSide = TeamSide.Enemy,
+                            CasterUnitId = defaultCaster.UnitId,
+                            CardId = cardId,
+                            TargetBoardSide = target.BoardSide,
+                            TargetRow = target.Row,
+                            TargetCol = target.Col,
+                            TargetUnitId = target.UnitId
+                        };
+                    }
+                }
+            }
+
+            // 2. Evaluate Smart Movement / Cross-Grid Invasion
+            for (int i = 0; i < allies.Count; i++)
+            {
+                UnitState u = allies[i];
+                if (u == null || u.IsDead || movedUnitIds.Contains(u.UnitId)) continue;
+                if (u.Statuses.IsStunned() || Grid.IsUnitRooted(u)) continue;
+
+                bool freeMove = u.PassiveId == "PASSIVE_SNIPER_LIGHT_STEP" && !u.HasUsedFreeMoveThisTurn;
+                int moveCost = freeMove ? 0 : 1;
+                if (CurrentAP < moveCost) continue;
+
+                TileTerrainState currentTile = Rules.EnableInteractiveBoard
+                    ? Grid.GetTerrain(u.BoardSide, u.Row, u.Col)
+                    : default;
+                bool standingOnLava = currentTile.Terrain == TileTerrainKind.Lava && currentTile.RemainingTurns > 0;
+
+                // 2a. Escape Lava tile onto a safe home cell
+                if (standingOnLava)
+                {
+                    for (int r = 0; r < GridBoardState.Rows; r++)
+                    {
+                        for (int c = 0; c < GridBoardState.Cols; c++)
+                        {
+                            if (!Grid.CanMoveOrInvade(u, TeamSide.Enemy, r, c, out _, out _, out _)) continue;
+                            TileTerrainState destTile = Grid.GetTerrain(TeamSide.Enemy, r, c);
+                            if (destTile.Terrain == TileTerrainKind.Lava && destTile.RemainingTurns > 0) continue;
+                            UnitState occ = Grid.GetUnitAt(TeamSide.Enemy, r, c);
+                            if (occ != null) continue;
+
+                            string key = $"MOV|{u.UnitId}|E|{r}|{c}";
+                            if (rejectedKeys.Contains(key)) continue;
+
+                            float score = 88f + (destTile.Terrain == TileTerrainKind.HolyGround ? 10f : 0f);
+                            if (score > bestScore)
+                            {
+                                bestScore = score;
+                                bestKey = key;
+                                bestCmd = new CombatCommandDto
+                                {
+                                    CommandType = CombatCommandType.MoveOrInvade,
+                                    ActorSide = TeamSide.Enemy,
+                                    CasterUnitId = u.UnitId,
+                                    TargetBoardSide = TeamSide.Enemy,
+                                    TargetRow = r,
+                                    TargetCol = c
+                                };
+                            }
+                        }
+                    }
+                }
+
+                // 2b. Opportunistic Invasion for flank-oriented units that haven't acted yet
+                bool prefersInvasion = string.Equals(u.TemplateId, "Assassin", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(u.TemplateId, "ShadowAshScout", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(u.TemplateId, "ShadowKragthar", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(u.TemplateId, "Sniper", StringComparison.OrdinalIgnoreCase);
+
+                if (prefersInvasion && !u.IsInvading && !u.HasActedSkillThisTurn && (freeMove || CurrentAP >= 3))
+                {
+                    for (int r = 0; r < GridBoardState.Rows; r++)
+                    {
+                        for (int c = 0; c < GridBoardState.Cols; c++)
+                        {
+                            if (!Grid.CanMoveOrInvade(u, TeamSide.Player, r, c, out bool isInv, out _, out _) || !isInv) continue;
+                            if (Rules.EnableInteractiveBoard)
+                            {
+                                TileTerrainState destTile = Grid.GetTerrain(TeamSide.Player, r, c);
+                                if (destTile.Terrain == TileTerrainKind.Lava && destTile.RemainingTurns > 0) continue;
+                            }
+
+                            string key = $"MOV|{u.UnitId}|P|{r}|{c}";
+                            if (rejectedKeys.Contains(key)) continue;
+
+                            float score = freeMove ? 78f : 62f;
+                            if (score > bestScore)
+                            {
+                                bestScore = score;
+                                bestKey = key;
+                                bestCmd = new CombatCommandDto
+                                {
+                                    CommandType = CombatCommandType.MoveOrInvade,
+                                    ActorSide = TeamSide.Enemy,
+                                    CasterUnitId = u.UnitId,
+                                    TargetBoardSide = TeamSide.Player,
+                                    TargetRow = r,
+                                    TargetCol = c
+                                };
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 3. Evaluate Unit Cards (Basic / Skill / Ultimate)
+            for (int i = 0; i < allies.Count; i++)
+            {
+                UnitState u = allies[i];
+                if (u == null || u.IsDead || u.HasActedSkillThisTurn || u.Statuses.IsStunned()) continue;
+
+                bool isSilenced = u.Statuses.IsSilenced();
+                for (int c = 0; c < u.CardIds.Count; c++)
+                {
+                    string cardId = u.CardIds[c];
+                    CardDefinition card = GameCatalog.GetCard(cardId);
+                    if (card == null) continue;
+                    if (CurrentAP < card.Cost || u.GetCooldown(cardId) > 0) continue;
+                    if (isSilenced && card.CardType != DomainCardType.BasicAttack) continue;
+
+                    List<UnitState> validTargets = Grid.GetValidTargetsForCard(u, card);
+                    if (validTargets.Count == 0) continue;
+
+                    for (int t = 0; t < validTargets.Count; t++)
+                    {
+                        UnitState target = validTargets[t];
+                        if (target == null || target.IsDead) continue;
+
+                        string key = $"CARD|{u.UnitId}|{cardId}|{target.UnitId}";
+                        if (rejectedKeys.Contains(key)) continue;
+
+                        float score = EvaluateBotUnitCard(u, card, target, allies, opponents, unactedAttackCapableAllies);
+                        if (score > bestScore)
+                        {
+                            bestScore = score;
+                            bestKey = key;
+                            bestCmd = new CombatCommandDto
+                            {
+                                CommandType = CombatCommandType.PlayCard,
+                                ActorSide = TeamSide.Enemy,
+                                CasterUnitId = u.UnitId,
+                                CardId = cardId,
+                                TargetBoardSide = target.BoardSide,
+                                TargetRow = target.Row,
+                                TargetCol = target.Col,
+                                TargetUnitId = target.UnitId
+                            };
+                        }
+                    }
+                }
+            }
+
+            return bestCmd;
+        }
+
+        private float EvaluateBotTacticalCard(CardDefinition card, UnitState target, List<UnitState> allies, int unactedAllies)
+        {
+            if (card == null || target == null) return 0f;
+
+            if (string.Equals(card.CardId, "CARD_TACTICAL_CLEANSE", StringComparison.OrdinalIgnoreCase))
+            {
+                bool hasHardDebuff = target.Statuses.IsStunned()
+                    || target.Statuses.IsSilenced()
+                    || target.Statuses.IsRooted()
+                    || target.Statuses.IsBlinded()
+                    || target.Statuses.HasStatus(DomainStatusType.Vulnerability);
+                int dotStacks = CountTotalDotStacks(target);
+                if (!hasHardDebuff && dotStacks < 2) return 0f;
+                return (target.Statuses.IsStunned() || target.Statuses.IsSilenced()) ? 105f : 78f;
+            }
+
+            if (string.Equals(card.CardId, "CARD_TACTICAL_HEAL", StringComparison.OrdinalIgnoreCase))
+            {
+                float ratio = target.MaxHP > 0 ? (float)target.CurrentHP / target.MaxHP : 1f;
+                if (ratio >= 0.75f) return 0f;
+                return ratio < 0.45f ? 96f : 72f;
+            }
+
+            if (string.Equals(card.CardId, "CARD_TACTICAL_SHIELD", StringComparison.OrdinalIgnoreCase))
+            {
+                float ratio = target.MaxHP > 0 ? (float)target.CurrentHP / target.MaxHP : 1f;
+                bool isFrontlineOrLow = target.Row == 0 || ratio < 0.78f;
+                if (!isFrontlineOrLow || target.CurrentShield >= 150) return 0f;
+                return ratio < 0.55f ? 84f : 62f;
+            }
+
+            if (string.Equals(card.CardId, "CARD_TACTICAL_ATTACK_UP", StringComparison.OrdinalIgnoreCase))
+            {
+                if (EnemyTurnDamageBuff > 0.01f || unactedAllies < 2 || CurrentAP < card.Cost + 2) return 0f;
+                return 92f;
+            }
+
+            if (string.Equals(card.CardId, "CARD_SHADOW_FRENZY", StringComparison.OrdinalIgnoreCase))
+            {
+                if (EnemyTurnDamageBuff > 0.01f || unactedAllies < 2 || CurrentAP < card.Cost + 2) return 0f;
+                int healthyCount = 0;
+                for (int i = 0; i < allies.Count; i++)
+                {
+                    if (allies[i] != null && !allies[i].IsDead && allies[i].CurrentHP > 220) healthyCount++;
+                }
+                if (healthyCount < 2) return 0f;
+                return 94f;
+            }
+
+            if (string.Equals(card.CardId, "CARD_SHADOW_SIPHON", StringComparison.OrdinalIgnoreCase))
+            {
+                float lowestAllyRatio = 1f;
+                for (int i = 0; i < allies.Count; i++)
+                {
+                    UnitState a = allies[i];
+                    if (a == null || a.IsDead || a.MaxHP <= 0) continue;
+                    float r = (float)a.CurrentHP / a.MaxHP;
+                    if (r < lowestAllyRatio) lowestAllyRatio = r;
+                }
+                bool lethal = target.CurrentHP <= 75;
+                if (!lethal && lowestAllyRatio >= 0.75f) return 0f;
+                return lethal ? 125f : (lowestAllyRatio < 0.45f ? 95f : 76f);
+            }
+
+            if (string.Equals(card.CardId, "CARD_SHADOW_CURSE", StringComparison.OrdinalIgnoreCase))
+            {
+                if (target.Statuses.HasCCImmunity()) return 0f;
+                bool alreadyVuln = target.Statuses.HasStatus(DomainStatusType.Vulnerability);
+                return alreadyVuln ? 38f : (80f + target.CurrentATK * 0.12f);
+            }
+
+            if (string.Equals(card.CardId, "CARD_SHADOW_PLAGUE", StringComparison.OrdinalIgnoreCase))
+            {
+                List<UnitState> blastHits = Grid.GetBlastTargets(target.BoardSide, target.Row, target.Col);
+                int enemyHits = 0;
+                for (int i = 0; i < blastHits.Count; i++)
+                {
+                    if (blastHits[i] != null && !blastHits[i].IsDead && blastHits[i].OwnerSide != TeamSide.Enemy)
+                    {
+                        enemyHits++;
+                    }
+                }
+                if (enemyHits <= 0) return 0f;
+                return enemyHits >= 2 ? 86f : 60f;
+            }
+
+            return 0f;
+        }
+
+        private float EvaluateBotUnitCard(
+            UnitState caster,
+            CardDefinition card,
+            UnitState target,
+            List<UnitState> allies,
+            List<UnitState> opponents,
+            int unactedAllies)
+        {
+            if (caster == null || card == null || target == null) return 0f;
+
+            // Support / Defensive / Buff skills
+            if (card.DamageMultiplier <= 0f && card.FlatDamage <= 0)
+            {
+                float score = 20f;
+                bool hasTauntEffect = false;
+                bool hasShieldEffect = false;
+                bool hasCleanseEffect = false;
+                bool hasHealEffect = false;
+                bool hasDmgBuffEffect = false;
+
+                for (int i = 0; i < card.Effects.Count; i++)
+                {
+                    CardEffectSpec sp = card.Effects[i];
+                    if (sp.Kind == CardEffectKind.ApplyStatus && sp.StatusType == DomainStatusType.Taunt) hasTauntEffect = true;
+                    if (sp.Kind == CardEffectKind.Shield) hasShieldEffect = true;
+                    if (sp.Kind == CardEffectKind.Cleanse) hasCleanseEffect = true;
+                    if (sp.Kind == CardEffectKind.Heal) hasHealEffect = true;
+                    if (sp.Kind == CardEffectKind.TurnDamageBuff) hasDmgBuffEffect = true;
+                }
+
+                if (hasDmgBuffEffect)
+                {
+                    if (unactedAllies >= 2 && CurrentAP >= card.Cost + 1) score += 68f;
+                    else score += 18f;
+                }
+
+                if (hasTauntEffect)
+                {
+                    if (!caster.HasTaunt) score += 52f;
+                    else score -= 10f;
+                }
+
+                if (hasShieldEffect)
+                {
+                    UnitState shieldTarget = card.TargetRange == DomainTargetRange.Self ? caster : target;
+                    float ratio = shieldTarget.MaxHP > 0 ? (float)shieldTarget.CurrentHP / shieldTarget.MaxHP : 1f;
+                    if (ratio < 0.80f || shieldTarget.Row == 0) score += 32f + (1f - ratio) * 28f;
+                    else score += 10f;
+                }
+
+                if (hasCleanseEffect)
+                {
+                    bool debuffed = target.Statuses.IsStunned() || target.Statuses.IsSilenced() || target.Statuses.IsRooted() ||
+                                    target.Statuses.IsBlinded() || CountTotalDotStacks(target) >= 2;
+                    if (debuffed) score += 45f;
+                }
+
+                if (hasHealEffect)
+                {
+                    int injuredCount = 0;
+                    for (int i = 0; i < allies.Count; i++)
+                    {
+                        if (allies[i] != null && !allies[i].IsDead && allies[i].MaxHP > 0 && allies[i].CurrentHP < allies[i].MaxHP * 0.80f)
+                        {
+                            injuredCount++;
+                        }
+                    }
+                    if (injuredCount > 0) score += 25f + injuredCount * 15f;
+                }
+
+                return score;
+            }
+
+            // Offensive cards
+            float effMult = Math.Max(0.75f, card.DamageMultiplier);
+            float buffFactor = 1f + EnemyTurnDamageBuff + (caster.IsInvading ? 0.25f : 0f);
+            int rawEst = (int)Math.Round((card.FlatDamage + caster.CurrentATK * effMult) * buffFactor, MidpointRounding.AwayFromZero);
+            int effDef = Math.Max(0, target.CurrentDEF - card.ArmorPenetration);
+            int estDmg = Math.Max(1, rawEst - effDef);
+
+            float offScore = 35f + estDmg * 0.35f;
+
+            // Bonus for multi-target hits
+            if (card.TargetRange == DomainTargetRange.AllEnemies)
+            {
+                offScore += opponents.Count * 24f;
+            }
+            else if (card.TargetRange == DomainTargetRange.BlastRow)
+            {
+                List<UnitState> blast = Grid.GetBlastTargets(target.BoardSide, target.Row, target.Col);
+                int hitOpp = 0;
+                for (int i = 0; i < blast.Count; i++)
+                {
+                    if (blast[i] != null && !blast[i].IsDead && blast[i].OwnerSide != TeamSide.Enemy) hitOpp++;
+                }
+                offScore += Math.Max(0, hitOpp - 1) * 28f;
+            }
+            else if (card.TargetRange == DomainTargetRange.PierceColumn)
+            {
+                List<UnitState> pierce = Grid.GetPierceTargets(target.BoardSide, target.Col);
+                int hitOpp = 0;
+                for (int i = 0; i < pierce.Count; i++)
+                {
+                    if (pierce[i] != null && !pierce[i].IsDead && pierce[i].OwnerSide != TeamSide.Enemy) hitOpp++;
+                }
+                offScore += Math.Max(0, hitOpp - 1) * 32f;
+            }
+
+            // Finish low HP target
+            int effHp = target.CurrentHP + target.CurrentShield;
+            if (estDmg >= effHp)
+            {
+                offScore += 62f;
+            }
+            else
+            {
+                float hpRatio = target.MaxHP > 0 ? (float)target.CurrentHP / target.MaxHP : 1f;
+                offScore += (1f - hpRatio) * 30f + target.CurrentATK * 0.12f;
+            }
+
+            // Secondary card effects valuation
+            for (int i = 0; i < card.Effects.Count; i++)
+            {
+                CardEffectSpec sp = card.Effects[i];
+                switch (sp.Kind)
+                {
+                    case CardEffectKind.DetonateDoTs:
+                    {
+                        int dotStacks = CountTotalDotStacks(target);
+                        if (dotStacks >= 2) offScore += 45f + dotStacks * 14f;
+                        else if (dotStacks == 1) offScore += 12f;
+                        else if (estDmg < effHp) offScore -= 28f;
+                        break;
+                    }
+                    case CardEffectKind.ConditionalStunOnHpLoss:
+                        if (target.CurrentShield == 0 && !target.Statuses.HasCCImmunity()) offScore += 24f;
+                        break;
+                    case CardEffectKind.ApplyStatus:
+                        if (sp.ApplyToSelf)
+                        {
+                            offScore += 14f;
+                        }
+                        else if (!target.Statuses.HasCCImmunity())
+                        {
+                            offScore += ActiveStatusState.IsDoT(sp.StatusType) ? 16f : 22f;
+                        }
+                        break;
+                    case CardEffectKind.LifestealDamage:
+                    case CardEffectKind.AllEnemiesLifestealDamage:
+                        if (caster.MaxHP > 0 && caster.CurrentHP < caster.MaxHP * 0.80f) offScore += 22f;
+                        break;
+                    case CardEffectKind.Shield:
+                        offScore += 16f;
+                        break;
+                    case CardEffectKind.ForcePush:
+                    case CardEffectKind.ForcePull:
+                        if (Rules.EnableInteractiveBoard) offScore += 18f;
+                        break;
+                }
+            }
+
+            // Prefer using impactful Skill/Ult when affordable so Bot feels tactical
+            if (card.CardType == DomainCardType.Skill) offScore += 10f;
+            else if (card.CardType == DomainCardType.Ultimate) offScore += 14f;
+
+            return offScore;
+        }
+
+        private static int CountTotalDotStacks(UnitState unit)
+        {
+            if (unit == null) return 0;
+            int total = 0;
+            for (int i = 0; i < unit.Statuses.Items.Count; i++)
+            {
+                ActiveStatusState s = unit.Statuses.Items[i];
+                if (ActiveStatusState.IsDoT(s.Type) && s.Stack > 0)
+                {
+                    total += s.Stack;
+                }
+            }
+            return total;
+        }
+
         public bool CheckBattleEnd()
         {
             if (IsBattleEnded) return true;
@@ -2042,6 +2724,10 @@ namespace Aurelia.Core
                 IsPvpMode = IsPvpMode,
                 HasFireEnvironment = HasFireEnvironment,
                 MaxTurnsLimit = MaxTurnsLimit,
+                PlayerFaction = PlayerFaction,
+                EnemyFaction = EnemyFaction,
+                EnableFactionPassives = EnableFactionPassives,
+                EnableCardAiForEnemy = EnableCardAiForEnemy,
                 IsBattleEnded = IsBattleEnded,
                 HasWinner = HasWinner,
                 WinnerSide = WinnerSide,

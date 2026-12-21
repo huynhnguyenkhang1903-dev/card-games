@@ -353,6 +353,13 @@ namespace Antigravity.UI
                 string floorTitle = floor != null ? floor.Title : $"Tầng {towerFloorAtBattleStart}";
                 SetBannerText($"[LEO THÁP TẦNG {towerFloorAtBattleStart}/{TowerAndRelicCatalog.MaxFloors}] {floorTitle} — Thắng để chọn 1 trong 3 Di Vật Phá Luật!");
             }
+            else if (BattleSessionData.IsPvpBotMatch)
+            {
+                string myFaction = GameCatalog.GetFactionDisplayName(BattleSessionData.LocalPvpFaction);
+                string botFaction = GameCatalog.GetFactionDisplayName(BattleSessionData.OpponentPvpFaction);
+                string passiveName = GameCatalog.GetFactionPassiveName(BattleSessionData.LocalPvpFaction);
+                SetBannerText($"[ĐẤU VỚI MÁY] {myFaction} vs {botFaction} — Bị động [{passiveName}]. Chọn tướng để tung chiêu!");
+            }
             else if (BattleSessionData.CurrentGameMode == GameModeKind.OnlinePvp)
             {
                 string oppName = string.IsNullOrWhiteSpace(BattleSessionData.PvpOpponentName) ? "Đối thủ" : BattleSessionData.PvpOpponentName;
@@ -823,6 +830,24 @@ namespace Antigravity.UI
                 return;
             }
 
+            if (BattleSessionData.IsPvpBotMatch && BattleSessionData.PvpStartConfig != null)
+            {
+                BattleStartConfigDto botCfg = CloneBotStartConfigWithFreshSeed(BattleSessionData.PvpStartConfig);
+                LocalCombatDispatcher botLocal = new LocalCombatDispatcher(botCfg);
+                dispatcher = botLocal;
+                dispatcher.OnMatchStateUpdated += HandleMatchStateUpdated;
+                dispatcher.OnCommandRejected += HandleCommandRejected;
+                botLocal.RaiseInitialState();
+
+                if (StageTitleText != null) StageTitleText.text = botCfg.StageName;
+                if (EnvironmentText != null)
+                {
+                    EnvironmentText.text = $"Bị động phe: {GameCatalog.GetFactionPassiveName(botCfg.PlayerFaction)} — {GameCatalog.GetFactionPassiveDescription(botCfg.PlayerFaction)}";
+                }
+                AppendCombatLog($"Trận Đấu với Máy ({GameCatalog.GetFactionDisplayName(botCfg.PlayerFaction)} vs {GameCatalog.GetFactionDisplayName(botCfg.EnemyFaction)}) bắt đầu!");
+                return;
+            }
+
             BattleStartConfigDto cfg = BuildLocalStartConfig();
             LocalCombatDispatcher local = new LocalCombatDispatcher(cfg);
             dispatcher = local;
@@ -891,8 +916,66 @@ namespace Antigravity.UI
 
             isExitingToLobby = true;
             LeavePhotonPvpIfNeeded(sendForfeitIfActive: false);
+            if (BattleSessionData.IsPvpBotMatch)
+            {
+                BattleSessionData.ClearPhotonPvpSession();
+                BattleSessionData.CurrentGameMode = GameModeKind.Campaign;
+            }
             BattleSessionData.ResetTowerRun();
             LoadTargetSceneUnpaused(LobbySceneName);
+        }
+
+        private static BattleStartConfigDto CloneBotStartConfigWithFreshSeed(BattleStartConfigDto src)
+        {
+            BattleStartConfigDto copy = new BattleStartConfigDto
+            {
+                MatchId = $"BOT_{Guid.NewGuid().ToString("N").Substring(0, 8)}",
+                MatchSeed = Environment.TickCount ^ Guid.NewGuid().GetHashCode(),
+                GameMode = src.GameMode,
+                StageId = src.StageId,
+                StageName = src.StageName,
+                EnvironmentName = src.EnvironmentName,
+                IsPvpMode = false,
+                HasFireEnvironment = src.HasFireEnvironment,
+                MaxTurnsLimit = src.MaxTurnsLimit,
+                OverrideStartingAP = src.OverrideStartingAP,
+                PlayerFaction = src.PlayerFaction,
+                EnemyFaction = src.EnemyFaction,
+                EnableFactionPassives = src.EnableFactionPassives,
+                EnableCardAiForEnemy = src.EnableCardAiForEnemy,
+                Rules = src.Rules != null ? src.Rules.Clone() : BattleRulesConfig.CreateEnhanced()
+            };
+            if (src.ActiveRelicIds != null) copy.ActiveRelicIds.AddRange(src.ActiveRelicIds);
+            if (src.PlayerTacticalCardIds != null) copy.PlayerTacticalCardIds.AddRange(src.PlayerTacticalCardIds);
+            if (src.EnemyTacticalCardIds != null) copy.EnemyTacticalCardIds.AddRange(src.EnemyTacticalCardIds);
+            if (src.Units != null)
+            {
+                for (int i = 0; i < src.Units.Count; i++)
+                {
+                    UnitSetupSlotDto u = src.Units[i];
+                    if (u == null) continue;
+                    copy.Units.Add(new UnitSetupSlotDto
+                    {
+                        UnitId = u.UnitId,
+                        TemplateId = u.TemplateId,
+                        UnitName = u.UnitName,
+                        OwnerSide = u.OwnerSide,
+                        BoardSide = u.BoardSide,
+                        Row = u.Row,
+                        Col = u.Col,
+                        IsBoss = u.IsBoss,
+                        MaxHP = u.MaxHP,
+                        CurrentHP = u.MaxHP,
+                        ATK = u.ATK,
+                        DEF = u.DEF,
+                        APContribution = u.APContribution,
+                        IgnoreFrontlineLock = u.IgnoreFrontlineLock,
+                        PassiveId = u.PassiveId,
+                        CardIds = u.CardIds != null ? new List<string>(u.CardIds) : new List<string>()
+                    });
+                }
+            }
+            return copy;
         }
 
         private IEnumerator FinishPvpForfeitExitCoroutine()
@@ -1467,28 +1550,47 @@ namespace Antigravity.UI
                 return;
             }
 
-            if (srcUnit.TemplateId == "Sniper" || string.Equals(castCardId, "CARD_ASSASSIN_SKILL", StringComparison.OrdinalIgnoreCase))
+            if (srcUnit.TemplateId == "Sniper" ||
+                string.Equals(castCardId, "CARD_ASSASSIN_SKILL", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(castCardId, "CARD_SHADOW_SCOUT_SKILL", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(castCardId, "CARD_SHADOW_ECLIPSE_SKILL", StringComparison.OrdinalIgnoreCase))
             {
                 ProceduralAudioManager.EnsureExists().PlaySfx(GameSfxKind.Arrow);
-                Color arrowCol = string.Equals(castCardId, "CARD_ASSASSIN_SKILL", StringComparison.OrdinalIgnoreCase)
+                Color arrowCol = (string.Equals(castCardId, "CARD_ASSASSIN_SKILL", StringComparison.OrdinalIgnoreCase) ||
+                                  string.Equals(castCardId, "CARD_SHADOW_SCOUT_SKILL", StringComparison.OrdinalIgnoreCase))
                     ? new Color(0.32f, 0.94f, 0.48f, 1f)
-                    : new Color(0.35f, 1.0f, 0.68f, 1f);
+                    : (string.Equals(castCardId, "CARD_SHADOW_ECLIPSE_SKILL", StringComparison.OrdinalIgnoreCase)
+                        ? new Color(0.86f, 0.34f, 0.62f, 1f)
+                        : new Color(0.35f, 1.0f, 0.68f, 1f));
                 vfxController.PlayRangedProjectile(srcUnit.UnitId, sourceCell, primaryCell, arrowCol, useEnergyArrow: true, extraTargetCells: secondaryCells);
                 return;
             }
 
-            if (srcUnit.TemplateId == "Mage" || srcUnit.TemplateId == "ENEMY_GOBLIN_SHAMAN" || srcUnit.TemplateId == "BOSS_HUNGRY_SUN")
+            if (srcUnit.TemplateId == "Mage" ||
+                srcUnit.TemplateId == "ENEMY_GOBLIN_SHAMAN" ||
+                srcUnit.TemplateId == "BOSS_HUNGRY_SUN" ||
+                srcUnit.TemplateId == "ShadowAshShaman" ||
+                srcUnit.TemplateId == "ShadowEclipseLord")
             {
                 ProceduralAudioManager.EnsureExists().PlaySfx(GameSfxKind.FireImpact);
-                Color orbCol = string.Equals(castCardId, "CARD_MAGE_SKILL", StringComparison.OrdinalIgnoreCase)
+                Color orbCol = (string.Equals(castCardId, "CARD_MAGE_SKILL", StringComparison.OrdinalIgnoreCase) ||
+                                srcUnit.TemplateId == "ShadowAshShaman")
                     ? new Color(0.76f, 0.36f, 1.0f, 1f)
-                    : new Color(1.0f, 0.48f, 0.16f, 1f);
+                    : (srcUnit.TemplateId == "ShadowEclipseLord"
+                        ? new Color(0.92f, 0.28f, 0.42f, 1f)
+                        : new Color(1.0f, 0.48f, 0.16f, 1f));
                 vfxController.PlayRangedProjectile(srcUnit.UnitId, sourceCell, primaryCell, orbCol, useEnergyArrow: false, extraTargetCells: secondaryCells);
                 return;
             }
 
-            bool doubleSlash = srcUnit.IsBoss || string.Equals(castCardId, "CARD_ASSASSIN_ULT", StringComparison.OrdinalIgnoreCase);
-            bool heavySlam = srcUnit.TemplateId == "MagmaGolem" || srcUnit.IsBoss || srcUnit.TemplateId == "GoblinKingAlly";
+            bool doubleSlash = srcUnit.IsBoss ||
+                string.Equals(castCardId, "CARD_ASSASSIN_ULT", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(castCardId, "CARD_SHADOW_SCOUT_ULT", StringComparison.OrdinalIgnoreCase);
+            bool heavySlam = srcUnit.TemplateId == "MagmaGolem" ||
+                srcUnit.IsBoss ||
+                srcUnit.TemplateId == "GoblinKingAlly" ||
+                srcUnit.TemplateId == "ShadowKragthar" ||
+                srcUnit.TemplateId == "ShadowAshGuard";
             Color slashColor = srcUnit.OwnerSide == LocalSide
                 ? (srcUnit.TemplateId == "Assassin"
                     ? new Color(0.80f, 0.28f, 1.0f, 1f)
@@ -2949,29 +3051,43 @@ namespace Antigravity.UI
                     }
                 }
 
+                bool isFactionMode = Engine != null && Engine.EnableFactionPassives;
+                bool isLocalShadowTactical = slot.IsTactical && isFactionMode && Engine.GetFactionForSide(LocalSide) == PvpFaction.Shadow;
+                bool isLocalLightTactical = slot.IsTactical && isFactionMode && Engine.GetFactionForSide(LocalSide) == PvpFaction.Light;
+                Color tacticalReadyBg = isLocalShadowTactical
+                    ? new Color(0.24f, 0.11f, 0.18f, 0.96f)
+                    : (isLocalLightTactical ? new Color(0.22f, 0.19f, 0.12f, 0.96f) : ColorCardReadyTactical);
+                Color tacticalFactionAccent = isLocalShadowTactical
+                    ? new Color(0.680f, 0.290f, 0.440f, 0.88f)
+                    : new Color(0.831f, 0.635f, 0.298f, 0.88f);
+
                 if (slot.CardButton != null) slot.CardButton.interactable = !Engine.IsBattleEnded;
                 if (slot.BackgroundImage != null)
                 {
-                    slot.BackgroundImage.color = isSelected ? ColorCardSelected : (!playable ? ColorCardDisabled : (slot.IsTactical ? ColorCardReadyTactical : ColorCardReadyHero));
+                    slot.BackgroundImage.color = isSelected ? ColorCardSelected : (!playable ? ColorCardDisabled : (slot.IsTactical ? tacticalReadyBg : ColorCardReadyHero));
                 }
                 if (slot.BorderHighlightImage != null)
                 {
-                    bool showBorder = isSelected || (playable && hasStanceAccent);
+                    bool showBorder = isSelected || (playable && (hasStanceAccent || (slot.IsTactical && isFactionMode)));
                     slot.BorderHighlightImage.gameObject.SetActive(showBorder);
                     if (showBorder)
                     {
                         slot.BorderHighlightImage.color = isSelected
                             ? AureliaGraphicsUpgrader.ColorTextAccentGold
-                            : new Color(stanceAccentColor.r, stanceAccentColor.g, stanceAccentColor.b, 0.88f);
+                            : (slot.IsTactical && isFactionMode
+                                ? tacticalFactionAccent
+                                : new Color(stanceAccentColor.r, stanceAccentColor.g, stanceAccentColor.b, 0.88f));
                     }
                 }
                 if (slot.TitleBarOutline != null)
                 {
                     slot.TitleBarOutline.effectColor = isSelected
                         ? new Color(0.949f, 0.816f, 0.478f, 0.90f)
-                        : (hasStanceAccent
-                            ? new Color(stanceAccentColor.r, stanceAccentColor.g, stanceAccentColor.b, 0.82f)
-                            : new Color(0.290f, 0.384f, 0.522f, 0.55f));
+                        : (slot.IsTactical && isFactionMode
+                            ? tacticalFactionAccent
+                            : (hasStanceAccent
+                                ? new Color(stanceAccentColor.r, stanceAccentColor.g, stanceAccentColor.b, 0.82f)
+                                : new Color(0.290f, 0.384f, 0.522f, 0.55f)));
                 }
                 ApplyCardSlotSelectionElevation(slot, isSelected);
 
@@ -3090,6 +3206,12 @@ namespace Antigravity.UI
                         BattleSessionData.ResetTowerRun();
                     }
                 }
+                else if (BattleSessionData.IsPvpBotMatch)
+                {
+                    gold = 120;
+                    diamonds = 5;
+                    PlayerCurrencyStore.AddCurrency(gold, diamonds);
+                }
                 else if (BattleSessionData.CurrentGameMode == GameModeKind.OnlinePvp)
                 {
                     PhotonPvpClient.Instance?.NotifyLocalMatchFinished();
@@ -3165,6 +3287,7 @@ namespace Antigravity.UI
             ResultModal.transform.SetAsLastSibling();
 
             bool isPvp = BattleSessionData.CurrentGameMode == GameModeKind.OnlinePvp;
+            bool isBotPvp = BattleSessionData.IsPvpBotMatch;
             StageDefinitionDto nextStage = ResolveNextCampaignStage();
             if (NextStageButton != null)
             {
@@ -3176,7 +3299,7 @@ namespace Antigravity.UI
             }
             if (ReturnPrepButton != null)
             {
-                ReturnPrepButton.gameObject.SetActive(!isPvp);
+                ReturnPrepButton.gameObject.SetActive(!isPvp && !isBotPvp);
             }
 
             if (ResultTitleText != null)
@@ -3184,6 +3307,10 @@ namespace Antigravity.UI
                 if (localWon && BattleSessionData.CurrentGameMode == GameModeKind.Tower)
                 {
                     ResultTitleText.text = "CHINH PHỤC ĐỈNH THÁP NHẬT THỰC!";
+                }
+                else if (isBotPvp)
+                {
+                    ResultTitleText.text = localWon ? "CHIẾN THẮNG ĐẤU VỚI MÁY!" : "THẤT BẠI TRƯỚC MÁY...";
                 }
                 else if (isPvp)
                 {
@@ -3198,7 +3325,15 @@ namespace Antigravity.UI
 
             if (ResultDescText != null)
             {
-                if (isPvp)
+                if (isBotPvp)
+                {
+                    string myFac = GameCatalog.GetFactionDisplayName(BattleSessionData.LocalPvpFaction);
+                    string botFac = GameCatalog.GetFactionDisplayName(BattleSessionData.OpponentPvpFaction);
+                    ResultDescText.text = localWon
+                        ? $"Bạn ({myFac}) đã đánh bại Máy ({botFac}) sau {Engine.TurnNumber} lượt!\nPhần thưởng luyện tập: +{gold} Vàng | +{diamonds} Kim Cương.\nBấm Chơi lại để tái đấu hoặc Về Sảnh để quay phe mới!"
+                        : $"Đội hình {myFac} của bạn đã gục ngã trước Máy ({botFac}) ở lượt {Engine.TurnNumber}.\nBấm Chơi lại để tái đấu hoặc Về Sảnh để quay vòng quay chọn phe mới!";
+                }
+                else if (isPvp)
                 {
                     string oppName = string.IsNullOrWhiteSpace(BattleSessionData.PvpOpponentName) ? "Đối thủ" : BattleSessionData.PvpOpponentName;
                     string extraNote = !string.IsNullOrEmpty(pvpEndOverrideMessage) ? $"\n{pvpEndOverrideMessage}" : string.Empty;
@@ -3557,6 +3692,7 @@ namespace Antigravity.UI
                                  (towerFloorAtBattleStart >= TowerAndRelicCatalog.MaxFloors ||
                                   BattleSessionData.CurrentTowerFloor >= TowerAndRelicCatalog.MaxFloors);
             bool isEclipse = BattleSessionData.CurrentGameMode == GameModeKind.OnlinePvp ||
+                             BattleSessionData.IsPvpBotMatch ||
                              isTowerFloor5 ||
                              (stage != null && stage.ActNumber >= 3);
 
@@ -4371,8 +4507,10 @@ namespace Antigravity.UI
         {
             if (unit.TemplateId == "ENEMY_SUN_KNIGHT" || unit.TemplateId == "BOSS_SOLARIUS") return new Color(1f, 0.85f, 0.45f, 1f);
             if (unit.TemplateId == "BOSS_HUNGRY_SUN") return new Color(1f, 0.45f, 0.25f, 1f);
-            if (unit.TemplateId == "ENEMY_GOBLIN_SHAMAN") return new Color(0.85f, 0.55f, 1f, 1f);
-            if (unit.TemplateId == "ENEMY_GOBLIN_GUARD") return new Color(0.65f, 0.85f, 1f, 1f);
+            if (unit.TemplateId == "ENEMY_GOBLIN_SHAMAN" || unit.TemplateId == "ShadowAshShaman") return new Color(0.85f, 0.55f, 1f, 1f);
+            if (unit.TemplateId == "ENEMY_GOBLIN_GUARD" || unit.TemplateId == "ShadowAshGuard") return new Color(0.60f, 0.82f, 1f, 1f);
+            if (unit.TemplateId == "ShadowAshScout") return new Color(1f, 0.56f, 0.58f, 1f);
+            if (unit.TemplateId == "ShadowEclipseLord") return new Color(0.96f, 0.40f, 0.34f, 1f);
             return Color.white;
         }
 
@@ -4380,11 +4518,16 @@ namespace Antigravity.UI
         {
             bool spriteNaturallyFacesLeft = unit.TemplateId == "Sniper"
                 || unit.TemplateId == "Mage"
-                || unit.TemplateId == "Assassin";
+                || unit.TemplateId == "Assassin"
+                || unit.TemplateId == "ShadowEclipseLord";
             bool isPlayableHeroTemplate = spriteNaturallyFacesLeft
                 || unit.TemplateId == "Paladin"
                 || unit.TemplateId == "MagmaGolem"
-                || unit.TemplateId == "GoblinKingAlly";
+                || unit.TemplateId == "GoblinKingAlly"
+                || unit.TemplateId == "ShadowKragthar"
+                || unit.TemplateId == "ShadowAshGuard"
+                || unit.TemplateId == "ShadowAshScout"
+                || unit.TemplateId == "ShadowAshShaman";
 
             if (unit.OwnerSide == LocalSide)
             {
@@ -4478,7 +4621,7 @@ namespace Antigravity.UI
                 CancelPendingSelection(false);
                 UpdatePauseMuteButtonUI();
                 if (PauseRetryButton != null) PauseRetryButton.gameObject.SetActive(!isPvp);
-                if (PauseReturnPrepButton != null) PauseReturnPrepButton.gameObject.SetActive(!isPvp);
+                if (PauseReturnPrepButton != null) PauseReturnPrepButton.gameObject.SetActive(!isPvp && !BattleSessionData.IsPvpBotMatch);
             }
             if (PauseModal != null)
             {

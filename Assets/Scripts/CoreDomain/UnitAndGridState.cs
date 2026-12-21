@@ -70,8 +70,9 @@ namespace Aurelia.Core
                 ActiveStatusState s = Items[i];
                 if (s.Type == DomainStatusType.Vulnerability && s.Duration > 0)
                 {
-                    float perStack = s.Value > 0f ? s.Value * Math.Max(1, s.Stack) : 0.5f;
-                    return 1.0f + perStack;
+                    // Khóa tối đa 1 tầng Vulnerability (+50% mặc định), không nhân chồng theo Stack
+                    float bonus = s.Value > 0f ? s.Value : 0.5f;
+                    return 1.0f + bonus;
                 }
             }
             return 1.0f;

@@ -309,6 +309,10 @@ namespace Aurelia.UnityClient.Combat
             Engine.IsPvpMode = snap.IsPvpMode;
             Engine.HasFireEnvironment = snap.HasFireEnvironment;
             Engine.MaxTurnsLimit = snap.MaxTurnsLimit;
+            Engine.PlayerFaction = snap.PlayerFaction;
+            Engine.EnemyFaction = snap.EnemyFaction;
+            Engine.EnableFactionPassives = snap.EnableFactionPassives;
+            Engine.EnableCardAiForEnemy = snap.EnableCardAiForEnemy;
             Engine.IsBattleEnded = snap.IsBattleEnded;
             Engine.HasWinner = snap.HasWinner;
             Engine.WinnerSide = snap.WinnerSide;

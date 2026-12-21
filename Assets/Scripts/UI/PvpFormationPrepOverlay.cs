@@ -48,6 +48,12 @@ namespace Aurelia.UnityClient
         private bool isClosing;
         private string opponentName = "Đối thủ";
 
+        private bool isLocalBotMode;
+        private bool filterByFaction;
+        private PvpFaction allowedFaction = PvpFaction.Light;
+        private Action<List<UnitSetupSlotDto>> onLocalBotReady;
+        private Action onLocalBotCancel;
+
         public static void Show(
             List<string> initialHeroIds,
             string oppName,
@@ -59,11 +65,38 @@ namespace Aurelia.UnityClient
             GameObject go = new GameObject("PvpFormationPrepOverlay");
             DontDestroyOnLoad(go);
             activeInstance = go.AddComponent<PvpFormationPrepOverlay>();
+            activeInstance.isLocalBotMode = false;
+            activeInstance.filterByFaction = false;
             activeInstance.opponentName = string.IsNullOrWhiteSpace(oppName) ? "Đối thủ" : oppName.Trim();
             activeInstance.remainingSeconds = Mathf.Max(1, durationSeconds);
             activeInstance.opponentReady = oppReady;
             activeInstance.localReady = false;
             activeInstance.InitGridFromHeroes(initialHeroIds);
+            activeInstance.BuildUi();
+            activeInstance.RefreshAllVisuals();
+        }
+
+        public static void ShowLocalBotPrep(
+            PvpFaction localFaction,
+            Action<List<UnitSetupSlotDto>> onReady,
+            Action onCancel)
+        {
+            Close();
+
+            GameObject go = new GameObject("PvpFormationPrepOverlay");
+            DontDestroyOnLoad(go);
+            activeInstance = go.AddComponent<PvpFormationPrepOverlay>();
+            activeInstance.isLocalBotMode = true;
+            activeInstance.filterByFaction = true;
+            activeInstance.allowedFaction = localFaction;
+            activeInstance.onLocalBotReady = onReady;
+            activeInstance.onLocalBotCancel = onCancel;
+            PvpFaction botFaction = localFaction == PvpFaction.Light ? PvpFaction.Shadow : PvpFaction.Light;
+            activeInstance.opponentName = $"Máy ({GameCatalog.GetFactionDisplayName(botFaction)})";
+            activeInstance.remainingSeconds = 0f;
+            activeInstance.opponentReady = true;
+            activeInstance.localReady = false;
+            activeInstance.InitGridFromHeroes(GameCatalog.GetFactionDefaultTeam(localFaction));
             activeInstance.BuildUi();
             activeInstance.RefreshAllVisuals();
         }
@@ -121,7 +154,7 @@ namespace Aurelia.UnityClient
 
         private void Update()
         {
-            if (isClosing) return;
+            if (isClosing || isLocalBotMode) return;
             remainingSeconds = Mathf.Max(0f, remainingSeconds - Time.unscaledDeltaTime);
             RefreshTimerVisual();
         }
@@ -143,15 +176,18 @@ namespace Aurelia.UnityClient
                 for (int i = 0; i < initialHeroIds.Count && heroes.Count < MaxHeroes; i++)
                 {
                     string id = initialHeroIds[i];
-                    if (!string.IsNullOrWhiteSpace(id) && GameCatalog.GetHero(id) != null && !heroes.Contains(id))
+                    bool validFaction = !filterByFaction || GameCatalog.IsHeroValidForFaction(id, allowedFaction);
+                    if (!string.IsNullOrWhiteSpace(id) && validFaction && GameCatalog.GetHero(id) != null && !heroes.Contains(id))
                     {
                         heroes.Add(id);
                     }
                 }
             }
 
-            string[] fallbacks = { "Paladin", "Assassin", "Sniper", "Mage" };
-            for (int i = 0; i < fallbacks.Length && heroes.Count < MaxHeroes; i++)
+            List<string> fallbacks = filterByFaction
+                ? GameCatalog.GetFactionDefaultTeam(allowedFaction)
+                : new List<string> { "Paladin", "Assassin", "Sniper", "Mage" };
+            for (int i = 0; i < fallbacks.Count && heroes.Count < MaxHeroes; i++)
             {
                 if (!heroes.Contains(fallbacks[i]))
                 {
@@ -165,7 +201,7 @@ namespace Aurelia.UnityClient
             for (int i = 0; i < heroes.Count; i++)
             {
                 string id = heroes[i];
-                bool preferBack = id == "Sniper" || id == "Mage";
+                bool preferBack = IsBacklinePreferredHero(id);
                 int[,] first = preferBack ? backCoords : frontCoords;
                 int[,] second = preferBack ? frontCoords : backCoords;
                 if (!TryPlace(id, first))
@@ -173,6 +209,14 @@ namespace Aurelia.UnityClient
                     TryPlace(id, second);
                 }
             }
+        }
+
+        private static bool IsBacklinePreferredHero(string heroId)
+        {
+            return string.Equals(heroId, "Sniper", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(heroId, "Mage", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(heroId, "ShadowAshShaman", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(heroId, "ShadowEclipseLord", StringComparison.OrdinalIgnoreCase);
         }
 
         private bool TryPlace(string heroId, int[,] order)
@@ -231,56 +275,96 @@ namespace Aurelia.UnityClient
             AureliaGraphicsUpgrader.ApplyBeveledFrame(winImg, DarkFantasyFrameStyle.ObsidianPanel);
 
             // Header
-            titleText = CreateText("Title", win.transform, 24, AureliaGraphicsUpgrader.ColorTextAccentGold, new Vector2(0.03f, 0.88f), new Vector2(0.68f, 0.97f));
+            titleText = CreateText("Title", win.transform, 24, AureliaGraphicsUpgrader.ColorTextAccentGold, new Vector2(0.03f, 0.89f), new Vector2(0.68f, 0.97f));
             titleText.fontStyle = FontStyle.Bold;
-            titleText.text = $"CHUẨN BỊ ĐỘI HÌNH — VS {opponentName}";
+            AureliaGraphicsUpgrader.ApplyTypographyRange(titleText, 16, 24, FontStyle.Bold, true, 1.2f);
+            titleText.text = filterByFaction
+                ? $"CHỌN ĐỘI HÌNH [{GameCatalog.GetFactionDisplayName(allowedFaction)}] — VS {opponentName}"
+                : $"CHUẨN BỊ ĐỘI HÌNH — VS {opponentName}";
 
-            timerText = CreateText("Timer", win.transform, 30, AureliaGraphicsUpgrader.ColorTextAccentBlue, new Vector2(0.70f, 0.87f), new Vector2(0.97f, 0.98f));
+            timerText = CreateText("Timer", win.transform, 26, AureliaGraphicsUpgrader.ColorTextAccentBlue, new Vector2(0.70f, 0.89f), new Vector2(0.97f, 0.97f));
             timerText.alignment = TextAnchor.MiddleRight;
             timerText.fontStyle = FontStyle.Bold;
 
-            opponentStatusText = CreateText("OpponentStatus", win.transform, 16, AureliaGraphicsUpgrader.ColorTextAccentGold, new Vector2(0.03f, 0.80f), new Vector2(0.97f, 0.87f));
-            opponentStatusText.fontStyle = FontStyle.Bold;
+            opponentStatusText = CreateText("OpponentStatus", win.transform, 15, AureliaGraphicsUpgrader.ColorTextAccentGold, new Vector2(0.03f, 0.82f), new Vector2(0.97f, 0.88f));
+            AureliaGraphicsUpgrader.ApplyTypographyRange(opponentStatusText, 13, 15, FontStyle.Bold, false);
+
+            // Thanh thông tin Phe + Bị động + 4 Thẻ Sức Mạnh (khi chơi chế độ phân phe)
+            if (filterByFaction)
+            {
+                GameObject factionBar = CreateRect("FactionInfoBar", win.transform, new Vector2(0.03f, 0.73f), new Vector2(0.97f, 0.82f));
+                Image fImg = factionBar.AddComponent<Image>();
+                bool isLight = allowedFaction == PvpFaction.Light;
+                fImg.color = isLight
+                    ? new Color(0.22f, 0.17f, 0.08f, 0.92f)
+                    : new Color(0.22f, 0.09f, 0.16f, 0.92f);
+                AureliaGraphicsUpgrader.EnsureSubtleOutline(factionBar, isLight
+                    ? new Color(0.831f, 0.635f, 0.298f, 0.85f)
+                    : new Color(0.680f, 0.310f, 0.480f, 0.85f), 1.3f);
+
+                List<string> tacIds = GameCatalog.GetFactionTacticalCardIds(allowedFaction);
+                List<string> tacNames = new List<string>(tacIds.Count);
+                for (int i = 0; i < tacIds.Count; i++)
+                {
+                    CardDefinition cd = GameCatalog.GetCard(tacIds[i]);
+                    tacNames.Add(cd != null ? cd.CardName : tacIds[i]);
+                }
+
+                Text passiveTxt = CreateText("FactionPassiveText", factionBar.transform, 12, AureliaGraphicsUpgrader.ColorTextPrimary, new Vector2(0.02f, 0.48f), new Vector2(0.98f, 0.96f));
+                passiveTxt.alignment = TextAnchor.MiddleLeft;
+                AureliaGraphicsUpgrader.ApplyTypographyRange(passiveTxt, 11, 13, FontStyle.Bold, false);
+                passiveTxt.text = $"[{GameCatalog.GetFactionDisplayName(allowedFaction)}] {GameCatalog.GetFactionPassiveName(allowedFaction)}: {GameCatalog.GetFactionPassiveDescription(allowedFaction)}";
+
+                Text tacTxt = CreateText("FactionTacticalsText", factionBar.transform, 12, AureliaGraphicsUpgrader.ColorTextAccentGold, new Vector2(0.02f, 0.04f), new Vector2(0.98f, 0.48f));
+                tacTxt.alignment = TextAnchor.MiddleLeft;
+                AureliaGraphicsUpgrader.ApplyTypographyRange(tacTxt, 11, 13, FontStyle.Normal, false);
+                tacTxt.text = $"4 Thẻ Sức Mạnh: {string.Join("  /  ", tacNames)}";
+            }
+
+            float gridShift = filterByFaction ? -0.025f : 0f;
 
             // Grid labels
-            Text backLbl = CreateText("BacklineLbl", win.transform, 14, new Color(0.70f, 0.82f, 0.98f), new Vector2(0.04f, 0.72f), new Vector2(0.68f, 0.78f));
+            Text backLbl = CreateText("BacklineLbl", win.transform, 14, new Color(0.70f, 0.82f, 0.98f), new Vector2(0.04f, 0.70f + gridShift), new Vector2(0.68f, 0.75f + gridShift));
             backLbl.alignment = TextAnchor.MiddleCenter;
             backLbl.text = "HÀNG SAU (Hậu phương — bảo vệ bởi Hàng trước)";
 
-            Text frontLbl = CreateText("FrontlineLbl", win.transform, 14, new Color(1.0f, 0.78f, 0.48f), new Vector2(0.04f, 0.46f), new Vector2(0.68f, 0.52f));
+            Text frontLbl = CreateText("FrontlineLbl", win.transform, 14, new Color(1.0f, 0.78f, 0.48f), new Vector2(0.04f, 0.45f + gridShift), new Vector2(0.68f, 0.50f + gridShift));
             frontLbl.alignment = TextAnchor.MiddleCenter;
             frontLbl.text = "HÀNG TRƯỚC (Tiền tuyến — Khóa tiền tuyến)";
 
             // Row 1 (Backline - displayed on top)
-            BuildGridRow(win.transform, 1, 0.53f, 0.71f);
+            BuildGridRow(win.transform, 1, 0.51f + gridShift, 0.69f + gridShift);
             // Row 0 (Frontline - displayed below)
-            BuildGridRow(win.transform, 0, 0.27f, 0.45f);
+            BuildGridRow(win.transform, 0, 0.26f + gridShift, 0.44f + gridShift);
 
             // Right panel: Hero Pool
-            GameObject poolPanel = CreateRect("HeroPoolPanel", win.transform, new Vector2(0.71f, 0.27f), new Vector2(0.96f, 0.78f));
+            GameObject poolPanel = CreateRect("HeroPoolPanel", win.transform, new Vector2(0.71f, 0.26f + gridShift), new Vector2(0.96f, 0.75f + gridShift));
             Image poolImg = poolPanel.AddComponent<Image>();
             poolImg.color = new Color(0.05f, 0.08f, 0.14f, 0.95f);
 
-            Text poolTitle = CreateText("PoolTitle", poolPanel.transform, 15, new Color(1.0f, 0.84f, 0.34f), new Vector2(0.06f, 0.86f), new Vector2(0.94f, 0.96f));
+            Text poolTitle = CreateText("PoolTitle", poolPanel.transform, 15, AureliaGraphicsUpgrader.ColorTextAccentGold, new Vector2(0.06f, 0.86f), new Vector2(0.94f, 0.96f));
             poolTitle.alignment = TextAnchor.MiddleCenter;
             poolTitle.fontStyle = FontStyle.Bold;
-            poolTitle.text = "ĐỔI TƯỚNG";
+            poolTitle.text = filterByFaction
+                ? (allowedFaction == PvpFaction.Shadow ? "KHO BÓNG TỐI (5)" : "KHO ÁNH SÁNG (5)")
+                : "ĐỔI TƯỚNG";
 
             BuildHeroPool(poolPanel.transform);
 
             // Helper text
-            helperText = CreateText("HelperText", win.transform, 15, new Color(0.84f, 0.90f, 0.98f), new Vector2(0.04f, 0.16f), new Vector2(0.96f, 0.24f));
+            helperText = CreateText("HelperText", win.transform, 15, new Color(0.84f, 0.90f, 0.98f), new Vector2(0.04f, 0.15f), new Vector2(0.96f, 0.23f));
             helperText.alignment = TextAnchor.MiddleCenter;
-            helperText.text = "Chạm 1 ô tướng rồi chạm ô khác để di chuyển/đổi chỗ, hoặc chọn tướng ở bảng bên phải.";
+            AureliaGraphicsUpgrader.ApplyTypographyRange(helperText, 13, 15, FontStyle.Normal, false);
+            helperText.text = "Chạm 1 ô tướng rồi chạm ô khác để di chuyển/đổi chỗ, hoặc chạm đơn vị bên phải để thay vào ô đang chọn.";
 
             // Footer buttons
-            leaveButton = CreateButton("BtnLeavePrep", win.transform, "RỜI TRẬN", new Color(0.56f, 0.18f, 0.21f, 0.98f),
-                new Vector2(0.04f, 0.04f), new Vector2(0.30f, 0.14f), out _, out _);
+            leaveButton = CreateButton("BtnLeavePrep", win.transform, isLocalBotMode ? "QUAY LẠI" : "RỜI TRẬN", new Color(0.56f, 0.18f, 0.21f, 0.98f),
+                new Vector2(0.04f, 0.04f), new Vector2(0.30f, 0.13f), out _, out _);
             AureliaGraphicsUpgrader.ApplyButtonTheme(leaveButton, ButtonTone.Danger);
             leaveButton.onClick.AddListener(OnLeaveClicked);
 
-            readyButton = CreateButton("BtnReadyPrep", win.transform, "SẴN SÀNG", new Color(0.14f, 0.42f, 0.37f, 0.98f),
-                new Vector2(0.34f, 0.04f), new Vector2(0.96f, 0.14f), out _, out readyButtonText);
+            readyButton = CreateButton("BtnReadyPrep", win.transform, isLocalBotMode ? "VÀO TRẬN ĐẤU VỚI MÁY" : "SẴN SÀNG", new Color(0.14f, 0.42f, 0.37f, 0.98f),
+                new Vector2(0.34f, 0.04f), new Vector2(0.96f, 0.13f), out _, out readyButtonText);
             AureliaGraphicsUpgrader.ApplyButtonTheme(readyButton, ButtonTone.Positive);
             readyButton.onClick.AddListener(OnReadyClicked);
         }
@@ -310,25 +394,39 @@ namespace Aurelia.UnityClient
         private void BuildHeroPool(Transform poolParent)
         {
             GameCatalog.EnsureInitialized();
-            PlayerSaveDataDto save = JsonSaveService.Load();
             List<string> candidates = new List<string>();
-            if (save != null && save.UnlockedHeroIds != null)
+            if (filterByFaction)
             {
-                for (int i = 0; i < save.UnlockedHeroIds.Count; i++)
+                List<string> factionIds = GameCatalog.GetFactionHeroIds(allowedFaction);
+                for (int i = 0; i < factionIds.Count; i++)
                 {
-                    string id = save.UnlockedHeroIds[i];
-                    if (!string.IsNullOrWhiteSpace(id) && GameCatalog.GetHero(id) != null && !candidates.Contains(id))
+                    if (GameCatalog.GetHero(factionIds[i]) != null && !candidates.Contains(factionIds[i]))
                     {
-                        candidates.Add(id);
+                        candidates.Add(factionIds[i]);
                     }
                 }
             }
-            string[] fallbacks = { "Paladin", "Assassin", "Sniper", "Mage", "MagmaGolem" };
-            for (int i = 0; i < fallbacks.Length; i++)
+            else
             {
-                if (GameCatalog.GetHero(fallbacks[i]) != null && !candidates.Contains(fallbacks[i]))
+                PlayerSaveDataDto save = JsonSaveService.Load();
+                if (save != null && save.UnlockedHeroIds != null)
                 {
-                    candidates.Add(fallbacks[i]);
+                    for (int i = 0; i < save.UnlockedHeroIds.Count; i++)
+                    {
+                        string id = save.UnlockedHeroIds[i];
+                        if (!string.IsNullOrWhiteSpace(id) && GameCatalog.GetHero(id) != null && !candidates.Contains(id))
+                        {
+                            candidates.Add(id);
+                        }
+                    }
+                }
+                string[] fallbacks = { "Paladin", "Assassin", "Sniper", "Mage", "MagmaGolem" };
+                for (int i = 0; i < fallbacks.Length; i++)
+                {
+                    if (GameCatalog.GetHero(fallbacks[i]) != null && !candidates.Contains(fallbacks[i]))
+                    {
+                        candidates.Add(fallbacks[i]);
+                    }
                 }
             }
 
@@ -467,6 +565,18 @@ namespace Aurelia.UnityClient
             localReady = true;
             selectedRow = -1;
             selectedCol = -1;
+
+            if (isLocalBotMode)
+            {
+                List<UnitSetupSlotDto> slots = BuildLocalUnitSlots();
+                Action<List<UnitSetupSlotDto>> readyCb = onLocalBotReady;
+                onLocalBotReady = null;
+                onLocalBotCancel = null;
+                Close();
+                readyCb?.Invoke(slots);
+                return;
+            }
+
             ApplyReadyButtonLockedVisual();
             RefreshAllVisuals();
 
@@ -474,10 +584,45 @@ namespace Aurelia.UnityClient
             PhotonPvpClient.EnsureExists().SubmitPrepReady(ids, rows, cols);
         }
 
+        private List<UnitSetupSlotDto> BuildLocalUnitSlots()
+        {
+            List<UnitSetupSlotDto> slots = new List<UnitSetupSlotDto>(MaxHeroes);
+            int idx = 0;
+            for (int r = 0; r < GridRows; r++)
+            {
+                for (int c = 0; c < GridCols; c++)
+                {
+                    string id = gridHeroIds[r, c];
+                    if (string.IsNullOrEmpty(id)) continue;
+                    if (filterByFaction && !GameCatalog.IsHeroValidForFaction(id, allowedFaction)) continue;
+                    slots.Add(StoryCatalog.CreateHeroSlot($"P_{id}_{idx++}", id, TeamSide.Player, TeamSide.Player, r, c));
+                }
+            }
+            if (slots.Count == 0)
+            {
+                List<string> defaults = GameCatalog.GetFactionDefaultTeam(allowedFaction);
+                int[,] coords = { { 0, 1 }, { 0, 0 }, { 1, 1 }, { 1, 2 } };
+                for (int i = 0; i < defaults.Count && i < 4; i++)
+                {
+                    slots.Add(StoryCatalog.CreateHeroSlot($"P_{defaults[i]}_{i}", defaults[i], TeamSide.Player, TeamSide.Player, coords[i, 0], coords[i, 1]));
+                }
+            }
+            return slots;
+        }
+
         private void OnLeaveClicked()
         {
             if (isClosing) return;
             ProceduralAudioManager.EnsureExists().PlaySfx(GameSfxKind.UiClick);
+            if (isLocalBotMode)
+            {
+                Action cancelCb = onLocalBotCancel;
+                onLocalBotReady = null;
+                onLocalBotCancel = null;
+                Close();
+                cancelCb?.Invoke();
+                return;
+            }
             PhotonPvpClient.Instance?.CancelPrepAndLeave();
             Close();
         }
@@ -571,6 +716,12 @@ namespace Aurelia.UnityClient
         private void RefreshTimerVisual()
         {
             if (timerText == null) return;
+            if (isLocalBotMode)
+            {
+                timerText.color = AureliaGraphicsUpgrader.ColorTextAccentGold;
+                timerText.text = "ĐẤU VỚI MÁY";
+                return;
+            }
             int sec = Mathf.CeilToInt(remainingSeconds);
             timerText.text = $"{sec}s";
             if (sec <= 10)
@@ -586,6 +737,12 @@ namespace Aurelia.UnityClient
         private void RefreshStatusVisuals()
         {
             if (opponentStatusText == null) return;
+            if (isLocalBotMode)
+            {
+                opponentStatusText.color = new Color(0.286f, 0.620f, 0.557f, 1.0f);
+                opponentStatusText.text = $"Đối thủ ({opponentName}): ĐÃ SẴN SÀNG! Chọn 4 trong 5 đơn vị thuộc phe của bạn rồi bấm VÀO TRẬN.";
+                return;
+            }
             if (opponentReady)
             {
                 opponentStatusText.color = new Color(0.286f, 0.620f, 0.557f, 1.0f);
