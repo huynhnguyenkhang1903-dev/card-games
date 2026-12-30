@@ -1,0 +1,443 @@
+using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using Aurelia.Core;
+using Aurelia.Online;
+using Aurelia.UnityClient;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.InputSystem.UI;
+using UnityEngine.UI;
+
+namespace Antigravity.UI
+{
+    /// <summary>
+    /// Giao diện Đăng nhập / Đăng ký tài khoản Supabase (Username + Password & Google OAuth).
+    /// Chạy trên Canvas Overlay riêng (nền đặc 100%, GraphicRaycaster riêng) để luôn nhận chuột
+    /// và cảm ứng mobile ổn định, đồng thời che kín hoàn toàn menu phía sau.
+    /// </summary>
+    public class AuthOverlayUI : MonoBehaviour
+    {
+        private static AuthOverlayUI activeInstance;
+
+        private GameObject rootPanel;
+        private InputField usernameInput;
+        private InputField passwordInput;
+        private Text statusText;
+        private Button loginButton;
+        private Button registerButton;
+        private Button googleButton;
+        private Button offlineButton;
+        private bool isBusy;
+
+        public Action OnAuthCompleted;
+        public static bool IsShowing => activeInstance != null && activeInstance.rootPanel != null && activeInstance.rootPanel.activeSelf;
+
+        public static AuthOverlayUI Show(Transform parentCanvas, Action onCompleted = null)
+        {
+            EnsureEventSystem();
+
+            if (activeInstance != null)
+            {
+                activeInstance.OnAuthCompleted = onCompleted;
+                activeInstance.rootPanel.SetActive(true);
+                activeInstance.transform.SetAsLastSibling();
+                activeInstance.SetBusy(false, string.Empty);
+                if (activeInstance.passwordInput != null)
+                {
+                    activeInstance.passwordInput.text = string.Empty;
+                }
+                return activeInstance;
+            }
+
+            // Tạo Canvas Overlay độc lập với sortingOrder cao nhất để luôn nhận click chuột & chạm mobile
+            GameObject obj = new GameObject("AuthOverlayUI", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
+            AuthOverlayUI ui = obj.AddComponent<AuthOverlayUI>();
+            ui.OnAuthCompleted = onCompleted;
+            ui.BuildUI();
+            activeInstance = ui;
+            return ui;
+        }
+
+        private void OnDestroy()
+        {
+            if (activeInstance == this)
+            {
+                activeInstance = null;
+            }
+        }
+
+        private static void EnsureEventSystem()
+        {
+            if (EventSystem.current != null) return;
+            EventSystem existing = FindFirstObjectByType<EventSystem>();
+            if (existing != null)
+            {
+                existing.gameObject.SetActive(true);
+                return;
+            }
+
+            GameObject esGo = new GameObject("EventSystem", typeof(EventSystem), typeof(InputSystemUIInputModule));
+            esGo.GetComponent<EventSystem>().sendNavigationEvents = true;
+        }
+
+        private void BuildUI()
+        {
+            Font font = ResolveFont();
+
+            Canvas canvas = GetComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            canvas.overrideSorting = true;
+            canvas.sortingOrder = 1000;
+            canvas.pixelPerfect = false;
+
+            CanvasGroup group = GetComponent<CanvasGroup>();
+            if (group == null)
+            {
+                group = gameObject.AddComponent<CanvasGroup>();
+            }
+            group.alpha = 1f;
+            group.interactable = true;
+            group.blocksRaycasts = true;
+            group.ignoreParentGroups = true;
+
+            CanvasScaler scaler = GetComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1280f, 720f);
+            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
+            scaler.matchWidthOrHeight = 0.5f;
+
+            GraphicRaycaster raycaster = GetComponent<GraphicRaycaster>();
+            raycaster.ignoreReversedGraphics = true;
+            raycaster.blockingObjects = GraphicRaycaster.BlockingObjects.None;
+
+            rootPanel = gameObject;
+
+            // Nền đặc 100% — che kín hoàn toàn Main Menu phía sau
+            GameObject backdropGo = new GameObject("OpaqueBackdrop", typeof(RectTransform), typeof(Image));
+            backdropGo.transform.SetParent(transform, false);
+            RectTransform bgRt = backdropGo.GetComponent<RectTransform>();
+            bgRt.anchorMin = Vector2.zero;
+            bgRt.anchorMax = Vector2.one;
+            bgRt.offsetMin = Vector2.zero;
+            bgRt.offsetMax = Vector2.zero;
+
+            Image backdrop = backdropGo.GetComponent<Image>();
+            backdrop.color = new Color(0.032f, 0.044f, 0.078f, 1.0f);
+            backdrop.raycastTarget = true;
+
+            // Khung Modal trung tâm
+            GameObject modal = new GameObject("AuthModal", typeof(RectTransform), typeof(Image));
+            modal.transform.SetParent(backdropGo.transform, false);
+            RectTransform modalRect = modal.GetComponent<RectTransform>();
+            modalRect.anchorMin = new Vector2(0.5f, 0.5f);
+            modalRect.anchorMax = new Vector2(0.5f, 0.5f);
+            modalRect.sizeDelta = new Vector2(560f, 540f);
+
+            Image modalBg = modal.GetComponent<Image>();
+            modalBg.color = new Color(0.078f, 0.106f, 0.165f, 1.0f);
+            modalBg.raycastTarget = true;
+            AureliaGraphicsUpgrader.ApplyBeveledFrame(modalBg, DarkFantasyFrameStyle.ObsidianPanel, true);
+
+            // Tiêu đề game
+            Text brand = CreateText(modal.transform, "Brand", "AURELIA: SUNSWORN", font, 14, FontStyle.Bold,
+                new Color(0.60f, 0.72f, 0.88f, 1f), new Vector2(0.08f, 0.90f), new Vector2(0.92f, 0.96f));
+            brand.alignment = TextAnchor.MiddleCenter;
+
+            Text title = CreateText(modal.transform, "Title", "ĐĂNG NHẬP TÀI KHOẢN", font, 26, FontStyle.Bold,
+                new Color(0.92f, 0.78f, 0.42f, 1f), new Vector2(0.08f, 0.81f), new Vector2(0.92f, 0.90f));
+            title.alignment = TextAnchor.MiddleCenter;
+
+            Text sub = CreateText(modal.transform, "Subtitle", "Đồng bộ tiến trình & PvP qua Supabase Cloud", font, 14, FontStyle.Normal,
+                new Color(0.72f, 0.78f, 0.86f, 1f), new Vector2(0.08f, 0.74f), new Vector2(0.92f, 0.81f));
+            sub.alignment = TextAnchor.MiddleCenter;
+
+            // Input Tên đăng nhập
+            CreateText(modal.transform, "UserLabel", "Tên đăng nhập (3-20 ký tự):", font, 14, FontStyle.Bold,
+                Color.white, new Vector2(0.09f, 0.66f), new Vector2(0.91f, 0.72f));
+            usernameInput = CreateInputField(modal.transform, "UsernameInput", "Nhập tên đăng nhập...", font,
+                new Vector2(0.09f, 0.56f), new Vector2(0.91f, 0.65f), false);
+
+            // Input Mật khẩu
+            CreateText(modal.transform, "PassLabel", "Mật khẩu (>= 6 ký tự):", font, 14, FontStyle.Bold,
+                Color.white, new Vector2(0.09f, 0.47f), new Vector2(0.91f, 0.53f));
+            passwordInput = CreateInputField(modal.transform, "PasswordInput", "Nhập mật khẩu...", font,
+                new Vector2(0.09f, 0.37f), new Vector2(0.91f, 0.46f), true);
+
+            // Status Text
+            statusText = CreateText(modal.transform, "StatusText", string.Empty, font, 13, FontStyle.Normal,
+                new Color(0.95f, 0.75f, 0.45f, 1f), new Vector2(0.08f, 0.29f), new Vector2(0.92f, 0.36f));
+            statusText.alignment = TextAnchor.MiddleCenter;
+
+            // Hàng nút Đăng nhập & Đăng ký
+            loginButton = CreateButton(modal.transform, "LoginBtn", "ĐĂNG NHẬP", font, ButtonTone.Primary,
+                new Vector2(0.09f, 0.19f), new Vector2(0.48f, 0.28f));
+            loginButton.onClick.AddListener(() => _ = HandleLoginAsync());
+
+            registerButton = CreateButton(modal.transform, "RegisterBtn", "ĐĂNG KÝ", font, ButtonTone.Secondary,
+                new Vector2(0.52f, 0.19f), new Vector2(0.91f, 0.28f));
+            registerButton.onClick.AddListener(() => _ = HandleRegisterAsync());
+
+            // Nút Google
+            googleButton = CreateButton(modal.transform, "GoogleBtn", "ĐĂNG NHẬP BẰNG GOOGLE", font, ButtonTone.Positive,
+                new Vector2(0.09f, 0.095f), new Vector2(0.91f, 0.175f));
+            googleButton.onClick.AddListener(() => _ = HandleGoogleLoginAsync());
+
+            // Nút Chơi Offline: dùng tài khoản cục bộ riêng lưu trong PlayerPrefs (không dùng lại gamemaster)
+            offlineButton = CreateButton(modal.transform, "OfflineBtn", "Chơi Offline (Lưu trên máy)", font, ButtonTone.Secondary,
+                new Vector2(0.20f, 0.025f), new Vector2(0.80f, 0.082f));
+            offlineButton.onClick.AddListener(() =>
+            {
+                Debug.Log("[AuthOverlayUI] Chuyển sang tài khoản Offline cục bộ (PlayerPrefs).");
+                JsonSaveService.SwitchToOfflineProfile();
+                CloseOverlay();
+            });
+
+            // Đảm bảo toàn bộ đối tượng nằm trên layer UI (5) thay vì Default (0)
+            int uiLayer = LayerMask.NameToLayer("UI");
+            if (uiLayer >= 0)
+            {
+                SetLayerRecursive(gameObject, uiLayer);
+            }
+        }
+
+        private static void SetLayerRecursive(GameObject obj, int layer)
+        {
+            if (obj == null) return;
+            obj.layer = layer;
+            Transform tr = obj.transform;
+            for (int i = 0; i < tr.childCount; i++)
+            {
+                SetLayerRecursive(tr.GetChild(i).gameObject, layer);
+            }
+        }
+
+        private async Task HandleLoginAsync()
+        {
+            if (isBusy) return;
+            string user = usernameInput != null ? usernameInput.text.Trim() : string.Empty;
+            string pass = passwordInput != null ? passwordInput.text : string.Empty;
+
+            if (!ValidateInputs(user, pass)) return;
+
+            SetBusy(true, "Đang đăng nhập...");
+            SupabaseAuthResult res = await SupabaseAuthService.SignInWithUsernameAsync(user, pass);
+            if (!res.Success)
+            {
+                SetBusy(false, $"Đăng nhập thất bại: {res.ErrorMessage}");
+                return;
+            }
+
+            await FinishSyncAndCloseAsync(user, "password");
+        }
+
+        private async Task HandleRegisterAsync()
+        {
+            if (isBusy) return;
+            string user = usernameInput != null ? usernameInput.text.Trim() : string.Empty;
+            string pass = passwordInput != null ? passwordInput.text : string.Empty;
+
+            if (!ValidateInputs(user, pass)) return;
+
+            SetBusy(true, "Đang tạo tài khoản...");
+            SupabaseAuthResult res = await SupabaseAuthService.SignUpWithUsernameAsync(user, pass);
+            if (!res.Success)
+            {
+                SetBusy(false, $"Đăng ký thất bại: {res.ErrorMessage}");
+                return;
+            }
+
+            await FinishSyncAndCloseAsync(user, "password");
+        }
+
+        private async Task HandleGoogleLoginAsync()
+        {
+            if (isBusy) return;
+            SetBusy(true, "Đang mở trình duyệt đăng nhập Google...");
+            SupabaseAuthResult res = await SupabaseAuthService.SignInWithGoogleAsync();
+            if (!res.Success)
+            {
+                SetBusy(false, $"Google Sign-In thất bại: {res.ErrorMessage}");
+                return;
+            }
+
+            await FinishSyncAndCloseAsync(null, "google");
+        }
+
+        private async Task FinishSyncAndCloseAsync(string username, string provider)
+        {
+            SetBusy(true, "Đang đồng bộ dữ liệu Cloud...");
+            await SupabaseCloudSaveService.SyncProfileOnLoginAsync(username, provider);
+
+            // Nếu là tài khoản GameMaster -> tự động mở khóa toàn bộ & đặt 10000 tiền tệ
+            if (string.Equals(username, "gamemaster1", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(username, "gamemaster2", StringComparison.OrdinalIgnoreCase))
+            {
+                ApplyGameMasterPreset(username);
+                await SupabaseCloudSaveService.PushProfileAsync(JsonSaveService.Load());
+            }
+
+            SetBusy(false, "Đăng nhập thành công!");
+            CloseOverlay();
+        }
+
+        private static void ApplyGameMasterPreset(string gmName)
+        {
+            PlayerSaveDataDto save = JsonSaveService.Load();
+            save.Username = gmName;
+            save.Gold = 10000;
+            save.Diamonds = 10000;
+            save.HintTokens = 99;
+            save.WheelFreeSpins = 99;
+            save.UnlockedGoblinKingAlly = true;
+            save.BestTowerFloorCleared = 5;
+            save.TotalTowerClears = Mathf.Max(1, save.TotalTowerClears);
+            save.UnlockedHeroIds = new List<string>
+            {
+                "Paladin", "Sniper", "Assassin", "Mage", "MagmaGolem", "GoblinKingAlly"
+            };
+            save.ClearedStageIds = new List<string>
+            {
+                "STAGE_1", "STAGE_2", "STAGE_3", "STAGE_4", "STAGE_5", "STAGE_6A", "STAGE_6B"
+            };
+            JsonSaveService.Save(save);
+            PlayerCurrencyStore.SetCurrency(save.Gold, save.Diamonds);
+        }
+
+        private bool ValidateInputs(string user, string pass)
+        {
+            if (string.IsNullOrWhiteSpace(user) || user.Length < 3 || user.Length > 20)
+            {
+                statusText.text = "Tên đăng nhập phải từ 3 đến 20 ký tự.";
+                return false;
+            }
+            if (string.IsNullOrEmpty(pass) || pass.Length < 6)
+            {
+                statusText.text = "Mật khẩu phải có ít nhất 6 ký tự.";
+                return false;
+            }
+            return true;
+        }
+
+        private void SetBusy(bool busy, string message)
+        {
+            isBusy = busy;
+            if (statusText != null) statusText.text = message ?? string.Empty;
+            if (usernameInput != null) usernameInput.interactable = !busy;
+            if (passwordInput != null) passwordInput.interactable = !busy;
+            if (loginButton != null) loginButton.interactable = !busy;
+            if (registerButton != null) registerButton.interactable = !busy;
+            if (googleButton != null) googleButton.interactable = !busy;
+            if (offlineButton != null) offlineButton.interactable = !busy;
+        }
+
+        private void CloseOverlay()
+        {
+            if (rootPanel != null) rootPanel.SetActive(false);
+            OnAuthCompleted?.Invoke();
+        }
+
+        private static Text CreateText(Transform parent, string name, string content, Font font, int size, FontStyle style,
+            Color color, Vector2 anchorMin, Vector2 anchorMax)
+        {
+            GameObject go = new GameObject(name, typeof(RectTransform), typeof(Text));
+            go.transform.SetParent(parent, false);
+            RectTransform rt = go.GetComponent<RectTransform>();
+            rt.anchorMin = anchorMin;
+            rt.anchorMax = anchorMax;
+            rt.offsetMin = Vector2.zero;
+            rt.offsetMax = Vector2.zero;
+
+            Text txt = go.GetComponent<Text>();
+            txt.font = font;
+            txt.fontSize = size;
+            txt.fontStyle = style;
+            txt.color = color;
+            txt.text = content;
+            txt.alignment = TextAnchor.MiddleLeft;
+            // Không chặn raycast để thao tác chuột/chạm đi thẳng xuống Button & InputField
+            txt.raycastTarget = false;
+            return txt;
+        }
+
+        private static InputField CreateInputField(Transform parent, string name, string placeholder, Font font,
+            Vector2 anchorMin, Vector2 anchorMax, bool isPassword)
+        {
+            GameObject go = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(InputField));
+            go.transform.SetParent(parent, false);
+            RectTransform rt = go.GetComponent<RectTransform>();
+            rt.anchorMin = anchorMin;
+            rt.anchorMax = anchorMax;
+            rt.offsetMin = Vector2.zero;
+            rt.offsetMax = Vector2.zero;
+
+            Image bg = go.GetComponent<Image>();
+            bg.color = new Color(0.11f, 0.14f, 0.21f, 1f);
+            bg.raycastTarget = true;
+
+            Text textComp = CreateText(go.transform, "Text", string.Empty, font, 16, FontStyle.Normal,
+                Color.white, new Vector2(0.03f, 0.05f), new Vector2(0.97f, 0.95f));
+            textComp.supportRichText = false;
+
+            Text phComp = CreateText(go.transform, "Placeholder", placeholder, font, 15, FontStyle.Italic,
+                new Color(0.55f, 0.60f, 0.68f, 0.85f), new Vector2(0.03f, 0.05f), new Vector2(0.97f, 0.95f));
+
+            InputField input = go.GetComponent<InputField>();
+            input.targetGraphic = bg;
+            input.textComponent = textComp;
+            input.placeholder = phComp;
+            input.interactable = true;
+            input.shouldHideMobileInput = false;
+            input.contentType = isPassword ? InputField.ContentType.Password : InputField.ContentType.Standard;
+            input.navigation = new Navigation { mode = Navigation.Mode.Automatic };
+            return input;
+        }
+
+        private static Button CreateButton(Transform parent, string name, string label, Font font, ButtonTone tone,
+            Vector2 anchorMin, Vector2 anchorMax)
+        {
+            GameObject go = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(Button));
+            go.transform.SetParent(parent, false);
+            RectTransform rt = go.GetComponent<RectTransform>();
+            rt.anchorMin = anchorMin;
+            rt.anchorMax = anchorMax;
+            rt.offsetMin = Vector2.zero;
+            rt.offsetMax = Vector2.zero;
+
+            Image img = go.GetComponent<Image>();
+            img.raycastTarget = true;
+
+            Text txt = CreateText(go.transform, "Label", label, font, 15, FontStyle.Bold,
+                Color.white, Vector2.zero, Vector2.one);
+            txt.alignment = TextAnchor.MiddleCenter;
+
+            Button btn = go.GetComponent<Button>();
+            btn.targetGraphic = img;
+            btn.interactable = true;
+            btn.navigation = new Navigation { mode = Navigation.Mode.Automatic };
+            AureliaGraphicsUpgrader.ApplyButtonTheme(btn, tone);
+            return btn;
+        }
+
+        private static Font ResolveFont()
+        {
+            Font loaded = Resources.Load<Font>("Fonts/LiberationSans") ?? Resources.Load<Font>("LiberationSans");
+            if (loaded != null) return loaded;
+            Font[] loadedFonts = Resources.FindObjectsOfTypeAll<Font>();
+            for (int i = 0; i < loadedFonts.Length; i++)
+            {
+                if (loadedFonts[i] != null && loadedFonts[i].name.IndexOf("LiberationSans", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    return loadedFonts[i];
+                }
+            }
+            try
+            {
+                Font builtin = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+                if (builtin != null) return builtin;
+            }
+            catch { }
+            return Font.CreateDynamicFontFromOSFont("Arial", 16);
+        }
+    }
+}

@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using Aurelia.Core;
+using Aurelia.Online;
 using Aurelia.UnityClient;
 using UnityEngine;
 using UnityEngine.UI;
@@ -92,6 +93,8 @@ namespace Antigravity.UI
             if (AdDurationSeconds < 1.0f) AdDurationSeconds = 5.0f;
             if (CooldownSeconds < 5.0f) CooldownSeconds = 30.0f;
 
+            LevelPlayAdsService.EnsureExists().InitializeIfNeeded();
+
             if (WatchAdLobbyButton != null)
             {
                 WatchAdLobbyButton.gameObject.SetActive(true);
@@ -146,6 +149,8 @@ namespace Antigravity.UI
             currentMode = RewardedAdMode.Currency;
             onExtraSpinGrantedCallback = null;
 
+            if (TryStartRealLevelPlayAd(RewardedAdMode.Currency, null)) return;
+
             if (!ActivateModalForCoroutine()) return;
             isWatching = true;
             RefreshLobbyButtonVisual(true);
@@ -164,6 +169,8 @@ namespace Antigravity.UI
             currentMode = RewardedAdMode.ExtraSpin;
             onExtraSpinGrantedCallback = onSpinGranted;
 
+            if (TryStartRealLevelPlayAd(RewardedAdMode.ExtraSpin, onSpinGranted)) return;
+
             if (!ActivateModalForCoroutine())
             {
                 onExtraSpinGrantedCallback = null;
@@ -178,6 +185,64 @@ namespace Antigravity.UI
                 "XEM QUẢNG CÁO NHẬN +1 LƯỢT QUAY",
                 $"AURELIA: SUNSWORN — 0% NẠP TIỀN THẬT\nXem quảng cáo tài trợ {Mathf.CeilToInt(AdDurationSeconds)} giây để nhận ngay +1 Lượt Quay May Mắn miễn phí!",
                 "NHẬN +1 LƯỢT QUAY MIỄN PHÍ!"));
+        }
+
+        private bool TryStartRealLevelPlayAd(RewardedAdMode mode, Action spinCallback)
+        {
+            LevelPlayAdsService ads = LevelPlayAdsService.EnsureExists();
+            if (!ads.IsPlatformSupported) return false;
+
+            if (!ads.IsRewardedAdReady)
+            {
+                ads.LoadRewardedAd();
+                ShowStatusNoticeModal(
+                    "QUẢNG CÁO ĐANG TẢI",
+                    "Hệ thống chưa tải xong quảng cáo. Vui lòng thử lại sau vài giây.");
+                return true;
+            }
+
+            TacticalMainMenuUI menu = ResolveOwnerMenu();
+            Action<int, int> currencyCb = onRewardGrantedCallback;
+            isWatching = true;
+            RefreshLobbyButtonVisual(true);
+            menu?.RefreshModeBarVisibility();
+
+            ads.ShowRewardedAd(
+                onRewarded: () =>
+                {
+                    GrantRewardForMode(mode, spinCallback, currencyCb);
+                },
+                onFailed: err =>
+                {
+                    isWatching = false;
+                    onExtraSpinGrantedCallback = null;
+                    RefreshLobbyButtonVisual(true);
+                    menu?.RefreshModeBarVisibility();
+                    ShowStatusNoticeModal("CHƯA THỂ PHÁT QUẢNG CÁO", err);
+                },
+                onClosed: () =>
+                {
+                    isWatching = false;
+                    onExtraSpinGrantedCallback = null;
+                    RefreshLobbyButtonVisual(true);
+                    menu?.RefreshModeBarVisibility();
+                });
+
+            return true;
+        }
+
+        private void ShowStatusNoticeModal(string title, string message)
+        {
+            if (!ActivateModalForCoroutine()) return;
+            isWatching = false;
+            onExtraSpinGrantedCallback = null;
+
+            if (AdTitleText != null) AdTitleText.text = title;
+            if (AdSponsorText != null) AdSponsorText.text = message;
+            if (AdTimerText != null) AdTimerText.text = "Bấm nút đóng để quay lại.";
+            if (AdProgressBar != null) AdProgressBar.fillAmount = 0f;
+            if (ClaimRewardButton != null) ClaimRewardButton.gameObject.SetActive(false);
+            if (SkipButton != null) SkipButton.gameObject.SetActive(true);
         }
 
         /// <summary>
@@ -296,6 +361,11 @@ namespace Antigravity.UI
                 gameObject.SetActive(false);
             }
 
+            GrantRewardForMode(modeToGrant, spinCb, currencyCb);
+        }
+
+        private void GrantRewardForMode(RewardedAdMode modeToGrant, Action spinCb, Action<int, int> currencyCb)
+        {
             TacticalMainMenuUI menu = ResolveOwnerMenu();
 
             if (modeToGrant == RewardedAdMode.Currency)

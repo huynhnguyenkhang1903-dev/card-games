@@ -12,12 +12,16 @@ namespace Aurelia.UnityClient
     public static class JsonSaveService
     {
         private const string FileName = "aurelia_save.json";
+        private const string OfflinePlayerPrefsKey = "Aurelia_Offline_PlayerPrefs_Profile";
         private static PlayerSaveDataDto cachedSave;
+
+        public static bool IsUsingOfflineProfile { get; private set; }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStaticCacheOnPlay()
         {
             cachedSave = null;
+            IsUsingOfflineProfile = false;
         }
 
         public static string SaveFilePath => Path.Combine(Application.persistentDataPath, FileName);
@@ -27,6 +31,11 @@ namespace Aurelia.UnityClient
             if (cachedSave != null)
             {
                 return cachedSave;
+            }
+
+            if (IsUsingOfflineProfile)
+            {
+                return SwitchToOfflineProfile();
             }
 
             try
@@ -56,6 +65,47 @@ namespace Aurelia.UnityClient
             return cachedSave;
         }
 
+        public static PlayerSaveDataDto SwitchToOfflineProfile()
+        {
+            IsUsingOfflineProfile = true;
+            PlayerSaveDataDto offline = null;
+
+            try
+            {
+                string raw = PlayerPrefs.GetString(OfflinePlayerPrefsKey, string.Empty);
+                if (!string.IsNullOrWhiteSpace(raw))
+                {
+                    offline = JsonUtility.FromJson<PlayerSaveDataDto>(raw);
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[JsonSaveService] Lỗi đọc profile offline từ PlayerPrefs: {ex.Message}");
+            }
+
+            if (offline == null || string.IsNullOrWhiteSpace(offline.Username) ||
+                string.Equals(offline.Username, "gamemaster1", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(offline.Username, "gamemaster2", StringComparison.OrdinalIgnoreCase))
+            {
+                offline = new PlayerSaveDataDto
+                {
+                    PlayerId = "OFFLINE_" + Guid.NewGuid().ToString("N").Substring(0, 10),
+                    Username = "Chiến Binh Offline",
+                    Gold = 2480,
+                    Diamonds = 360,
+                    HintTokens = 3,
+                    WheelFreeSpins = 2,
+                    ActiveTitle = "Tân Binh Sunsworn"
+                };
+            }
+
+            EnsureDefaults(offline);
+            cachedSave = offline;
+            Save(cachedSave);
+            PlayerCurrencyStore.SetCurrency(cachedSave.Gold, cachedSave.Diamonds);
+            return cachedSave;
+        }
+
         public static void Save(PlayerSaveDataDto data = null)
         {
             if (data != null)
@@ -69,6 +119,21 @@ namespace Aurelia.UnityClient
 
             EnsureDefaults(cachedSave);
             cachedSave.UpdatedAtUnix = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+
+            if (IsUsingOfflineProfile)
+            {
+                try
+                {
+                    string offlineJson = JsonUtility.ToJson(cachedSave);
+                    PlayerPrefs.SetString(OfflinePlayerPrefsKey, offlineJson);
+                    PlayerPrefs.Save();
+                }
+                catch (Exception ex)
+                {
+                    Debug.LogError($"[JsonSaveService] Lỗi ghi profile offline vào PlayerPrefs: {ex.Message}");
+                }
+                return;
+            }
 
             try
             {
@@ -90,6 +155,7 @@ namespace Aurelia.UnityClient
         public static void ReplaceFromCloud(PlayerSaveDataDto cloudProfile)
         {
             if (cloudProfile == null) return;
+            IsUsingOfflineProfile = false;
             EnsureDefaults(cloudProfile);
             cachedSave = cloudProfile;
             Save(cachedSave);

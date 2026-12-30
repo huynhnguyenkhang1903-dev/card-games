@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Aurelia.Core;
+using Aurelia.Online;
 using Aurelia.UnityClient;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -222,9 +223,28 @@ namespace Antigravity.UI
         private static readonly Color ColorRosterSelected = new Color(0.180f, 0.263f, 0.376f, 1f);
         private static readonly Color ColorRosterNormal = new Color(0.106f, 0.141f, 0.204f, 0.96f);  // #1B2434
 
+        private bool isLobbyInitialized;
+
         private void Start()
         {
             ProceduralAudioManager.EnsureExists();
+
+            if (!SupabaseAuthService.IsAuthenticated)
+            {
+                // Ẩn và không khởi tạo phần menu phía sau khi đang ở khung đăng nhập
+                ShowAuthOverlay();
+                return;
+            }
+
+            SetLobbyMenuVisible(true);
+            EnsureLobbyInitialized();
+        }
+
+        private void EnsureLobbyInitialized()
+        {
+            if (isLobbyInitialized) return;
+            isLobbyInitialized = true;
+
             CacheAllHeroTemplates();
             AssetLookupBridge.RegisterHeroes(allHeroTemplates);
             AssetLookupBridge.RegisterCards(TacticalCardsLibrary);
@@ -266,6 +286,7 @@ namespace Antigravity.UI
 
         private void Update()
         {
+            if (!isLobbyInitialized || AuthOverlayUI.IsShowing) return;
             if (RewardedAd != null)
             {
                 RewardedAd.RefreshLobbyButtonVisual();
@@ -416,6 +437,14 @@ namespace Antigravity.UI
             AureliaGraphicsUpgrader.ApplyButtonTheme(GuideButton, ButtonTone.Secondary);
             AureliaGraphicsUpgrader.ApplyButtonTheme(AudioSettingsButton, ButtonTone.Secondary);
             AureliaGraphicsUpgrader.ApplyButtonTheme(QuitGameButton, ButtonTone.Danger);
+            if (QuitGameButton != null)
+            {
+                Text quitLabel = QuitGameButton.GetComponentInChildren<Text>(true);
+                if (quitLabel != null)
+                {
+                    quitLabel.text = "ĐĂNG XUẤT";
+                }
+            }
             AureliaGraphicsUpgrader.ApplyButtonTheme(OpenWheelButton, ButtonTone.Primary);
             AureliaGraphicsUpgrader.ApplyButtonTheme(WatchAdButton, ButtonTone.Positive);
 
@@ -2807,14 +2836,72 @@ namespace Antigravity.UI
             RefreshAudioUI();
         }
 
-        public void OnQuitGameClicked()
+        public async void OnQuitGameClicked()
         {
-            Debug.Log("[TacticalMainMenuUI] Thoát trò chơi.");
-#if UNITY_EDITOR
-            UnityEditor.EditorApplication.isPlaying = false;
-#else
-            Application.Quit();
-#endif
+            Debug.Log("[TacticalMainMenuUI] Đăng xuất tài khoản Supabase.");
+            ProceduralAudioManager.EnsureExists().PlaySfx(GameSfxKind.UiClick);
+            await SupabaseAuthService.SignOutAsync();
+            CloseAllModals();
+            SetLobbyMenuVisible(false);
+            ShowAuthOverlay();
+        }
+
+        private void ShowAuthOverlay()
+        {
+            SetLobbyMenuVisible(false);
+            Transform canvasParent = ResolveAuthCanvasParent();
+            AuthOverlayUI.Show(canvasParent, RefreshAllAfterAuth);
+        }
+
+        private Transform ResolveAuthCanvasParent()
+        {
+            Canvas canvas = GetComponentInParent<Canvas>();
+            if (canvas != null) return canvas.transform;
+            return transform;
+        }
+
+        private void SetLobbyMenuVisible(bool visible)
+        {
+            Transform safeRoot = ResolveSafeContainer();
+            if (safeRoot != null && safeRoot != transform)
+            {
+                safeRoot.gameObject.SetActive(visible);
+                return;
+            }
+
+            string[] panelNames = { "TopHeaderBar", "QuickFeaturesBar", "ShowcasePanel", "ActionPanel", "AureliaModeHubBar" };
+            for (int i = 0; i < panelNames.Length; i++)
+            {
+                Transform panel = transform.Find(panelNames[i]);
+                if (panel != null)
+                {
+                    panel.gameObject.SetActive(visible);
+                }
+            }
+        }
+
+        private void RefreshAllAfterAuth()
+        {
+            SetLobbyMenuVisible(true);
+            if (!isLobbyInitialized)
+            {
+                EnsureLobbyInitialized();
+                return;
+            }
+
+            PlayerSaveDataDto save = JsonSaveService.Load();
+            PlayerCurrencyStore.SetCurrency(save.Gold, save.Diamonds);
+            PlayerGold = save.Gold;
+            PlayerDiamonds = save.Diamonds;
+            SyncPersistentHeroRoster(save);
+            BuildCardCatalog();
+            EnsureCardLibrarySlotCapacity(cachedCatalog.Count);
+            EnsureHeroSkillCardThumbnails();
+            EnsureCardLibraryThumbnails();
+            SyncShowcaseHeroArtwork();
+            RefreshEquippedTitleDisplay();
+            RefreshMainActionCounts();
+            OnInventoryUpdated();
         }
 
         private void LoadAudioPreferences()
