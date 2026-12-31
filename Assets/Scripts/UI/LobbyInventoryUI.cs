@@ -152,6 +152,12 @@ namespace Antigravity.UI
         private Text lootResultTitleText;
         private Text lootResultBodyText;
 
+        private GameObject chestHeroesPopup;
+        private Text chestHeroesTitleText;
+        private Text chestHeroesSubtitleText;
+        private RectTransform chestHeroesGridRoot;
+        private readonly List<GameObject> spawnedChestHeroCards = new List<GameObject>();
+
         private float supplyCooldownRemaining;
         private const float SupplyCooldownSeconds = 60f;
 
@@ -372,6 +378,7 @@ namespace Antigravity.UI
             });
 
             BuildLootResultSubPopup(modalRoot.transform);
+            BuildChestHeroesSubPopup(modalRoot.transform);
             modalRoot.SetActive(false);
         }
 
@@ -509,6 +516,178 @@ namespace Antigravity.UI
             okBtn.onClick.AddListener(() => lootResultPopup.SetActive(false));
 
             lootResultPopup.SetActive(false);
+        }
+
+        private void BuildChestHeroesSubPopup(Transform parent)
+        {
+            chestHeroesPopup = new GameObject("ChestHeroesPopup", typeof(RectTransform), typeof(Image));
+            chestHeroesPopup.transform.SetParent(parent, false);
+            RectTransform prt = chestHeroesPopup.GetComponent<RectTransform>();
+            prt.anchorMin = Vector2.zero;
+            prt.anchorMax = Vector2.one;
+            prt.offsetMin = Vector2.zero;
+            prt.offsetMax = Vector2.zero;
+            Image bg = chestHeroesPopup.GetComponent<Image>();
+            bg.color = AureliaGraphicsUpgrader.ColorBackdropModal;
+            bg.raycastTarget = true;
+
+            GameObject panel = new GameObject("ChestHeroesPanel", typeof(RectTransform), typeof(Image));
+            panel.transform.SetParent(chestHeroesPopup.transform, false);
+            RectTransform panelRt = panel.GetComponent<RectTransform>();
+            panelRt.anchorMin = new Vector2(0.06f, 0.14f);
+            panelRt.anchorMax = new Vector2(0.94f, 0.86f);
+            panelRt.offsetMin = Vector2.zero;
+            panelRt.offsetMax = Vector2.zero;
+            AureliaGraphicsUpgrader.ApplyBeveledFrame(panel.GetComponent<Image>(), DarkFantasyFrameStyle.ObsidianPanel);
+
+            chestHeroesTitleText = CreateText("ChestHeroesTitle", panel.transform, 24, new Color(1f, 0.85f, 0.28f),
+                new Vector2(0.04f, 0.84f), new Vector2(0.96f, 0.96f), TextAnchor.MiddleCenter, FontStyle.Bold);
+            chestHeroesTitleText.text = "DANH SÁCH NHÂN VẬT TRONG RƯƠNG";
+
+            chestHeroesSubtitleText = CreateText("ChestHeroesSub", panel.transform, 14, new Color(0.80f, 0.86f, 0.94f),
+                new Vector2(0.04f, 0.77f), new Vector2(0.96f, 0.84f), TextAnchor.MiddleCenter, FontStyle.Normal);
+            chestHeroesSubtitleText.text = "Nhân vật đã sở hữu sẽ được bôi đen.";
+
+            GameObject gridGo = new GameObject("ChestHeroesGrid", typeof(RectTransform), typeof(HorizontalLayoutGroup));
+            gridGo.transform.SetParent(panel.transform, false);
+            chestHeroesGridRoot = gridGo.GetComponent<RectTransform>();
+            chestHeroesGridRoot.anchorMin = new Vector2(0.03f, 0.18f);
+            chestHeroesGridRoot.anchorMax = new Vector2(0.97f, 0.75f);
+            chestHeroesGridRoot.offsetMin = Vector2.zero;
+            chestHeroesGridRoot.offsetMax = Vector2.zero;
+
+            HorizontalLayoutGroup hlg = gridGo.GetComponent<HorizontalLayoutGroup>();
+            hlg.padding = new RectOffset(8, 8, 8, 8);
+            hlg.spacing = 12f;
+            hlg.childAlignment = TextAnchor.MiddleCenter;
+            hlg.childControlWidth = true;
+            hlg.childControlHeight = true;
+            hlg.childForceExpandWidth = true;
+            hlg.childForceExpandHeight = true;
+
+            Button closeBtn = CreateBtn("ChestHeroesCloseBtn", panel.transform, "ĐÓNG",
+                DarkFantasyFrameStyle.GoldActionButton, new Vector2(0.36f, 0.04f), new Vector2(0.64f, 0.14f), true);
+            closeBtn.onClick.AddListener(() =>
+            {
+                ProceduralAudioManager.EnsureExists().PlaySfx(GameSfxKind.UiClick);
+                chestHeroesPopup.SetActive(false);
+            });
+
+            chestHeroesPopup.SetActive(false);
+        }
+
+        private void ShowChestHeroesDetail(string chestDisplayName)
+        {
+            if (chestHeroesPopup == null || chestHeroesGridRoot == null) return;
+
+            ClearList(spawnedChestHeroCards);
+
+            if (chestHeroesTitleText != null)
+            {
+                chestHeroesTitleText.text = string.IsNullOrEmpty(chestDisplayName)
+                    ? "NHÂN VẬT TRONG RƯƠNG"
+                    : $"NHÂN VẬT TRONG {chestDisplayName.ToUpperInvariant()}";
+            }
+
+            PlayerSaveDataDto save = JsonSaveService.Load();
+            List<CharacterStats> heroes = ownerMenu != null
+                ? ownerMenu.GetBaseTemplateHeroes()
+                : new List<CharacterStats>();
+
+            int ownedCount = 0;
+            for (int i = 0; i < heroes.Count; i++)
+            {
+                CharacterStats hero = heroes[i];
+                if (hero == null) continue;
+                string heroId = !string.IsNullOrEmpty(hero.CharacterID) ? hero.CharacterID : hero.name;
+                bool isOwned = save != null && save.UnlockedHeroIds != null && save.UnlockedHeroIds.Contains(heroId);
+                if (isOwned) ownedCount++;
+
+                spawnedChestHeroCards.Add(CreateChestHeroDetailCard(hero, isOwned));
+            }
+
+            if (chestHeroesSubtitleText != null)
+            {
+                chestHeroesSubtitleText.text = $"Hiện có {heroes.Count} nhân vật trong rương • Đã sở hữu: {ownedCount}/{heroes.Count}";
+            }
+
+            chestHeroesPopup.SetActive(true);
+            chestHeroesPopup.transform.SetAsLastSibling();
+        }
+
+        private GameObject CreateChestHeroDetailCard(CharacterStats hero, bool isOwned)
+        {
+            GameObject card = new GameObject($"HeroDetail_{hero.name}", typeof(RectTransform), typeof(Image));
+            card.transform.SetParent(chestHeroesGridRoot, false);
+
+            Image cardBg = card.GetComponent<Image>();
+            AureliaGraphicsUpgrader.ApplyBeveledFrame(cardBg, DarkFantasyFrameStyle.NeutralTintableFrame, true);
+            cardBg.color = isOwned
+                ? new Color(0.06f, 0.07f, 0.09f, 0.96f)
+                : new Color(0.11f, 0.15f, 0.24f, 0.96f);
+
+            // Khung ảnh nhân vật
+            GameObject artFrame = new GameObject("ArtFrame", typeof(RectTransform), typeof(Image));
+            artFrame.transform.SetParent(card.transform, false);
+            RectTransform afRt = artFrame.GetComponent<RectTransform>();
+            afRt.anchorMin = new Vector2(0.06f, 0.18f);
+            afRt.anchorMax = new Vector2(0.94f, 0.94f);
+            afRt.offsetMin = Vector2.zero;
+            afRt.offsetMax = Vector2.zero;
+            Image afBg = artFrame.GetComponent<Image>();
+            afBg.color = new Color(0.04f, 0.06f, 0.10f, 0.95f);
+            afBg.raycastTarget = false;
+
+            GameObject imgGo = new GameObject("HeroImage", typeof(RectTransform), typeof(Image));
+            imgGo.transform.SetParent(artFrame.transform, false);
+            RectTransform imgRt = imgGo.GetComponent<RectTransform>();
+            imgRt.anchorMin = new Vector2(0.04f, 0.04f);
+            imgRt.anchorMax = new Vector2(0.96f, 0.96f);
+            imgRt.offsetMin = Vector2.zero;
+            imgRt.offsetMax = Vector2.zero;
+            Image heroImg = imgGo.GetComponent<Image>();
+            heroImg.sprite = hero.FullBody != null ? hero.FullBody : hero.Portrait;
+            heroImg.preserveAspect = true;
+            heroImg.raycastTarget = false;
+            // Bôi đen nếu đã sở hữu
+            heroImg.color = isOwned ? new Color(0.07f, 0.07f, 0.09f, 1f) : Color.white;
+
+            if (isOwned)
+            {
+                GameObject darkOverlay = new GameObject("OwnedOverlay", typeof(RectTransform), typeof(Image));
+                darkOverlay.transform.SetParent(artFrame.transform, false);
+                RectTransform doRt = darkOverlay.GetComponent<RectTransform>();
+                doRt.anchorMin = Vector2.zero;
+                doRt.anchorMax = Vector2.one;
+                doRt.offsetMin = Vector2.zero;
+                doRt.offsetMax = Vector2.zero;
+                Image doImg = darkOverlay.GetComponent<Image>();
+                doImg.color = new Color(0f, 0f, 0f, 0.52f);
+                doImg.raycastTarget = false;
+
+                GameObject badgeGo = new GameObject("OwnedBadge", typeof(RectTransform), typeof(Image));
+                badgeGo.transform.SetParent(artFrame.transform, false);
+                RectTransform bRt = badgeGo.GetComponent<RectTransform>();
+                bRt.anchorMin = new Vector2(0.06f, 0.39f);
+                bRt.anchorMax = new Vector2(0.94f, 0.61f);
+                bRt.offsetMin = Vector2.zero;
+                bRt.offsetMax = Vector2.zero;
+                Image bImg = badgeGo.GetComponent<Image>();
+                bImg.color = new Color(0.05f, 0.06f, 0.09f, 0.92f);
+                bImg.raycastTarget = false;
+
+                Text ownedTxt = CreateText("OwnedText", badgeGo.transform, 16, new Color(1f, 0.85f, 0.30f),
+                    Vector2.zero, Vector2.one, TextAnchor.MiddleCenter, FontStyle.Bold);
+                ownedTxt.text = "Đã sở hữu";
+            }
+
+            // Tên nhân vật
+            Text nameTxt = CreateText("HeroName", card.transform, 15,
+                isOwned ? new Color(0.62f, 0.66f, 0.72f) : Color.white,
+                new Vector2(0.04f, 0.03f), new Vector2(0.96f, 0.16f), TextAnchor.MiddleCenter, FontStyle.Bold);
+            nameTxt.text = !string.IsNullOrEmpty(hero.CharacterName) ? hero.CharacterName : hero.name;
+
+            return card;
         }
 
         private Transform ResolveSafeContainer()
@@ -675,21 +854,57 @@ namespace Antigravity.UI
             string singleVerb = isConsumableTicket ? "DÙNG x1" : "MỞ x1";
 
             string capturedId = entry.ItemId;
+            string capturedName = string.IsNullOrEmpty(entry.DisplayName) ? entry.ItemId : entry.DisplayName;
             int capturedQty = entry.Quantity;
 
-            if (capturedQty > 1)
+            if (!isConsumableTicket)
+            {
+                if (capturedQty > 1)
+                {
+                    Button openOneBtn = CreateBtn("OpenOneBtn", card.transform, singleVerb,
+                        DarkFantasyFrameStyle.ArcaneBlueButton, new Vector2(0.04f, 0.06f), new Vector2(0.34f, 0.26f));
+                    openOneBtn.onClick.AddListener(() => OpenOrUseItem(capturedId, 1));
+
+                    Button openAllBtn = CreateBtn("OpenAllBtn", card.transform, $"MỞ HẾT ({capturedQty})",
+                        DarkFantasyFrameStyle.GoldActionButton, new Vector2(0.355f, 0.06f), new Vector2(0.695f, 0.26f), true);
+                    openAllBtn.onClick.AddListener(() => OpenOrUseItem(capturedId, capturedQty));
+
+                    Button detailBtn = CreateBtn("DetailBtn", card.transform, "CHI TIẾT",
+                        DarkFantasyFrameStyle.ArcaneBlueButton, new Vector2(0.71f, 0.06f), new Vector2(0.96f, 0.26f));
+                    detailBtn.onClick.AddListener(() =>
+                    {
+                        ProceduralAudioManager.EnsureExists().PlaySfx(GameSfxKind.UiClick);
+                        ShowChestHeroesDetail(capturedName);
+                    });
+                }
+                else
+                {
+                    Button openOneBtn = CreateBtn("OpenOneBtn", card.transform, "MỞ RƯƠNG NGAY",
+                        DarkFantasyFrameStyle.GoldActionButton, new Vector2(0.04f, 0.06f), new Vector2(0.66f, 0.26f), true);
+                    openOneBtn.onClick.AddListener(() => OpenOrUseItem(capturedId, 1));
+
+                    Button detailBtn = CreateBtn("DetailBtn", card.transform, "CHI TIẾT",
+                        DarkFantasyFrameStyle.ArcaneBlueButton, new Vector2(0.68f, 0.06f), new Vector2(0.96f, 0.26f));
+                    detailBtn.onClick.AddListener(() =>
+                    {
+                        ProceduralAudioManager.EnsureExists().PlaySfx(GameSfxKind.UiClick);
+                        ShowChestHeroesDetail(capturedName);
+                    });
+                }
+            }
+            else if (capturedQty > 1)
             {
                 Button openOneBtn = CreateBtn("OpenOneBtn", card.transform, singleVerb,
                     DarkFantasyFrameStyle.ArcaneBlueButton, new Vector2(0.04f, 0.06f), new Vector2(0.49f, 0.26f));
                 openOneBtn.onClick.AddListener(() => OpenOrUseItem(capturedId, 1));
 
-                Button openAllBtn = CreateBtn("OpenAllBtn", card.transform, isConsumableTicket ? $"DÙNG HẾT ({capturedQty})" : $"MỞ HẾT ({capturedQty})",
+                Button openAllBtn = CreateBtn("OpenAllBtn", card.transform, $"DÙNG HẾT ({capturedQty})",
                     DarkFantasyFrameStyle.GoldActionButton, new Vector2(0.51f, 0.06f), new Vector2(0.96f, 0.26f), true);
                 openAllBtn.onClick.AddListener(() => OpenOrUseItem(capturedId, capturedQty));
             }
             else
             {
-                Button openOneBtn = CreateBtn("OpenOneBtn", card.transform, isConsumableTicket ? "SỬ DỤNG NGAY" : "MỞ RƯƠNG NGAY",
+                Button openOneBtn = CreateBtn("OpenOneBtn", card.transform, "SỬ DỤNG NGAY",
                     DarkFantasyFrameStyle.GoldActionButton, new Vector2(0.04f, 0.06f), new Vector2(0.96f, 0.26f), true);
                 openOneBtn.onClick.AddListener(() => OpenOrUseItem(capturedId, 1));
             }

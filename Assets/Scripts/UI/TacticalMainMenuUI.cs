@@ -362,6 +362,24 @@ namespace Antigravity.UI
             return missing;
         }
 
+        /// <summary>
+        /// Trả về toàn bộ danh sách 5 Tướng cơ bản có thể xuất hiện trong rương (Paladin/Sniper/Assassin/Mage/MagmaGolem),
+        /// không bao gồm GoblinKingAlly.
+        /// </summary>
+        public List<CharacterStats> GetBaseTemplateHeroes()
+        {
+            List<CharacterStats> heroes = new List<CharacterStats>();
+            for (int i = 0; i < allHeroTemplates.Count; i++)
+            {
+                CharacterStats h = allHeroTemplates[i];
+                if (h == null) continue;
+                string id = GetHeroKey(h);
+                if (string.Equals(id, "GoblinKingAlly", StringComparison.OrdinalIgnoreCase)) continue;
+                heroes.Add(h);
+            }
+            return heroes;
+        }
+
         public void SyncUnlockedHeroesAfterChest()
         {
             PlayerSaveDataDto save = JsonSaveService.Load();
@@ -2107,6 +2125,11 @@ namespace Antigravity.UI
             }
         }
 
+        private GameObject sellHeroConfirmPopup;
+        private Text sellHeroConfirmBodyText;
+        private Button sellHeroConfirmOkBtn;
+        private Button sellHeroConfirmCancelBtn;
+
         public void OnSellSelectedHeroClicked()
         {
             if (OwnedHeroes == null || OwnedHeroes.Count <= 1)
@@ -2126,9 +2149,176 @@ namespace Antigravity.UI
             if (heroToSell == null) return;
 
             int refundGold = 350;
+            ShowSellHeroConfirmPopup(heroToSell, refundGold);
+        }
+
+        private void ShowSellHeroConfirmPopup(CharacterStats heroToSell, int refundGold)
+        {
+            if (heroToSell == null) return;
+            EnsureSellHeroConfirmPopup();
+
+            string heroName = !string.IsNullOrEmpty(heroToSell.CharacterName) ? heroToSell.CharacterName : heroToSell.name;
+            if (sellHeroConfirmBodyText != null)
+            {
+                sellHeroConfirmBodyText.text =
+                    $"Bạn có chắc chắn muốn bán tướng [{heroName}] không?\n" +
+                    $"Bạn sẽ nhận lại +{refundGold:N0} Vàng.\n" +
+                    "Thao tác này không thể hoàn tác.";
+            }
+
+            if (sellHeroConfirmOkBtn != null)
+            {
+                sellHeroConfirmOkBtn.onClick.RemoveAllListeners();
+                sellHeroConfirmOkBtn.onClick.AddListener(() =>
+                {
+                    if (sellHeroConfirmPopup != null) sellHeroConfirmPopup.SetActive(false);
+                    ProceduralAudioManager.EnsureExists().PlaySfx(GameSfxKind.UiClick);
+                    ExecuteSellHero(heroToSell, refundGold);
+                });
+            }
+
+            if (sellHeroConfirmCancelBtn != null)
+            {
+                sellHeroConfirmCancelBtn.onClick.RemoveAllListeners();
+                sellHeroConfirmCancelBtn.onClick.AddListener(() =>
+                {
+                    if (sellHeroConfirmPopup != null) sellHeroConfirmPopup.SetActive(false);
+                    ProceduralAudioManager.EnsureExists().PlaySfx(GameSfxKind.UiClick);
+                });
+            }
+
+            if (sellHeroConfirmPopup != null)
+            {
+                sellHeroConfirmPopup.SetActive(true);
+                sellHeroConfirmPopup.transform.SetAsLastSibling();
+            }
+        }
+
+        private void EnsureSellHeroConfirmPopup()
+        {
+            if (sellHeroConfirmPopup != null) return;
+
+            Transform parent = transform.Find("SafeAreaContainer")
+                ?? transform.Find("SafeAreaRoot")
+                ?? transform;
+
+            Font font = (GameTitleText != null && GameTitleText.font != null)
+                ? GameTitleText.font
+                : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+
+            sellHeroConfirmPopup = new GameObject("SellHeroConfirmPopup", typeof(RectTransform), typeof(Image));
+            sellHeroConfirmPopup.transform.SetParent(parent, false);
+            RectTransform rt = sellHeroConfirmPopup.GetComponent<RectTransform>();
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.offsetMin = Vector2.zero;
+            rt.offsetMax = Vector2.zero;
+            Image dim = sellHeroConfirmPopup.GetComponent<Image>();
+            dim.color = AureliaGraphicsUpgrader.ColorBackdropModal;
+            dim.raycastTarget = true;
+
+            GameObject dialog = new GameObject("ConfirmDialog", typeof(RectTransform), typeof(Image));
+            dialog.transform.SetParent(sellHeroConfirmPopup.transform, false);
+            RectTransform drt = dialog.GetComponent<RectTransform>();
+            drt.anchorMin = new Vector2(0.5f, 0.5f);
+            drt.anchorMax = new Vector2(0.5f, 0.5f);
+            drt.sizeDelta = new Vector2(520f, 300f);
+            Image dbg = dialog.GetComponent<Image>();
+            dbg.color = new Color(0.08f, 0.11f, 0.17f, 1f);
+            dbg.raycastTarget = true;
+            AureliaGraphicsUpgrader.ApplyBeveledFrame(dbg, DarkFantasyFrameStyle.ObsidianPanel, true);
+
+            // Title
+            GameObject titleGo = new GameObject("ConfirmTitle", typeof(RectTransform), typeof(Text));
+            titleGo.transform.SetParent(dialog.transform, false);
+            RectTransform trt = titleGo.GetComponent<RectTransform>();
+            trt.anchorMin = new Vector2(0.06f, 0.72f);
+            trt.anchorMax = new Vector2(0.94f, 0.92f);
+            trt.offsetMin = Vector2.zero;
+            trt.offsetMax = Vector2.zero;
+            Text titleTxt = titleGo.GetComponent<Text>();
+            titleTxt.font = font;
+            titleTxt.fontSize = 23;
+            titleTxt.fontStyle = FontStyle.Bold;
+            titleTxt.color = new Color(1f, 0.80f, 0.28f, 1f);
+            titleTxt.alignment = TextAnchor.MiddleCenter;
+            titleTxt.raycastTarget = false;
+            titleTxt.text = "XÁC NHẬN BÁN TƯỚNG";
+
+            // Body
+            GameObject bodyGo = new GameObject("ConfirmBody", typeof(RectTransform), typeof(Text));
+            bodyGo.transform.SetParent(dialog.transform, false);
+            RectTransform brt = bodyGo.GetComponent<RectTransform>();
+            brt.anchorMin = new Vector2(0.07f, 0.30f);
+            brt.anchorMax = new Vector2(0.93f, 0.70f);
+            brt.offsetMin = Vector2.zero;
+            brt.offsetMax = Vector2.zero;
+            sellHeroConfirmBodyText = bodyGo.GetComponent<Text>();
+            sellHeroConfirmBodyText.font = font;
+            sellHeroConfirmBodyText.fontSize = 17;
+            sellHeroConfirmBodyText.color = new Color(0.92f, 0.95f, 1f, 1f);
+            sellHeroConfirmBodyText.alignment = TextAnchor.MiddleCenter;
+            sellHeroConfirmBodyText.raycastTarget = false;
+
+            // Nút HỦY
+            sellHeroConfirmCancelBtn = CreateConfirmDialogButton(
+                dialog.transform, "CancelSellBtn", "HỦY", font, ButtonTone.Secondary,
+                new Vector2(0.09f, 0.08f), new Vector2(0.46f, 0.24f));
+
+            // Nút XÁC NHẬN BÁN
+            sellHeroConfirmOkBtn = CreateConfirmDialogButton(
+                dialog.transform, "ConfirmSellBtn", "XÁC NHẬN BÁN", font, ButtonTone.Danger,
+                new Vector2(0.54f, 0.08f), new Vector2(0.91f, 0.24f));
+
+            sellHeroConfirmPopup.SetActive(false);
+        }
+
+        private static Button CreateConfirmDialogButton(Transform parent, string name, string label, Font font, ButtonTone tone,
+            Vector2 anchorMin, Vector2 anchorMax)
+        {
+            GameObject go = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(Button));
+            go.transform.SetParent(parent, false);
+            RectTransform rt = go.GetComponent<RectTransform>();
+            rt.anchorMin = anchorMin;
+            rt.anchorMax = anchorMax;
+            rt.offsetMin = Vector2.zero;
+            rt.offsetMax = Vector2.zero;
+
+            Image img = go.GetComponent<Image>();
+            img.raycastTarget = true;
+
+            GameObject lblGo = new GameObject("Label", typeof(RectTransform), typeof(Text));
+            lblGo.transform.SetParent(go.transform, false);
+            RectTransform lrt = lblGo.GetComponent<RectTransform>();
+            lrt.anchorMin = Vector2.zero;
+            lrt.anchorMax = Vector2.one;
+            lrt.offsetMin = Vector2.zero;
+            lrt.offsetMax = Vector2.zero;
+            Text txt = lblGo.GetComponent<Text>();
+            txt.font = font;
+            txt.fontSize = 15;
+            txt.fontStyle = FontStyle.Bold;
+            txt.color = Color.white;
+            txt.alignment = TextAnchor.MiddleCenter;
+            txt.raycastTarget = false;
+            txt.text = label;
+
+            Button btn = go.GetComponent<Button>();
+            btn.targetGraphic = img;
+            btn.interactable = true;
+            AureliaGraphicsUpgrader.ApplyButtonTheme(btn, tone);
+            return btn;
+        }
+
+        private void ExecuteSellHero(CharacterStats heroToSell, int refundGold)
+        {
+            if (heroToSell == null || OwnedHeroes == null || OwnedHeroes.Count <= 1) return;
+            int idx = OwnedHeroes.IndexOf(heroToSell);
+            if (idx < 0) return;
+
             string heroName = heroToSell.CharacterName;
             string heroId = !string.IsNullOrEmpty(heroToSell.CharacterID) ? heroToSell.CharacterID : heroToSell.name;
-            OwnedHeroes.RemoveAt(selectedHeroIndex);
+            OwnedHeroes.RemoveAt(idx);
             PlayerSaveDataDto save = JsonSaveService.Load();
             save.UnlockedHeroIds.Remove(heroId);
             JsonSaveService.Save(save);

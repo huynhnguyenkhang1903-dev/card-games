@@ -21,14 +21,40 @@ namespace Antigravity.UI
         private static AuthOverlayUI activeInstance;
 
         private GameObject rootPanel;
+        private GameObject loginPanel;
+        private GameObject registerPanel;
+
+        // Đăng nhập
         private InputField usernameInput;
         private InputField passwordInput;
+        private Button loginTogglePassButton;
+        private Text loginTogglePassLabel;
+        private bool loginPassVisible;
         private Text statusText;
         private Button loginButton;
         private Button registerButton;
         private Button googleButton;
         private Button offlineButton;
+
+        // Đăng ký
+        private InputField regUsernameInput;
+        private InputField regPasswordInput;
+        private InputField regConfirmPasswordInput;
+        private Button regTogglePassButton;
+        private Text regTogglePassLabel;
+        private bool regPassVisible;
+        private Button regToggleConfirmButton;
+        private Text regToggleConfirmLabel;
+        private bool regConfirmVisible;
+        private Text regStatusText;
+        private Button regSubmitButton;
+        private Button regBackButton;
+
         private bool isBusy;
+
+        private static readonly Color ColorStatusInfo = new Color(0.95f, 0.75f, 0.45f, 1f);
+        private static readonly Color ColorStatusSuccess = new Color(0.42f, 0.90f, 0.56f, 1f);
+        private static readonly Color ColorStatusError = new Color(0.98f, 0.48f, 0.48f, 1f);
 
         public Action OnAuthCompleted;
         public static bool IsShowing => activeInstance != null && activeInstance.rootPanel != null && activeInstance.rootPanel.activeSelf;
@@ -42,7 +68,7 @@ namespace Antigravity.UI
                 activeInstance.OnAuthCompleted = onCompleted;
                 activeInstance.rootPanel.SetActive(true);
                 activeInstance.transform.SetAsLastSibling();
-                activeInstance.SetBusy(false, string.Empty);
+                activeInstance.SwitchToLoginPanel(string.Empty, ColorStatusInfo);
                 if (activeInstance.passwordInput != null)
                 {
                     activeInstance.passwordInput.text = string.Empty;
@@ -126,65 +152,82 @@ namespace Antigravity.UI
             backdrop.color = new Color(0.032f, 0.044f, 0.078f, 1.0f);
             backdrop.raycastTarget = true;
 
-            // Khung Modal trung tâm
-            GameObject modal = new GameObject("AuthModal", typeof(RectTransform), typeof(Image));
-            modal.transform.SetParent(backdropGo.transform, false);
-            RectTransform modalRect = modal.GetComponent<RectTransform>();
+            BuildLoginPanel(backdropGo.transform, font);
+            BuildRegisterPanel(backdropGo.transform, font);
+
+            SwitchToLoginPanel(string.Empty, ColorStatusInfo);
+
+            // Đảm bảo toàn bộ đối tượng nằm trên layer UI (5) thay vì Default (0)
+            int uiLayer = LayerMask.NameToLayer("UI");
+            if (uiLayer >= 0)
+            {
+                SetLayerRecursive(gameObject, uiLayer);
+            }
+        }
+
+        private void BuildLoginPanel(Transform parent, Font font)
+        {
+            loginPanel = new GameObject("AuthModal", typeof(RectTransform), typeof(Image));
+            loginPanel.transform.SetParent(parent, false);
+            RectTransform modalRect = loginPanel.GetComponent<RectTransform>();
             modalRect.anchorMin = new Vector2(0.5f, 0.5f);
             modalRect.anchorMax = new Vector2(0.5f, 0.5f);
             modalRect.sizeDelta = new Vector2(560f, 540f);
 
-            Image modalBg = modal.GetComponent<Image>();
+            Image modalBg = loginPanel.GetComponent<Image>();
             modalBg.color = new Color(0.078f, 0.106f, 0.165f, 1.0f);
             modalBg.raycastTarget = true;
             AureliaGraphicsUpgrader.ApplyBeveledFrame(modalBg, DarkFantasyFrameStyle.ObsidianPanel, true);
 
-            // Tiêu đề game
-            Text brand = CreateText(modal.transform, "Brand", "AURELIA: SUNSWORN", font, 14, FontStyle.Bold,
+            Text brand = CreateText(loginPanel.transform, "Brand", "AURELIA: SUNSWORN", font, 14, FontStyle.Bold,
                 new Color(0.60f, 0.72f, 0.88f, 1f), new Vector2(0.08f, 0.90f), new Vector2(0.92f, 0.96f));
             brand.alignment = TextAnchor.MiddleCenter;
 
-            Text title = CreateText(modal.transform, "Title", "ĐĂNG NHẬP TÀI KHOẢN", font, 26, FontStyle.Bold,
+            Text title = CreateText(loginPanel.transform, "Title", "ĐĂNG NHẬP TÀI KHOẢN", font, 26, FontStyle.Bold,
                 new Color(0.92f, 0.78f, 0.42f, 1f), new Vector2(0.08f, 0.81f), new Vector2(0.92f, 0.90f));
             title.alignment = TextAnchor.MiddleCenter;
 
-            Text sub = CreateText(modal.transform, "Subtitle", "Đồng bộ tiến trình & PvP qua Supabase Cloud", font, 14, FontStyle.Normal,
+            Text sub = CreateText(loginPanel.transform, "Subtitle", "Đồng bộ tiến trình & PvP qua Supabase Cloud", font, 14, FontStyle.Normal,
                 new Color(0.72f, 0.78f, 0.86f, 1f), new Vector2(0.08f, 0.74f), new Vector2(0.92f, 0.81f));
             sub.alignment = TextAnchor.MiddleCenter;
 
             // Input Tên đăng nhập
-            CreateText(modal.transform, "UserLabel", "Tên đăng nhập (3-20 ký tự):", font, 14, FontStyle.Bold,
+            CreateText(loginPanel.transform, "UserLabel", "Tên đăng nhập (3-20 ký tự):", font, 14, FontStyle.Bold,
                 Color.white, new Vector2(0.09f, 0.66f), new Vector2(0.91f, 0.72f));
-            usernameInput = CreateInputField(modal.transform, "UsernameInput", "Nhập tên đăng nhập...", font,
+            usernameInput = CreateInputField(loginPanel.transform, "UsernameInput", "Nhập tên đăng nhập...", font,
                 new Vector2(0.09f, 0.56f), new Vector2(0.91f, 0.65f), false);
 
-            // Input Mật khẩu
-            CreateText(modal.transform, "PassLabel", "Mật khẩu (>= 6 ký tự):", font, 14, FontStyle.Bold,
+            // Input Mật khẩu (che bằng * + nút Hiện/Ẩn)
+            CreateText(loginPanel.transform, "PassLabel", "Mật khẩu (>= 6 ký tự):", font, 14, FontStyle.Bold,
                 Color.white, new Vector2(0.09f, 0.47f), new Vector2(0.91f, 0.53f));
-            passwordInput = CreateInputField(modal.transform, "PasswordInput", "Nhập mật khẩu...", font,
-                new Vector2(0.09f, 0.37f), new Vector2(0.91f, 0.46f), true);
+            passwordInput = CreateInputField(loginPanel.transform, "PasswordInput", "Nhập mật khẩu...", font,
+                new Vector2(0.09f, 0.37f), new Vector2(0.76f, 0.46f), true);
+            loginTogglePassButton = CreateButton(loginPanel.transform, "TogglePassBtn", "Hiện", font, ButtonTone.Secondary,
+                new Vector2(0.775f, 0.37f), new Vector2(0.91f, 0.46f));
+            loginTogglePassLabel = loginTogglePassButton.GetComponentInChildren<Text>(true);
+            loginTogglePassButton.onClick.AddListener(ToggleLoginPasswordVisibility);
 
             // Status Text
-            statusText = CreateText(modal.transform, "StatusText", string.Empty, font, 13, FontStyle.Normal,
-                new Color(0.95f, 0.75f, 0.45f, 1f), new Vector2(0.08f, 0.29f), new Vector2(0.92f, 0.36f));
+            statusText = CreateText(loginPanel.transform, "StatusText", string.Empty, font, 13, FontStyle.Normal,
+                ColorStatusInfo, new Vector2(0.08f, 0.29f), new Vector2(0.92f, 0.36f));
             statusText.alignment = TextAnchor.MiddleCenter;
 
-            // Hàng nút Đăng nhập & Đăng ký
-            loginButton = CreateButton(modal.transform, "LoginBtn", "ĐĂNG NHẬP", font, ButtonTone.Primary,
+            // Hàng nút Đăng nhập & Mở form Đăng ký
+            loginButton = CreateButton(loginPanel.transform, "LoginBtn", "ĐĂNG NHẬP", font, ButtonTone.Primary,
                 new Vector2(0.09f, 0.19f), new Vector2(0.48f, 0.28f));
             loginButton.onClick.AddListener(() => _ = HandleLoginAsync());
 
-            registerButton = CreateButton(modal.transform, "RegisterBtn", "ĐĂNG KÝ", font, ButtonTone.Secondary,
+            registerButton = CreateButton(loginPanel.transform, "RegisterBtn", "ĐĂNG KÝ", font, ButtonTone.Secondary,
                 new Vector2(0.52f, 0.19f), new Vector2(0.91f, 0.28f));
-            registerButton.onClick.AddListener(() => _ = HandleRegisterAsync());
+            registerButton.onClick.AddListener(SwitchToRegisterPanel);
 
             // Nút Google
-            googleButton = CreateButton(modal.transform, "GoogleBtn", "ĐĂNG NHẬP BẰNG GOOGLE", font, ButtonTone.Positive,
+            googleButton = CreateButton(loginPanel.transform, "GoogleBtn", "ĐĂNG NHẬP BẰNG GOOGLE", font, ButtonTone.Positive,
                 new Vector2(0.09f, 0.095f), new Vector2(0.91f, 0.175f));
             googleButton.onClick.AddListener(() => _ = HandleGoogleLoginAsync());
 
             // Nút Chơi Offline: dùng tài khoản cục bộ riêng lưu trong PlayerPrefs (không dùng lại gamemaster)
-            offlineButton = CreateButton(modal.transform, "OfflineBtn", "Chơi Offline (Lưu trên máy)", font, ButtonTone.Secondary,
+            offlineButton = CreateButton(loginPanel.transform, "OfflineBtn", "Chơi Offline (Lưu trên máy)", font, ButtonTone.Secondary,
                 new Vector2(0.20f, 0.025f), new Vector2(0.80f, 0.082f));
             offlineButton.onClick.AddListener(() =>
             {
@@ -192,12 +235,138 @@ namespace Antigravity.UI
                 JsonSaveService.SwitchToOfflineProfile();
                 CloseOverlay();
             });
+        }
 
-            // Đảm bảo toàn bộ đối tượng nằm trên layer UI (5) thay vì Default (0)
-            int uiLayer = LayerMask.NameToLayer("UI");
-            if (uiLayer >= 0)
+        private void BuildRegisterPanel(Transform parent, Font font)
+        {
+            registerPanel = new GameObject("RegisterModal", typeof(RectTransform), typeof(Image));
+            registerPanel.transform.SetParent(parent, false);
+            RectTransform modalRect = registerPanel.GetComponent<RectTransform>();
+            modalRect.anchorMin = new Vector2(0.5f, 0.5f);
+            modalRect.anchorMax = new Vector2(0.5f, 0.5f);
+            modalRect.sizeDelta = new Vector2(560f, 590f);
+
+            Image modalBg = registerPanel.GetComponent<Image>();
+            modalBg.color = new Color(0.078f, 0.106f, 0.165f, 1.0f);
+            modalBg.raycastTarget = true;
+            AureliaGraphicsUpgrader.ApplyBeveledFrame(modalBg, DarkFantasyFrameStyle.ObsidianPanel, true);
+
+            Text brand = CreateText(registerPanel.transform, "RegBrand", "AURELIA: SUNSWORN", font, 14, FontStyle.Bold,
+                new Color(0.60f, 0.72f, 0.88f, 1f), new Vector2(0.08f, 0.91f), new Vector2(0.92f, 0.96f));
+            brand.alignment = TextAnchor.MiddleCenter;
+
+            Text title = CreateText(registerPanel.transform, "RegTitle", "ĐĂNG KÝ TÀI KHOẢN", font, 26, FontStyle.Bold,
+                new Color(0.92f, 0.78f, 0.42f, 1f), new Vector2(0.08f, 0.825f), new Vector2(0.92f, 0.905f));
+            title.alignment = TextAnchor.MiddleCenter;
+
+            Text sub = CreateText(registerPanel.transform, "RegSubtitle", "Tạo tài khoản mới lưu trên Supabase Cloud", font, 14, FontStyle.Normal,
+                new Color(0.72f, 0.78f, 0.86f, 1f), new Vector2(0.08f, 0.76f), new Vector2(0.92f, 0.82f));
+            sub.alignment = TextAnchor.MiddleCenter;
+
+            // Tên đăng nhập
+            CreateText(registerPanel.transform, "RegUserLabel", "Tên đăng nhập (3-20 ký tự):", font, 14, FontStyle.Bold,
+                Color.white, new Vector2(0.09f, 0.685f), new Vector2(0.91f, 0.74f));
+            regUsernameInput = CreateInputField(registerPanel.transform, "RegUsernameInput", "Nhập tên đăng nhập...", font,
+                new Vector2(0.09f, 0.59f), new Vector2(0.91f, 0.675f), false);
+
+            // Mật khẩu (che thành dấu * + nút Hiện/Ẩn)
+            CreateText(registerPanel.transform, "RegPassLabel", "Mật khẩu (>= 6 ký tự):", font, 14, FontStyle.Bold,
+                Color.white, new Vector2(0.09f, 0.51f), new Vector2(0.91f, 0.565f));
+            regPasswordInput = CreateInputField(registerPanel.transform, "RegPasswordInput", "Nhập mật khẩu...", font,
+                new Vector2(0.09f, 0.415f), new Vector2(0.76f, 0.50f), true);
+            regTogglePassButton = CreateButton(registerPanel.transform, "RegTogglePassBtn", "Hiện", font, ButtonTone.Secondary,
+                new Vector2(0.775f, 0.415f), new Vector2(0.91f, 0.50f));
+            regTogglePassLabel = regTogglePassButton.GetComponentInChildren<Text>(true);
+            regTogglePassButton.onClick.AddListener(ToggleRegPasswordVisibility);
+
+            // Xác nhận mật khẩu (che thành dấu * + nút Hiện/Ẩn)
+            CreateText(registerPanel.transform, "RegConfirmLabel", "Xác nhận mật khẩu:", font, 14, FontStyle.Bold,
+                Color.white, new Vector2(0.09f, 0.335f), new Vector2(0.91f, 0.39f));
+            regConfirmPasswordInput = CreateInputField(registerPanel.transform, "RegConfirmInput", "Nhập lại mật khẩu...", font,
+                new Vector2(0.09f, 0.24f), new Vector2(0.76f, 0.325f), true);
+            regToggleConfirmButton = CreateButton(registerPanel.transform, "RegToggleConfirmBtn", "Hiện", font, ButtonTone.Secondary,
+                new Vector2(0.775f, 0.24f), new Vector2(0.91f, 0.325f));
+            regToggleConfirmLabel = regToggleConfirmButton.GetComponentInChildren<Text>(true);
+            regToggleConfirmButton.onClick.AddListener(ToggleRegConfirmVisibility);
+
+            // Trạng thái / lỗi đăng ký
+            regStatusText = CreateText(registerPanel.transform, "RegStatusText", string.Empty, font, 13, FontStyle.Normal,
+                ColorStatusInfo, new Vector2(0.08f, 0.165f), new Vector2(0.92f, 0.23f));
+            regStatusText.alignment = TextAnchor.MiddleCenter;
+
+            // Nút Tạo tài khoản & Quay lại đăng nhập
+            regSubmitButton = CreateButton(registerPanel.transform, "RegSubmitBtn", "TẠO TÀI KHOẢN", font, ButtonTone.Positive,
+                new Vector2(0.09f, 0.065f), new Vector2(0.51f, 0.15f));
+            regSubmitButton.onClick.AddListener(() => _ = HandleRegisterSubmitAsync());
+
+            regBackButton = CreateButton(registerPanel.transform, "RegBackBtn", "QUAY LẠI ĐĂNG NHẬP", font, ButtonTone.Secondary,
+                new Vector2(0.54f, 0.065f), new Vector2(0.91f, 0.15f));
+            regBackButton.onClick.AddListener(() => SwitchToLoginPanel(string.Empty, ColorStatusInfo));
+
+            registerPanel.SetActive(false);
+        }
+
+        private void SwitchToLoginPanel(string message, Color color)
+        {
+            if (registerPanel != null) registerPanel.SetActive(false);
+            if (loginPanel != null) loginPanel.SetActive(true);
+
+            loginPassVisible = false;
+            ApplyPasswordVisibility(passwordInput, loginTogglePassLabel, false);
+
+            SetBusy(false, message, color);
+        }
+
+        private void SwitchToRegisterPanel()
+        {
+            if (isBusy) return;
+            if (loginPanel != null) loginPanel.SetActive(false);
+            if (registerPanel != null) registerPanel.SetActive(true);
+
+            if (regUsernameInput != null)
             {
-                SetLayerRecursive(gameObject, uiLayer);
+                regUsernameInput.text = usernameInput != null ? usernameInput.text.Trim() : string.Empty;
+            }
+            if (regPasswordInput != null) regPasswordInput.text = string.Empty;
+            if (regConfirmPasswordInput != null) regConfirmPasswordInput.text = string.Empty;
+
+            regPassVisible = false;
+            regConfirmVisible = false;
+            ApplyPasswordVisibility(regPasswordInput, regTogglePassLabel, false);
+            ApplyPasswordVisibility(regConfirmPasswordInput, regToggleConfirmLabel, false);
+
+            SetBusy(false, string.Empty, ColorStatusInfo);
+        }
+
+        private void ToggleLoginPasswordVisibility()
+        {
+            loginPassVisible = !loginPassVisible;
+            ApplyPasswordVisibility(passwordInput, loginTogglePassLabel, loginPassVisible);
+        }
+
+        private void ToggleRegPasswordVisibility()
+        {
+            regPassVisible = !regPassVisible;
+            ApplyPasswordVisibility(regPasswordInput, regTogglePassLabel, regPassVisible);
+        }
+
+        private void ToggleRegConfirmVisibility()
+        {
+            regConfirmVisible = !regConfirmVisible;
+            ApplyPasswordVisibility(regConfirmPasswordInput, regToggleConfirmLabel, regConfirmVisible);
+        }
+
+        private static void ApplyPasswordVisibility(InputField input, Text label, bool visible)
+        {
+            if (input != null)
+            {
+                input.asteriskChar = '*';
+                input.contentType = visible ? InputField.ContentType.Standard : InputField.ContentType.Password;
+                input.ForceLabelUpdate();
+            }
+            if (label != null)
+            {
+                label.text = visible ? "Ẩn" : "Hiện";
             }
         }
 
@@ -218,46 +387,71 @@ namespace Antigravity.UI
             string user = usernameInput != null ? usernameInput.text.Trim() : string.Empty;
             string pass = passwordInput != null ? passwordInput.text : string.Empty;
 
-            if (!ValidateInputs(user, pass)) return;
+            if (!ValidateInputs(statusText, user, pass)) return;
 
-            SetBusy(true, "Đang đăng nhập...");
+            SetBusy(true, "Đang đăng nhập...", ColorStatusInfo);
             SupabaseAuthResult res = await SupabaseAuthService.SignInWithUsernameAsync(user, pass);
             if (!res.Success)
             {
-                SetBusy(false, $"Đăng nhập thất bại: {res.ErrorMessage}");
+                SetBusy(false, $"Đăng nhập thất bại: {res.ErrorMessage}", ColorStatusError);
                 return;
             }
 
             await FinishSyncAndCloseAsync(user, "password");
         }
 
-        private async Task HandleRegisterAsync()
+        private async Task HandleRegisterSubmitAsync()
         {
             if (isBusy) return;
-            string user = usernameInput != null ? usernameInput.text.Trim() : string.Empty;
-            string pass = passwordInput != null ? passwordInput.text : string.Empty;
+            string user = regUsernameInput != null ? regUsernameInput.text.Trim() : string.Empty;
+            string pass = regPasswordInput != null ? regPasswordInput.text : string.Empty;
+            string confirm = regConfirmPasswordInput != null ? regConfirmPasswordInput.text : string.Empty;
 
-            if (!ValidateInputs(user, pass)) return;
-
-            SetBusy(true, "Đang tạo tài khoản...");
-            SupabaseAuthResult res = await SupabaseAuthService.SignUpWithUsernameAsync(user, pass);
-            if (!res.Success)
+            if (!ValidateInputs(regStatusText, user, pass)) return;
+            if (!string.Equals(pass, confirm, StringComparison.Ordinal))
             {
-                SetBusy(false, $"Đăng ký thất bại: {res.ErrorMessage}");
+                if (regStatusText != null)
+                {
+                    regStatusText.color = ColorStatusError;
+                    regStatusText.text = "Mật khẩu xác nhận không khớp.";
+                }
                 return;
             }
 
-            await FinishSyncAndCloseAsync(user, "password");
+            SetBusy(true, "Đang tạo tài khoản...", ColorStatusInfo);
+            SupabaseAuthResult res = await SupabaseAuthService.SignUpWithUsernameAsync(user, pass);
+            if (!res.Success)
+            {
+                SetBusy(false, $"Đăng ký thất bại: {res.ErrorMessage}", ColorStatusError);
+                return;
+            }
+
+            // Lưu hồ sơ mặc định của tài khoản mới lên CSDL rồi đăng xuất phiên tạm để quay về màn hình đăng nhập
+            try
+            {
+                await SupabaseCloudSaveService.SyncProfileOnLoginAsync(user, "password");
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[AuthOverlayUI] Không thể đồng bộ profile ban đầu sau khi đăng ký: {ex.Message}");
+            }
+
+            await SupabaseAuthService.SignOutAsync();
+
+            if (usernameInput != null) usernameInput.text = user;
+            if (passwordInput != null) passwordInput.text = string.Empty;
+
+            SwitchToLoginPanel("Tạo tài khoản thành công! Vui lòng đăng nhập.", ColorStatusSuccess);
         }
 
         private async Task HandleGoogleLoginAsync()
         {
             if (isBusy) return;
-            SetBusy(true, "Đang mở trình duyệt đăng nhập Google...");
+            SetBusy(true, "Đang mở trình duyệt đăng nhập Google...", ColorStatusInfo);
             SupabaseAuthResult res = await SupabaseAuthService.SignInWithGoogleAsync();
             if (!res.Success)
             {
-                SetBusy(false, $"Google Sign-In thất bại: {res.ErrorMessage}");
+                SetBusy(false, $"Google Sign-In thất bại: {res.ErrorMessage}", ColorStatusError);
                 return;
             }
 
@@ -266,7 +460,7 @@ namespace Antigravity.UI
 
         private async Task FinishSyncAndCloseAsync(string username, string provider)
         {
-            SetBusy(true, "Đang đồng bộ dữ liệu Cloud...");
+            SetBusy(true, "Đang đồng bộ dữ liệu Cloud...", ColorStatusInfo);
             await SupabaseCloudSaveService.SyncProfileOnLoginAsync(username, provider);
 
             // Nếu là tài khoản GameMaster -> tự động mở khóa toàn bộ & đặt 10000 tiền tệ
@@ -277,7 +471,7 @@ namespace Antigravity.UI
                 await SupabaseCloudSaveService.PushProfileAsync(JsonSaveService.Load());
             }
 
-            SetBusy(false, "Đăng nhập thành công!");
+            SetBusy(false, "Đăng nhập thành công!", ColorStatusSuccess);
             CloseOverlay();
         }
 
@@ -304,31 +498,60 @@ namespace Antigravity.UI
             PlayerCurrencyStore.SetCurrency(save.Gold, save.Diamonds);
         }
 
-        private bool ValidateInputs(string user, string pass)
+        private static bool ValidateInputs(Text targetStatus, string user, string pass)
         {
             if (string.IsNullOrWhiteSpace(user) || user.Length < 3 || user.Length > 20)
             {
-                statusText.text = "Tên đăng nhập phải từ 3 đến 20 ký tự.";
+                if (targetStatus != null)
+                {
+                    targetStatus.color = ColorStatusError;
+                    targetStatus.text = "Tên đăng nhập phải từ 3 đến 20 ký tự.";
+                }
                 return false;
             }
             if (string.IsNullOrEmpty(pass) || pass.Length < 6)
             {
-                statusText.text = "Mật khẩu phải có ít nhất 6 ký tự.";
+                if (targetStatus != null)
+                {
+                    targetStatus.color = ColorStatusError;
+                    targetStatus.text = "Mật khẩu phải có ít nhất 6 ký tự.";
+                }
                 return false;
             }
             return true;
         }
 
-        private void SetBusy(bool busy, string message)
+        private void SetBusy(bool busy, string message, Color? messageColor = null)
         {
             isBusy = busy;
-            if (statusText != null) statusText.text = message ?? string.Empty;
+            Color col = messageColor ?? ColorStatusInfo;
+
+            if (statusText != null)
+            {
+                statusText.color = col;
+                statusText.text = message ?? string.Empty;
+            }
+            if (regStatusText != null)
+            {
+                regStatusText.color = col;
+                regStatusText.text = message ?? string.Empty;
+            }
+
             if (usernameInput != null) usernameInput.interactable = !busy;
             if (passwordInput != null) passwordInput.interactable = !busy;
+            if (loginTogglePassButton != null) loginTogglePassButton.interactable = !busy;
             if (loginButton != null) loginButton.interactable = !busy;
             if (registerButton != null) registerButton.interactable = !busy;
             if (googleButton != null) googleButton.interactable = !busy;
             if (offlineButton != null) offlineButton.interactable = !busy;
+
+            if (regUsernameInput != null) regUsernameInput.interactable = !busy;
+            if (regPasswordInput != null) regPasswordInput.interactable = !busy;
+            if (regConfirmPasswordInput != null) regConfirmPasswordInput.interactable = !busy;
+            if (regTogglePassButton != null) regTogglePassButton.interactable = !busy;
+            if (regToggleConfirmButton != null) regToggleConfirmButton.interactable = !busy;
+            if (regSubmitButton != null) regSubmitButton.interactable = !busy;
+            if (regBackButton != null) regBackButton.interactable = !busy;
         }
 
         private void CloseOverlay()
@@ -388,6 +611,7 @@ namespace Antigravity.UI
             input.placeholder = phComp;
             input.interactable = true;
             input.shouldHideMobileInput = false;
+            input.asteriskChar = '*';
             input.contentType = isPassword ? InputField.ContentType.Password : InputField.ContentType.Standard;
             input.navigation = new Navigation { mode = Navigation.Mode.Automatic };
             return input;
