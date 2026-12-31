@@ -138,12 +138,12 @@ namespace Aurelia.Online
             if (json == null) return false;
 
             List<SupabasePlayerRowDto> rows = DeserializeArray<SupabasePlayerRowDto>(json);
-            PlayerSaveDataDto localSave = JsonSaveService.Load();
 
             if (rows == null || rows.Count == 0)
             {
-                string baseName = string.IsNullOrWhiteSpace(preferredUsername) ? localSave.Username : preferredUsername.Trim();
-                SupabasePlayerRowDto created = await CreatePlayerRowWithUniqueNameAsync(userId, baseName, authProvider, localSave);
+                string baseName = string.IsNullOrWhiteSpace(preferredUsername) ? "Chiến Binh Sunsworn" : preferredUsername.Trim();
+                PlayerSaveDataDto starterSave = JsonSaveService.CreateStarterProfileForNewAccount(userId, baseName);
+                SupabasePlayerRowDto created = await CreatePlayerRowWithUniqueNameAsync(userId, baseName, authProvider, starterSave);
                 if (created == null) return false;
 
                 PlayerSaveDataDto synced = ToPlayerSaveDataDto(created);
@@ -152,9 +152,11 @@ namespace Aurelia.Online
             }
 
             SupabasePlayerRowDto cloudRow = rows[0];
-            if (localSave.UpdatedAtUnix > cloudRow.updated_at_unix && localSave.PlayerId == userId)
+            PlayerSaveDataDto localAccountSave = JsonSaveService.LoadForAccount(userId);
+            if (localAccountSave != null && localAccountSave.UpdatedAtUnix > cloudRow.updated_at_unix)
             {
-                await PushProfileAsync(localSave);
+                await PushProfileAsync(localAccountSave);
+                JsonSaveService.ReplaceFromCloud(localAccountSave);
             }
             else
             {

@@ -14,17 +14,92 @@ namespace Aurelia.UnityClient
         private const string FileName = "aurelia_save.json";
         private const string OfflinePlayerPrefsKey = "Aurelia_Offline_PlayerPrefs_Profile";
         private static PlayerSaveDataDto cachedSave;
+        private static string activeAccountUserId = string.Empty;
 
         public static bool IsUsingOfflineProfile { get; private set; }
+        public static string ActiveAccountUserId => activeAccountUserId;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStaticCacheOnPlay()
         {
             cachedSave = null;
+            activeAccountUserId = string.Empty;
             IsUsingOfflineProfile = false;
         }
 
-        public static string SaveFilePath => Path.Combine(Application.persistentDataPath, FileName);
+        public static string SaveFilePath => GetSaveFilePathForAccount(activeAccountUserId);
+
+        private static string GetSaveFilePathForAccount(string accountId)
+        {
+            if (string.IsNullOrWhiteSpace(accountId))
+            {
+                return Path.Combine(Application.persistentDataPath, FileName);
+            }
+
+            return Path.Combine(Application.persistentDataPath, $"aurelia_save_{SanitizeFileKey(accountId)}.json");
+        }
+
+        private static string SanitizeFileKey(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return "default";
+            char[] invalid = Path.GetInvalidFileNameChars();
+            string cleaned = raw.Trim();
+            for (int i = 0; i < invalid.Length; i++)
+            {
+                cleaned = cleaned.Replace(invalid[i], '_');
+            }
+            return cleaned;
+        }
+
+        public static PlayerSaveDataDto CreateStarterProfileForNewAccount(string userId, string username)
+        {
+            PlayerSaveDataDto starter = new PlayerSaveDataDto
+            {
+                SaveVersion = 1,
+                PlayerId = string.IsNullOrWhiteSpace(userId) ? Guid.NewGuid().ToString("N").Substring(0, 12) : userId.Trim(),
+                Username = string.IsNullOrWhiteSpace(username) ? "Chiến Binh Sunsworn" : username.Trim(),
+                Gold = 2480,
+                Diamonds = 360,
+                HintTokens = 3,
+                WheelFreeSpins = 2,
+                ActiveTitle = "Tân Binh Sunsworn",
+                EquippedTitle = string.Empty,
+                ShowcaseHeroId = "Paladin"
+            };
+            EnsureDefaults(starter);
+            return starter;
+        }
+
+        public static PlayerSaveDataDto LoadForAccount(string accountId)
+        {
+            if (string.IsNullOrWhiteSpace(accountId)) return null;
+            try
+            {
+                string path = GetSaveFilePathForAccount(accountId);
+                if (!File.Exists(path)) return null;
+                string json = File.ReadAllText(path);
+                if (string.IsNullOrWhiteSpace(json)) return null;
+                PlayerSaveDataDto loaded = JsonUtility.FromJson<PlayerSaveDataDto>(json);
+                if (loaded != null && string.Equals(loaded.PlayerId, accountId, StringComparison.Ordinal))
+                {
+                    EnsureDefaults(loaded);
+                    return loaded;
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[JsonSaveService] Không thể đọc save riêng của tài khoản {accountId}: {ex.Message}");
+            }
+            return null;
+        }
+
+        public static void ClearActiveAccountSession()
+        {
+            cachedSave = null;
+            activeAccountUserId = string.Empty;
+            IsUsingOfflineProfile = false;
+            PlayerCurrencyStore.SetCurrency(0, 0);
+        }
 
         public static PlayerSaveDataDto Load()
         {
@@ -67,6 +142,7 @@ namespace Aurelia.UnityClient
 
         public static PlayerSaveDataDto SwitchToOfflineProfile()
         {
+            activeAccountUserId = string.Empty;
             IsUsingOfflineProfile = true;
             PlayerSaveDataDto offline = null;
 
@@ -156,6 +232,7 @@ namespace Aurelia.UnityClient
         {
             if (cloudProfile == null) return;
             IsUsingOfflineProfile = false;
+            activeAccountUserId = cloudProfile.PlayerId ?? string.Empty;
             EnsureDefaults(cloudProfile);
             cachedSave = cloudProfile;
             Save(cachedSave);

@@ -437,6 +437,7 @@ namespace Antigravity.UI
             }
 
             await SupabaseAuthService.SignOutAsync();
+            JsonSaveService.ClearActiveAccountSession();
 
             if (usernameInput != null) usernameInput.text = user;
             if (passwordInput != null) passwordInput.text = string.Empty;

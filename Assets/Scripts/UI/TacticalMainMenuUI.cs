@@ -3031,6 +3031,7 @@ namespace Antigravity.UI
             Debug.Log("[TacticalMainMenuUI] Đăng xuất tài khoản Supabase.");
             ProceduralAudioManager.EnsureExists().PlaySfx(GameSfxKind.UiClick);
             await SupabaseAuthService.SignOutAsync();
+            JsonSaveService.ClearActiveAccountSession();
             CloseAllModals();
             SetLobbyMenuVisible(false);
             ShowAuthOverlay();
