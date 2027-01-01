@@ -152,6 +152,7 @@ namespace Aurelia.Online
             }
 
             SupabasePlayerRowDto cloudRow = rows[0];
+            SupabaseAuthService.SetAuthProvider(cloudRow.auth_provider);
             PlayerSaveDataDto localAccountSave = JsonSaveService.LoadForAccount(userId);
             if (localAccountSave != null && localAccountSave.UpdatedAtUnix > cloudRow.updated_at_unix)
             {
@@ -165,6 +166,19 @@ namespace Aurelia.Online
             }
 
             return true;
+        }
+
+        public static async Task<bool> UpdateRecoveryEmailAsync(string gmail, bool verified)
+        {
+            if (!SupabaseConfig.IsConfigured || !SupabaseAuthService.IsAuthenticated) return false;
+            string userId = SupabaseAuthService.CurrentUserId;
+            string clean = (gmail ?? string.Empty).Trim().ToLowerInvariant();
+            string escaped = clean.Replace("\\", "\\\\").Replace("\"", "\\\"");
+            string ver = verified ? "true" : "false";
+            string body = $"{{\"recovery_email\":\"{escaped}\",\"recovery_verified\":{ver}}}";
+            string url = $"{SupabaseConfig.ProjectUrl}/rest/v1/players?id=eq.{userId}";
+            string result = await SendAuthorizedRequestAsync(url, "PATCH", body);
+            return result != null;
         }
 
         public static async Task<bool> PushProfileAsync(PlayerSaveDataDto save)

@@ -68,12 +68,27 @@ namespace Aurelia.Online
         private const string RefreshTokenPrefKey = "Aurelia_Supabase_RefreshToken";
 
         public static SupabaseSession CurrentSession { get; private set; }
+        public static string CurrentAuthProvider { get; private set; } = string.Empty;
         public static bool IsAuthenticated => CurrentSession != null && !string.IsNullOrEmpty(CurrentSession.access_token);
         public static string CurrentUserId => CurrentSession?.user?.id ?? string.Empty;
-        public static bool IsPasswordAccount =>
-            IsAuthenticated &&
-            !string.IsNullOrEmpty(CurrentSession?.user?.email) &&
-            CurrentSession.user.email.EndsWith("@aurelia.game", StringComparison.OrdinalIgnoreCase);
+        public static bool IsPasswordAccount
+        {
+            get
+            {
+                if (!IsAuthenticated) return false;
+                if (string.Equals(CurrentAuthProvider, "google", StringComparison.OrdinalIgnoreCase)) return false;
+                if (string.Equals(CurrentAuthProvider, "password", StringComparison.OrdinalIgnoreCase)) return true;
+                return !string.IsNullOrEmpty(CurrentSession?.user?.email) &&
+                       CurrentSession.user.email.EndsWith("@aurelia.game", StringComparison.OrdinalIgnoreCase);
+            }
+        }
+
+        public static void SetAuthProvider(string provider)
+        {
+            CurrentAuthProvider = string.Equals(provider, "google", StringComparison.OrdinalIgnoreCase)
+                ? "google"
+                : "password";
+        }
 
         public static string BuildInternalEmail(string username)
         {
@@ -94,7 +109,9 @@ namespace Aurelia.Online
                 password = password
             });
 
-            return await PostAuthJsonAsync($"{SupabaseConfig.ProjectUrl}/auth/v1/signup", payload);
+            SupabaseAuthResult res = await PostAuthJsonAsync($"{SupabaseConfig.ProjectUrl}/auth/v1/signup", payload);
+            if (res.Success) CurrentAuthProvider = "password";
+            return res;
         }
 
         public static async Task<SupabaseAuthResult> SignInWithUsernameAsync(string username, string password)
@@ -104,13 +121,174 @@ namespace Aurelia.Online
                 return Fail("Chưa cấu hình Supabase AnonKey.");
             }
 
+            string loginEmail = await ResolveLoginEmailByUsernameAsync(username);
             string payload = JsonUtility.ToJson(new AuthEmailPasswordBody
             {
-                email = BuildInternalEmail(username),
+                email = loginEmail,
                 password = password
             });
 
-            return await PostAuthJsonAsync($"{SupabaseConfig.ProjectUrl}/auth/v1/token?grant_type=password", payload);
+            SupabaseAuthResult res = await PostAuthJsonAsync($"{SupabaseConfig.ProjectUrl}/auth/v1/token?grant_type=password", payload);
+            if (res.Success) CurrentAuthProvider = "password";
+            return res;
+        }
+
+        public static async Task<string> ResolveLoginEmailByUsernameAsync(string username)
+        {
+            string fallback = BuildInternalEmail(username);
+            if (string.IsNullOrWhiteSpace(username) || !SupabaseConfig.IsConfigured) return fallback;
+
+            string escaped = username.Trim().Replace("\\", "\\\\").Replace("\"", "\\\"");
+            string body = $"{{\"p_username\":\"{escaped}\"}}";
+            byte[] bodyBytes = Encoding.UTF8.GetBytes(body);
+
+            using (UnityWebRequest req = new UnityWebRequest($"{SupabaseConfig.ProjectUrl}/rest/v1/rpc/get_login_email_by_username", "POST"))
+            {
+                req.uploadHandler = new UploadHandlerRaw(bodyBytes);
+                req.downloadHandler = new DownloadHandlerBuffer();
+                req.SetRequestHeader("apikey", SupabaseConfig.AnonKey);
+                req.SetRequestHeader("Content-Type", "application/json");
+                await SendRequestAsync(req);
+
+                if (req.result == UnityWebRequest.Result.Success && !string.IsNullOrWhiteSpace(req.downloadHandler.text))
+                {
+                    string raw = req.downloadHandler.text.Trim();
+                    if (raw.StartsWith("\"") && raw.EndsWith("\"") && raw.Length > 2)
+                    {
+                        string email = raw.Substring(1, raw.Length - 2).Trim();
+                        if (email.Contains("@")) return email;
+                    }
+                }
+            }
+
+            return fallback;
+        }
+
+        public static async Task<SupabaseAuthResult> RequestLinkRecoveryEmailAsync(string gmail)
+        {
+            if (!SupabaseConfig.IsConfigured) return Fail("Chưa cấu hình Supabase AnonKey.");
+            if (!IsAuthenticated) return Fail("Bạn chưa đăng nhập tài khoản.");
+            if (!IsPasswordAccount) return Fail("Tài khoản Google không cần liên kết Gmail khôi phục.");
+
+            string clean = (gmail ?? string.Empty).Trim().ToLowerInvariant();
+            if (!IsValidGmailOrEmail(clean)) return Fail("Vui lòng nhập địa chỉ Gmail hợp lệ.");
+
+            string escaped = clean.Replace("\\", "\\\\").Replace("\"", "\\\"");
+            string body = $"{{\"email\":\"{escaped}\"}}";
+            byte[] bytes = Encoding.UTF8.GetBytes(body);
+
+            using (UnityWebRequest req = new UnityWebRequest($"{SupabaseConfig.ProjectUrl}/auth/v1/user", "PUT"))
+            {
+                req.uploadHandler = new UploadHandlerRaw(bytes);
+                req.downloadHandler = new DownloadHandlerBuffer();
+                req.SetRequestHeader("apikey", SupabaseConfig.AnonKey);
+                req.SetRequestHeader("Authorization", $"Bearer {CurrentSession.access_token}");
+                req.SetRequestHeader("Content-Type", "application/json");
+                await SendRequestAsync(req);
+
+                if (req.result != UnityWebRequest.Result.Success)
+                {
+                    string err = !string.IsNullOrEmpty(req.downloadHandler.text) ? req.downloadHandler.text : req.error;
+                    return Fail($"Không gửi được mã OTP: {err}");
+                }
+            }
+
+            return new SupabaseAuthResult { Success = true, Session = CurrentSession };
+        }
+
+        public static async Task<SupabaseAuthResult> VerifyLinkRecoveryEmailOtpAsync(string gmail, string otp)
+        {
+            if (!SupabaseConfig.IsConfigured) return Fail("Chưa cấu hình Supabase AnonKey.");
+            if (!IsAuthenticated) return Fail("Bạn chưa đăng nhập tài khoản.");
+
+            string cleanEmail = (gmail ?? string.Empty).Trim().ToLowerInvariant();
+            string cleanOtp = (otp ?? string.Empty).Trim();
+            if (!IsValidGmailOrEmail(cleanEmail)) return Fail("Địa chỉ Gmail không hợp lệ.");
+            if (cleanOtp.Length < 6) return Fail("Mã OTP phải có ít nhất 6 chữ số.");
+
+            string body = $"{{\"type\":\"email_change\",\"email\":\"{cleanEmail}\",\"token\":\"{cleanOtp}\"}}";
+            SupabaseAuthResult res = await PostAuthJsonAsync($"{SupabaseConfig.ProjectUrl}/auth/v1/verify", body);
+            if (res.Success)
+            {
+                CurrentAuthProvider = "password";
+                if (CurrentSession?.user != null) CurrentSession.user.email = cleanEmail;
+            }
+            return res;
+        }
+
+        public static async Task<SupabaseAuthResult> RequestPasswordResetOtpAsync(string gmail)
+        {
+            if (!SupabaseConfig.IsConfigured) return Fail("Chưa cấu hình Supabase AnonKey.");
+
+            string clean = (gmail ?? string.Empty).Trim().ToLowerInvariant();
+            if (!IsValidGmailOrEmail(clean)) return Fail("Vui lòng nhập địa chỉ Gmail đã liên kết.");
+
+            string body = $"{{\"email\":\"{clean}\"}}";
+            byte[] bytes = Encoding.UTF8.GetBytes(body);
+            using (UnityWebRequest req = new UnityWebRequest($"{SupabaseConfig.ProjectUrl}/auth/v1/recover", "POST"))
+            {
+                req.uploadHandler = new UploadHandlerRaw(bytes);
+                req.downloadHandler = new DownloadHandlerBuffer();
+                req.SetRequestHeader("apikey", SupabaseConfig.AnonKey);
+                req.SetRequestHeader("Content-Type", "application/json");
+                await SendRequestAsync(req);
+
+                if (req.result != UnityWebRequest.Result.Success)
+                {
+                    string err = !string.IsNullOrEmpty(req.downloadHandler.text) ? req.downloadHandler.text : req.error;
+                    return Fail($"Không gửi được OTP đặt lại mật khẩu: {err}");
+                }
+            }
+
+            return new SupabaseAuthResult { Success = true };
+        }
+
+        public static async Task<SupabaseAuthResult> ResetPasswordWithOtpAsync(string gmail, string otp, string newPassword)
+        {
+            if (!SupabaseConfig.IsConfigured) return Fail("Chưa cấu hình Supabase AnonKey.");
+
+            string cleanEmail = (gmail ?? string.Empty).Trim().ToLowerInvariant();
+            string cleanOtp = (otp ?? string.Empty).Trim();
+            if (!IsValidGmailOrEmail(cleanEmail)) return Fail("Địa chỉ Gmail không hợp lệ.");
+            if (cleanOtp.Length < 6) return Fail("Mã OTP phải có ít nhất 6 chữ số.");
+            if (string.IsNullOrEmpty(newPassword) || newPassword.Length < 6) return Fail("Mật khẩu mới phải có ít nhất 6 ký tự.");
+
+            string verifyBody = $"{{\"type\":\"recovery\",\"email\":\"{cleanEmail}\",\"token\":\"{cleanOtp}\"}}";
+            SupabaseAuthResult verifyRes = await PostAuthJsonAsync($"{SupabaseConfig.ProjectUrl}/auth/v1/verify", verifyBody);
+            if (!verifyRes.Success || string.IsNullOrEmpty(verifyRes.Session?.access_token))
+            {
+                return Fail("Mã OTP không đúng hoặc đã hết hạn.");
+            }
+
+            string updatePayload = JsonUtility.ToJson(new AuthPasswordUpdateBody { password = newPassword });
+            byte[] updateBytes = Encoding.UTF8.GetBytes(updatePayload);
+            using (UnityWebRequest updateReq = new UnityWebRequest($"{SupabaseConfig.ProjectUrl}/auth/v1/user", "PUT"))
+            {
+                updateReq.uploadHandler = new UploadHandlerRaw(updateBytes);
+                updateReq.downloadHandler = new DownloadHandlerBuffer();
+                updateReq.SetRequestHeader("apikey", SupabaseConfig.AnonKey);
+                updateReq.SetRequestHeader("Authorization", $"Bearer {verifyRes.Session.access_token}");
+                updateReq.SetRequestHeader("Content-Type", "application/json");
+                await SendRequestAsync(updateReq);
+
+                if (updateReq.result != UnityWebRequest.Result.Success)
+                {
+                    await SignOutAsync();
+                    string err = !string.IsNullOrEmpty(updateReq.downloadHandler.text) ? updateReq.downloadHandler.text : updateReq.error;
+                    return Fail($"Đặt lại mật khẩu thất bại: {err}");
+                }
+            }
+
+            await SignOutAsync();
+            return new SupabaseAuthResult { Success = true };
+        }
+
+        private static bool IsValidGmailOrEmail(string email)
+        {
+            if (string.IsNullOrWhiteSpace(email)) return false;
+            int at = email.IndexOf('@');
+            int dot = email.LastIndexOf('.');
+            return at > 0 && dot > at + 1 && dot < email.Length - 1 && !email.Contains(" ");
         }
 
         public static async Task<SupabaseAuthResult> TryRestoreSessionAsync()
@@ -159,7 +337,9 @@ namespace Aurelia.Online
                 code_verifier = codeVerifier
             });
 
-            return await PostAuthJsonAsync($"{SupabaseConfig.ProjectUrl}/auth/v1/token?grant_type=pkce", exchangePayload);
+            SupabaseAuthResult pkceRes = await PostAuthJsonAsync($"{SupabaseConfig.ProjectUrl}/auth/v1/token?grant_type=pkce", exchangePayload);
+            if (pkceRes.Success) CurrentAuthProvider = "google";
+            return pkceRes;
         }
 
         public static async Task SignOutAsync()

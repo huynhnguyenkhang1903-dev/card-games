@@ -226,14 +226,25 @@ namespace Antigravity.UI
                 new Vector2(0.09f, 0.095f), new Vector2(0.91f, 0.175f));
             googleButton.onClick.AddListener(() => _ = HandleGoogleLoginAsync());
 
-            // Nút Chơi Offline: dùng tài khoản cục bộ riêng lưu trong PlayerPrefs (không dùng lại gamemaster)
+            // Nút Chơi Offline & Quên mật khẩu
             offlineButton = CreateButton(loginPanel.transform, "OfflineBtn", "Chơi Offline (Lưu trên máy)", font, ButtonTone.Secondary,
-                new Vector2(0.20f, 0.025f), new Vector2(0.80f, 0.082f));
+                new Vector2(0.09f, 0.025f), new Vector2(0.56f, 0.082f));
             offlineButton.onClick.AddListener(() =>
             {
                 Debug.Log("[AuthOverlayUI] Chuyển sang tài khoản Offline cục bộ (PlayerPrefs).");
                 JsonSaveService.SwitchToOfflineProfile();
                 CloseOverlay();
+            });
+
+            Button forgotBtn = CreateButton(loginPanel.transform, "ForgotPasswordBtn", "Quên mật khẩu?", font, ButtonTone.Secondary,
+                new Vector2(0.58f, 0.025f), new Vector2(0.91f, 0.082f));
+            forgotBtn.onClick.AddListener(() =>
+            {
+                ForgotPasswordModalUI.Show(() =>
+                {
+                    if (passwordInput != null) passwordInput.text = string.Empty;
+                    SwitchToLoginPanel("Đặt lại mật khẩu thành công! Vui lòng đăng nhập.", ColorStatusSuccess);
+                });
             });
         }
 

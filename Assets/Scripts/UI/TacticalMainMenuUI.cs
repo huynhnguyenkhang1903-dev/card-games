@@ -2613,6 +2613,7 @@ namespace Antigravity.UI
         }
 
         private Button changePasswordInAudioBtn;
+        private Button linkGmailInAudioBtn;
 
         public void OnOpenAudioSettingsClicked()
         {
@@ -2625,54 +2626,72 @@ namespace Antigravity.UI
         {
             if (AudioCloseButton == null || AudioCloseButton.transform.parent == null) return;
 
+            Transform parent = AudioCloseButton.transform.parent;
+            RectTransform closeRt = AudioCloseButton.GetComponent<RectTransform>();
+            Font font = (GameTitleText != null && GameTitleText.font != null)
+                ? GameTitleText.font
+                : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+
             if (changePasswordInAudioBtn == null)
             {
-                Transform parent = AudioCloseButton.transform.parent;
-                RectTransform closeRt = AudioCloseButton.GetComponent<RectTransform>();
-
-                GameObject btnGo = new GameObject("ChangePasswordBtn", typeof(RectTransform), typeof(Image), typeof(Button));
-                btnGo.transform.SetParent(parent, false);
-                RectTransform rt = btnGo.GetComponent<RectTransform>();
-                if (closeRt != null)
-                {
-                    rt.anchorMin = closeRt.anchorMin;
-                    rt.anchorMax = closeRt.anchorMax;
-                    rt.pivot = closeRt.pivot;
-                    rt.sizeDelta = new Vector2(Mathf.Max(180f, closeRt.sizeDelta.x), Mathf.Max(38f, closeRt.sizeDelta.y));
-                    rt.anchoredPosition = closeRt.anchoredPosition + new Vector2(0f, rt.sizeDelta.y + 10f);
-                }
-
-                Font font = (GameTitleText != null && GameTitleText.font != null)
-                    ? GameTitleText.font
-                    : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-
-                GameObject lblGo = new GameObject("Label", typeof(RectTransform), typeof(Text));
-                lblGo.transform.SetParent(btnGo.transform, false);
-                RectTransform lrt = lblGo.GetComponent<RectTransform>();
-                lrt.anchorMin = Vector2.zero;
-                lrt.anchorMax = Vector2.one;
-                lrt.offsetMin = Vector2.zero;
-                lrt.offsetMax = Vector2.zero;
-
-                Text lbl = lblGo.GetComponent<Text>();
-                lbl.font = font;
-                lbl.fontSize = 15;
-                lbl.fontStyle = FontStyle.Bold;
-                lbl.color = Color.white;
-                lbl.alignment = TextAnchor.MiddleCenter;
-                lbl.raycastTarget = false;
-                lbl.text = "ĐỔI MẬT KHẨU";
-
-                changePasswordInAudioBtn = btnGo.GetComponent<Button>();
-                AureliaGraphicsUpgrader.ApplyButtonTheme(changePasswordInAudioBtn, ButtonTone.Secondary);
-                changePasswordInAudioBtn.onClick.AddListener(() =>
-                {
-                    ProceduralAudioManager.EnsureExists().PlaySfx(GameSfxKind.UiClick);
-                    ChangePasswordModalUI.Show();
-                });
+                changePasswordInAudioBtn = CreateAudioModalActionButton(
+                    parent, closeRt, "ChangePasswordBtn", "ĐỔI MẬT KHẨU", font, 1,
+                    () => ChangePasswordModalUI.Show());
             }
 
-            changePasswordInAudioBtn.gameObject.SetActive(SupabaseAuthService.IsPasswordAccount);
+            if (linkGmailInAudioBtn == null)
+            {
+                linkGmailInAudioBtn = CreateAudioModalActionButton(
+                    parent, closeRt, "LinkGmailBtn", "LIÊN KẾT GMAIL", font, 2,
+                    () => LinkGmailModalUI.Show());
+            }
+
+            bool isPasswordAccount = SupabaseAuthService.IsPasswordAccount;
+            changePasswordInAudioBtn.gameObject.SetActive(isPasswordAccount);
+            linkGmailInAudioBtn.gameObject.SetActive(isPasswordAccount);
+        }
+
+        private static Button CreateAudioModalActionButton(
+            Transform parent, RectTransform closeRt, string objName, string labelText,
+            Font font, int stackIndexAboveClose, Action onClick)
+        {
+            GameObject btnGo = new GameObject(objName, typeof(RectTransform), typeof(Image), typeof(Button));
+            btnGo.transform.SetParent(parent, false);
+            RectTransform rt = btnGo.GetComponent<RectTransform>();
+            if (closeRt != null)
+            {
+                rt.anchorMin = closeRt.anchorMin;
+                rt.anchorMax = closeRt.anchorMax;
+                rt.pivot = closeRt.pivot;
+                rt.sizeDelta = new Vector2(Mathf.Max(180f, closeRt.sizeDelta.x), Mathf.Max(38f, closeRt.sizeDelta.y));
+                rt.anchoredPosition = closeRt.anchoredPosition + new Vector2(0f, (rt.sizeDelta.y + 10f) * stackIndexAboveClose);
+            }
+
+            GameObject lblGo = new GameObject("Label", typeof(RectTransform), typeof(Text));
+            lblGo.transform.SetParent(btnGo.transform, false);
+            RectTransform lrt = lblGo.GetComponent<RectTransform>();
+            lrt.anchorMin = Vector2.zero;
+            lrt.anchorMax = Vector2.one;
+            lrt.offsetMin = Vector2.zero;
+            lrt.offsetMax = Vector2.zero;
+
+            Text lbl = lblGo.GetComponent<Text>();
+            lbl.font = font;
+            lbl.fontSize = 15;
+            lbl.fontStyle = FontStyle.Bold;
+            lbl.color = Color.white;
+            lbl.alignment = TextAnchor.MiddleCenter;
+            lbl.raycastTarget = false;
+            lbl.text = labelText;
+
+            Button btn = btnGo.GetComponent<Button>();
+            AureliaGraphicsUpgrader.ApplyButtonTheme(btn, ButtonTone.Secondary);
+            btn.onClick.AddListener(() =>
+            {
+                ProceduralAudioManager.EnsureExists().PlaySfx(GameSfxKind.UiClick);
+                onClick?.Invoke();
+            });
+            return btn;
         }
 
         private void RefreshHeroRosterList()
