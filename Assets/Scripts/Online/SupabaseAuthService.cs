@@ -53,6 +53,12 @@ namespace Aurelia.Online
         public string code_verifier;
     }
 
+    [Serializable]
+    internal class AuthPasswordUpdateBody
+    {
+        public string password;
+    }
+
     /// <summary>
     /// Quản lý xác thực Supabase Auth (Username/Password giả lập email @aurelia.game & Google OAuth PKCE).
     /// Dùng JsonUtility thuần của Unity, không phụ thuộc package ngoài.
@@ -64,6 +70,10 @@ namespace Aurelia.Online
         public static SupabaseSession CurrentSession { get; private set; }
         public static bool IsAuthenticated => CurrentSession != null && !string.IsNullOrEmpty(CurrentSession.access_token);
         public static string CurrentUserId => CurrentSession?.user?.id ?? string.Empty;
+        public static bool IsPasswordAccount =>
+            IsAuthenticated &&
+            !string.IsNullOrEmpty(CurrentSession?.user?.email) &&
+            CurrentSession.user.email.EndsWith("@aurelia.game", StringComparison.OrdinalIgnoreCase);
 
         public static string BuildInternalEmail(string username)
         {
@@ -168,6 +178,88 @@ namespace Aurelia.Online
             CurrentSession = null;
             PlayerPrefs.DeleteKey(RefreshTokenPrefKey);
             PlayerPrefs.Save();
+        }
+
+        public static async Task<SupabaseAuthResult> ChangePasswordAsync(string currentPassword, string newPassword)
+        {
+            if (!SupabaseConfig.IsConfigured)
+            {
+                return Fail("Chưa cấu hình Supabase AnonKey.");
+            }
+            if (!IsAuthenticated)
+            {
+                return Fail("Bạn chưa đăng nhập tài khoản.");
+            }
+            if (!IsPasswordAccount)
+            {
+                return Fail("Tài khoản Google đổi mật khẩu trực tiếp trên Google.");
+            }
+            if (string.IsNullOrEmpty(currentPassword))
+            {
+                return Fail("Vui lòng nhập mật khẩu hiện tại.");
+            }
+            if (string.IsNullOrEmpty(newPassword) || newPassword.Length < 6)
+            {
+                return Fail("Mật khẩu mới phải có ít nhất 6 ký tự.");
+            }
+            if (string.Equals(currentPassword, newPassword, StringComparison.Ordinal))
+            {
+                return Fail("Mật khẩu mới không được trùng mật khẩu hiện tại.");
+            }
+
+            // 1. Xác minh mật khẩu hiện tại trước khi cho phép đổi
+            string verifyPayload = JsonUtility.ToJson(new AuthEmailPasswordBody
+            {
+                email = CurrentSession.user.email,
+                password = currentPassword
+            });
+
+            byte[] verifyBytes = Encoding.UTF8.GetBytes(verifyPayload);
+            using (UnityWebRequest verifyReq = new UnityWebRequest($"{SupabaseConfig.ProjectUrl}/auth/v1/token?grant_type=password", "POST"))
+            {
+                verifyReq.uploadHandler = new UploadHandlerRaw(verifyBytes);
+                verifyReq.downloadHandler = new DownloadHandlerBuffer();
+                verifyReq.SetRequestHeader("apikey", SupabaseConfig.AnonKey);
+                verifyReq.SetRequestHeader("Content-Type", "application/json");
+
+                await SendRequestAsync(verifyReq);
+                if (verifyReq.result != UnityWebRequest.Result.Success)
+                {
+                    return Fail("Mật khẩu hiện tại không đúng.");
+                }
+
+                SupabaseSession refreshed = JsonUtility.FromJson<SupabaseSession>(verifyReq.downloadHandler.text);
+                if (refreshed != null && !string.IsNullOrEmpty(refreshed.access_token))
+                {
+                    CurrentSession = refreshed;
+                    if (!string.IsNullOrEmpty(refreshed.refresh_token))
+                    {
+                        PlayerPrefs.SetString(RefreshTokenPrefKey, refreshed.refresh_token);
+                        PlayerPrefs.Save();
+                    }
+                }
+            }
+
+            // 2. Cập nhật mật khẩu mới qua PUT /auth/v1/user
+            string updatePayload = JsonUtility.ToJson(new AuthPasswordUpdateBody { password = newPassword });
+            byte[] updateBytes = Encoding.UTF8.GetBytes(updatePayload);
+            using (UnityWebRequest updateReq = new UnityWebRequest($"{SupabaseConfig.ProjectUrl}/auth/v1/user", "PUT"))
+            {
+                updateReq.uploadHandler = new UploadHandlerRaw(updateBytes);
+                updateReq.downloadHandler = new DownloadHandlerBuffer();
+                updateReq.SetRequestHeader("apikey", SupabaseConfig.AnonKey);
+                updateReq.SetRequestHeader("Authorization", $"Bearer {CurrentSession.access_token}");
+                updateReq.SetRequestHeader("Content-Type", "application/json");
+
+                await SendRequestAsync(updateReq);
+                if (updateReq.result != UnityWebRequest.Result.Success)
+                {
+                    string err = !string.IsNullOrEmpty(updateReq.downloadHandler.text) ? updateReq.downloadHandler.text : updateReq.error;
+                    return Fail($"Đổi mật khẩu thất bại: {err}");
+                }
+            }
+
+            return new SupabaseAuthResult { Success = true, Session = CurrentSession };
         }
 
         private static async Task<SupabaseAuthResult> PostAuthJsonAsync(string url, string jsonBody)
