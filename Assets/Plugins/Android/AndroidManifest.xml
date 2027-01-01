@@ -6,6 +6,7 @@
     <application android:label="@string/app_name">
         <activity
             android:name="com.unity3d.player.UnityPlayerGameActivity"
+            android:theme="@style/BaseUnityGameActivityTheme"
             android:exported="true"
             android:launchMode="singleTask">
 
@@ -13,6 +14,9 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+
+            <meta-data android:name="unityplayer.UnityActivity" android:value="true" />
+            <meta-data android:name="android.app.lib_name" android:value="game" />
 
             <!-- Deep link cho Google OAuth callback từ Supabase -->
             <intent-filter>
