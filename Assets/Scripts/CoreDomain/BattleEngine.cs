@@ -1703,7 +1703,7 @@ namespace Aurelia.Core
 
                     if ((enemy.BossActionTurnCount + 1) % 2 == 0)
                     {
-                        int chargeDmg = Math.Max(1, (int)Math.Round(enemy.CurrentATK * 1.55f, MidpointRounding.AwayFromZero));
+                        int chargeDmg = Math.Max(1, (int)Math.Round(enemy.CurrentATK * 1.55d, MidpointRounding.AwayFromZero));
                         return new EnemyIntentDto
                         {
                             EnemyUnitId = enemy.UnitId,
@@ -1878,7 +1878,7 @@ namespace Aurelia.Core
                 new GridCoordDto(centerRow, secondCol)
             };
 
-            int dmg = Math.Max(1, (int)Math.Round(boss.CurrentATK * 1.55f, MidpointRounding.AwayFromZero));
+            int dmg = Math.Max(1, (int)Math.Round(boss.CurrentATK * 1.55d, MidpointRounding.AwayFromZero));
             return new TelegraphZoneDto
             {
                 ZoneId = $"TEL_{boss.UnitId}_{TurnNumber}_{boss.BossActionTurnCount}",
